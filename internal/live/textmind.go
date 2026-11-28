@@ -166,8 +166,8 @@ func (m *TextMind) run(ctx context.Context, id int) {
 		m.mu.Unlock()
 		calls, _ := reply["tool_calls"].([]any)
 		if len(calls) == 0 {
-			if s, _ := reply["content"].(string); strings.TrimSpace(s) != "" {
-				m.deliver(MindEvent{Turn: id, Kind: MindSaid, Text: strings.TrimSpace(s)})
+			if s := strings.TrimSpace(fmt.Sprint(reply["content"])); s != "" && s != "<nil>" && !stageDirection(s) {
+				m.deliver(MindEvent{Turn: id, Kind: MindSaid, Text: s})
 			}
 			return
 		}
@@ -280,4 +280,10 @@ func (m *TextMind) chatWith(ctx context.Context, model string, msgs []map[string
 		out["tool_calls"] = tc
 	}
 	return out, false, nil
+}
+
+// stageDirection: a reply that is only a parenthesised aside ("(The narration speaks for itself.)", "(quiet)"): a
+// text model's way of saying nothing, which Gemini Live does not voice; said, it would be read out (2026-11-28)
+func stageDirection(s string) bool {
+	return strings.HasPrefix(s, "(") && strings.HasSuffix(s, ")") && !strings.Contains(s[1:len(s)-1], "(")
 }

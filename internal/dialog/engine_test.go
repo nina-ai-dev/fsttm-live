@@ -583,3 +583,27 @@ func TestNoFollowUpAfterTimeout(t *testing.T) {
 		t.Fatalf("after a timeout: %v %q", r.evs, r.mind.turns)
 	}
 }
+
+// A SAY line (her explainer's narration, sent right after the tool that asked for it) that arrives while she is
+// still replying waits for the reply to end and is said then; it is not lost as busy.
+func TestASayWhileReplyingIsSaidAfter(t *testing.T) {
+	r := newRig(t, Config{})
+	r.e.send("why did the light go off?")
+	r.e.send("SAY: The night scene turned it off.")
+	if !r.has("say_queued") || r.has("busy") {
+		t.Fatalf("queued, not busy: %v", r.evs)
+	}
+	r.reply("")
+	if n := len(r.mind.turns); n != 2 || r.mind.turns[1] != "SAY: The night scene turned it off." {
+		t.Fatalf("said after the reply: %q", r.mind.turns)
+	}
+	if r.has("silent_after_tool") {
+		t.Fatal("the narration is what follows, not a nudge")
+	}
+	r.reply("The night scene turned it off.")
+	r.e.send("hello")
+	r.e.send("not a SAY")
+	if !r.has("busy") {
+		t.Fatal("anything else while she replies is busy, as before")
+	}
+}

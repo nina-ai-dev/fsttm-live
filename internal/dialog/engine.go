@@ -176,6 +176,7 @@ type Engine struct {
 	linger  int            // the asleep close armed last (a wake disarms it)
 	told    bool           // asleep because she was told (a sleep phrase, Sleep): the attention event says so
 	after   string         // words that came with a bare name while she answered it: her next turn
+	sayNext []string       // SAY lines (a narration word for word) that came while she replied: said when it ends
 	bare    map[int]bool   // seq → her name alone, woken to at its end (its transcript adds only the rest)
 	echoOf  map[int]string // seq → what Nina was saying when its barge-in was confirmed
 	interim string
@@ -645,6 +646,12 @@ func (e *Engine) dispatch(text string, typed bool) {
 // send gives the floor to SYSTEM and the turn to the mind.
 func (e *Engine) send(text string) {
 	if e.replying {
+		if strings.HasPrefix(text, "SAY: ") { // a narration given word for word (her explainer's, after the tool that asked
+			// for it: the mind still closing that turn): said when this reply ends, not lost (2026-11-28)
+			e.sayNext = append(e.sayNext, text)
+			e.Log("say_queued", map[string]any{"text": text})
+			return
+		}
 		e.Log("busy", map[string]any{"text": text})
 		return
 	}
@@ -797,6 +804,12 @@ func (e *Engine) finishReply() {
 	if t := e.after; t != "" {
 		e.after = ""
 		e.dispatch(t, false)
+		return
+	}
+	if len(e.sayNext) > 0 { // a narration waiting for this reply to end: said now (it is what the tool's turn is for)
+		t := e.sayNext[0]
+		e.sayNext = e.sayNext[1:]
+		e.send(t)
 		return
 	}
 	// a tool called and nothing said (pero, 2026-11-26: the model closed its turn after the screen

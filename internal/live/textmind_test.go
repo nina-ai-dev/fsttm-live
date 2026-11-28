@@ -68,3 +68,12 @@ func TestTheTextMindFallsBackWhenItsModelIsBusy(t *testing.T) {
 		t.Fatalf("a wrong request is not passed over: %v, asked %v", err, asked)
 	}
 }
+
+func TestAStageDirectionIsNotSaid(t *testing.T) {
+	for s, want := range map[string]bool{"(The narration speaks for itself.)": true, "(quiet)": true,
+		"Done (the lamp).": false, "It is off (you asked) and stays off (for now).": false} {
+		if stageDirection(s) != want {
+			t.Errorf("%q: %v", s, !want)
+		}
+	}
+}
