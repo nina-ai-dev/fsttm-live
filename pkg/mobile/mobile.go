@@ -2,7 +2,7 @@
 // mic's PCM in (Mic) and plays what comes back (Speaker); her panel (127.0.0.1:8770) is what the
 // app's WebView shows. A persona embedded in the app registers its own checks (Register) from its
 // package's init, so the wrapper knows no persona: it is bound together with one
-// (gomobile bind github.com/ibnHatab/fsttm-live/pkg/mobile <persona's package>).
+// (gomobile bind github.com/nina-ai-dev/fsttm-live/pkg/mobile <persona's package>).
 //
 // The persona's dialogue (SetPersona) is fsttm-live's own: the app's mic is its remote microphone
 // (RemoteFrame, on while the app is in front: Listen), her voice its remote listener (RemoteVoice,
@@ -26,7 +26,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ibnHatab/fsttm-live/pkg/dialogue"
+	"github.com/nina-ai-dev/fsttm-live/pkg/dialogue"
 )
 
 // Rate is the PCM the bridge carries: 16 kHz, mono, s16le (the dialog's).
