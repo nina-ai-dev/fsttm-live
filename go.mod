@@ -1,4 +1,4 @@
-module github.com/ibnHatab/fsttm-live
+module github.com/nina-ai-dev/fsttm-live
 
 go 1.26.0
 

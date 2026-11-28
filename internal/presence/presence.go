@@ -8,7 +8,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/ibnHatab/fsttm-live/internal/ld2410"
+	"github.com/nina-ai-dev/fsttm-live/internal/ld2410"
 )
 
 type Config struct {

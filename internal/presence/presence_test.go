@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibnHatab/fsttm-live/internal/ld2410"
+	"github.com/nina-ai-dev/fsttm-live/internal/ld2410"
 )
 
 func TestTracker(t *testing.T) {

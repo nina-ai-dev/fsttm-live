@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/ibnHatab/fsttm-live/internal/config"
+	"github.com/nina-ai-dev/fsttm-live/internal/config"
 )
 
 // Status is the dialog's state, as a plugin shows it.

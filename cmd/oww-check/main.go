@@ -13,7 +13,7 @@ import (
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
 
-	"github.com/ibnHatab/fsttm-live/internal/oww"
+	"github.com/nina-ai-dev/fsttm-live/internal/oww"
 )
 
 var _ = sherpa.NewKeywordSpotter // links sherpa-onnx, and with it the ONNX runtime, as nina does
