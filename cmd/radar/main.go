@@ -24,8 +24,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ibnHatab/fsttm-live/internal/ld2410"
-	"github.com/ibnHatab/fsttm-live/internal/presence"
+	"github.com/nina-ai-dev/fsttm-live/internal/ld2410"
+	"github.com/nina-ai-dev/fsttm-live/internal/presence"
 )
 
 type list []string

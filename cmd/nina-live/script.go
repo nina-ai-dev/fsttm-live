@@ -22,8 +22,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ibnHatab/fsttm-live/internal/dialog"
-	"github.com/ibnHatab/fsttm-live/internal/evlog"
+	"github.com/nina-ai-dev/fsttm-live/internal/dialog"
+	"github.com/nina-ai-dev/fsttm-live/internal/evlog"
 )
 
 func runScript(ctx context.Context, path string, eng *dialog.Engine, L *evlog.Log) error {

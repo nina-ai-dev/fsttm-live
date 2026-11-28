@@ -14,8 +14,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/ibnHatab/fsttm-live/internal/audio"
-	"github.com/ibnHatab/fsttm-live/internal/kws"
+	"github.com/nina-ai-dev/fsttm-live/internal/audio"
+	"github.com/nina-ai-dev/fsttm-live/internal/kws"
 )
 
 func main() {

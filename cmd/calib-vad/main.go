@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ibnHatab/fsttm-live/internal/audio"
+	"github.com/nina-ai-dev/fsttm-live/internal/audio"
 )
 
 func main() {

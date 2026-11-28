@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ibnHatab/fsttm-live/internal/live"
 	"github.com/ibnHatab/fsttm/go/pkg/hometools"
+	"github.com/nina-ai-dev/fsttm-live/internal/live"
 	"google.golang.org/genai"
 )
 

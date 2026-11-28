@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ibnHatab/fsttm-live/internal/config"
-	"github.com/ibnHatab/fsttm-live/internal/plugin"
+	"github.com/nina-ai-dev/fsttm-live/internal/config"
+	"github.com/nina-ai-dev/fsttm-live/internal/plugin"
 	"github.com/warthog618/go-gpiocdev"
 )
 

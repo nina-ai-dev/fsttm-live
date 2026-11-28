@@ -25,8 +25,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ibnHatab/fsttm-live/internal/config"
-	"github.com/ibnHatab/fsttm-live/internal/plugin"
+	"github.com/nina-ai-dev/fsttm-live/internal/config"
+	"github.com/nina-ai-dev/fsttm-live/internal/plugin"
 )
 
 //go:embed static

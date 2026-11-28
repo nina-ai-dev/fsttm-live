@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ibnHatab/fsttm-live/internal/live"
+	"github.com/nina-ai-dev/fsttm-live/internal/live"
 	"google.golang.org/genai"
 )
 
