@@ -99,9 +99,10 @@ var shown = map[string]bool{"heard": true, "interim": true, "turn": true, "reply
 	"kws": true, "bare_name": true, // her name heard (the wake's test, cmd/wake-cycle)
 	"setup_say":   true,                       // nina-live's guided setup: her narration, said by the page's browser speech
 	"photos_pick": true, "album_photos": true, // nina-live's photos: the Picker's QR, an album's photos for the slideshow
-	"view":     true,                                                                                                  // nina-live's context lines for her screens' domain cards
-	"stage":    true,                                                                                                  // nina-live's screen tool: what her stage shows (videos found, a playlist, an album)
-	"whatsapp": true, "wa_message": true, "wa_status": true, "wa_asked": true, "wa_error": true, "wa_throttled": true, // her WhatsApp
+	"view":           true,                                                                                                  // nina-live's context lines for her screens' domain cards
+	"weather_series": true,                                                                                                  // nina-live's hourly forecast for her weather card's meteogram (asked for by the card)
+	"stage":          true,                                                                                                  // nina-live's screen tool: what her stage shows (videos found, a playlist, an album)
+	"whatsapp":       true, "wa_message": true, "wa_status": true, "wa_asked": true, "wa_error": true, "wa_throttled": true, // her WhatsApp
 	// the person heard as they speak (her card: progressive recognition, the utterances split)
 	"vad_start": true, "vad_end": true, "asleep_local": true, "phantom_name": true, "barge_duck": true, "echo_stripped": true}
 
