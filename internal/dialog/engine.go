@@ -865,6 +865,12 @@ func (e *Engine) Program(on bool) {
 	}
 	e.program = on
 	e.Log("program", map[string]any{"on": on})
+	if on { // she knows it (Pascal, 2026-11-29: "Anything else?" and then asleep: the answer needed her name)
+		e.mind.Context("(The radio or a video is playing with its sound: after each reply you sleep, and the person must say " +
+			"your name to speak to you again. While it plays, do not end a reply with a question: say what you did, briefly.)")
+	} else {
+		e.mind.Context("(Nothing plays with its sound any more: the person can answer you without your name again.)")
+	}
 	if on && !e.replying && !e.open && e.Attn.Awake() {
 		e.programRest()
 	}

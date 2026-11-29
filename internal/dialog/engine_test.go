@@ -25,16 +25,17 @@ type fakeMind struct {
 	turns     []string
 	cancelled int
 	closed    int
+	context   []string
 }
 
 func (f *fakeMind) Turn(_ context.Context, t string) (int, error) {
 	f.turns = append(f.turns, t)
 	return len(f.turns), nil
 }
-func (f *fakeMind) Cancel(int)      { f.cancelled++ }
-func (f *fakeMind) Close()          { f.closed++ }
-func (f *fakeMind) Context(string)  {}
-func (f *fakeMind) Connected() bool { return f.closed == 0 }
+func (f *fakeMind) Cancel(int)       { f.cancelled++ }
+func (f *fakeMind) Close()           { f.closed++ }
+func (f *fakeMind) Context(l string) { f.context = append(f.context, l) }
+func (f *fakeMind) Connected() bool  { return f.closed == 0 }
 
 type fakeSpk struct {
 	open    bool
@@ -688,7 +689,13 @@ func TestProgramAudioNeedsHerName(t *testing.T) {
 	if r.e.Attn.Awake() {
 		t.Fatal("awake after the second reply")
 	}
+	if len(r.mind.context) == 0 || !strings.Contains(r.mind.context[0], "do not end a reply with a question") {
+		t.Fatalf("she was not told: %q", r.mind.context)
+	}
 	r.e.Program(false)
+	if !strings.Contains(r.mind.context[len(r.mind.context)-1], "without your name again") {
+		t.Fatalf("not told it ended: %q", r.mind.context)
+	}
 	r.utter("Nina, stop the music")
 	r.reply("Stopped.")
 	if !r.e.Attn.Awake() {
