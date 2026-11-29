@@ -612,32 +612,45 @@ func TestASayWhileReplyingIsSaidAfter(t *testing.T) {
 // transcriber lags the endpointer), so its final lands while she replies to the first: it is her next
 // turn, joined with any other, in order (it had been dropped as busy: only the first piece reached her).
 func TestBusyQueued(t *testing.T) {
-	r := newRig(t, Config{FollowUp: 0})
-	piece := func(text string, next bool) { // one utterance; next: the following one starts before its final
+	end := audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond}
+	// queued: the person's next piece began before the first's final (the endpointer cut a paragraph at its
+	// pauses), so it is the person's, not her echo; its final arrives while she replies: her next turn
+	t.Run("queued", func(t *testing.T) {
+		r := newRig(t, Config{FollowUp: 0})
 		r.e.onVad(audio.Event{Kind: audio.Start})
-		seq := r.e.seq
-		r.e.onHeard(live.Heard{Seq: seq, Text: text})
-		r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
-		if next {
-			r.e.onVad(audio.Event{Kind: audio.Start})
+		s1 := r.e.seq
+		r.e.onHeard(live.Heard{Seq: s1, Text: "Nina, I need an alarm"})
+		r.e.onVad(end)
+		r.e.onVad(audio.Event{Kind: audio.Start}) // the next piece, before the first's final
+		s2 := r.e.seq
+		r.e.onHeard(live.Heard{Seq: s1, Text: "Nina, I need an alarm", Final: true}) // her turn begins
+		r.e.onHeard(live.Heard{Seq: s2, Text: "at eight tomorrow"})
+		r.e.onVad(end)
+		r.e.onHeard(live.Heard{Seq: s2, Text: "at eight tomorrow", Final: true}) // while she replies
+		if !r.has("busy_queued") || len(r.mind.turns) != 1 {
+			t.Fatalf("the second piece not queued: turns %q", r.mind.turns)
 		}
-		r.e.onHeard(live.Heard{Seq: seq, Text: text, Final: true})
-	}
-	r.e.onVad(audio.Event{Kind: audio.Start})
-	s1 := r.e.seq
-	r.e.onHeard(live.Heard{Seq: s1, Text: "Nina, I need an alarm"})
-	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
-	r.e.onHeard(live.Heard{Seq: s1, Text: "Nina, I need an alarm", Final: true}) // her turn begins
-	piece("at eight tomorrow", false)                                            // its final while she still replies (no audio yet)
-	if len(r.mind.turns) == 1 && r.has("busy_queued") {
 		r.reply("Sure.")
 		if len(r.mind.turns) != 2 || !strings.Contains(r.mind.turns[1], "at eight tomorrow") {
 			t.Fatalf("her next turn: %q", r.mind.turns)
 		}
-		return
-	}
-	t.Logf("turns %q (the second piece cut her reply instead: the barge path)", r.mind.turns)
-	if len(r.mind.turns) != 2 || r.mind.turns[1] != "at eight tomorrow" {
-		t.Fatalf("the second piece lost: %q", r.mind.turns)
-	}
+	})
+	// barge: the next piece began after her turn did (it may be her own voice until its words say otherwise);
+	// new words cut her reply, and they are her next turn
+	t.Run("barge", func(t *testing.T) {
+		r := newRig(t, Config{FollowUp: 0})
+		r.e.onVad(audio.Event{Kind: audio.Start})
+		s1 := r.e.seq
+		r.e.onHeard(live.Heard{Seq: s1, Text: "Nina, I need an alarm"})
+		r.e.onVad(end)
+		r.e.onHeard(live.Heard{Seq: s1, Text: "Nina, I need an alarm", Final: true}) // her turn begins
+		r.e.onVad(audio.Event{Kind: audio.Start})
+		s2 := r.e.seq
+		r.e.onHeard(live.Heard{Seq: s2, Text: "at eight tomorrow"})
+		r.e.onVad(end)
+		r.e.onHeard(live.Heard{Seq: s2, Text: "at eight tomorrow", Final: true})
+		if !r.has("barge_in") || len(r.mind.turns) != 2 || r.mind.turns[1] != "at eight tomorrow" {
+			t.Fatalf("the second piece did not cut her reply: turns %q", r.mind.turns)
+		}
+	})
 }
