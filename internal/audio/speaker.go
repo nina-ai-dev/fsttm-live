@@ -386,6 +386,9 @@ func (s *Speaker) Write(pcm []byte) {
 // Playing reports whether a reply is open or still playing out.
 func (s *Speaker) Playing() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.cur != nil }
 
+// Tail is the silence after each reply (Finish), so the player never ends on her last word.
+const Tail = 500 * time.Millisecond
+
 // Finish closes the reply: Done fires when aplay has played it out. It reports false when no
 // reply was open (nothing to wait for).
 func (s *Speaker) Finish() bool {
@@ -395,6 +398,12 @@ func (s *Speaker) Finish() bool {
 		return false
 	}
 	if s.cur.q != nil {
+		// her reply's tail, silence: the last half second of a sentence was sometimes cut (the user, 2026-11-30: "add
+		// 0.5 sec silence of each utterance"); the player plays it out before it ends, so her last word is heard whole
+		select {
+		case s.cur.q <- make([]byte, int(Tail.Seconds()*float64(s.Rate))*2):
+		default:
+		}
 		close(s.cur.q)
 		s.cur.q = nil
 	}

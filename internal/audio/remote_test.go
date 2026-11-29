@@ -31,8 +31,8 @@ func TestRemoteVoice(t *testing.T) {
 		t.Fatalf("done after %v: not paced", d)
 	}
 	mu.Lock()
-	if got != 24000 {
-		t.Fatalf("%d bytes to the listener, want 24000", got)
+	if want := 24000 + int(Tail.Seconds()*float64(s.Rate))*2; got != want { // the reply and its silent tail
+		t.Fatalf("%d bytes to the listener, want %d", got, want)
 	}
 	mu.Unlock()
 	s.Write(make([]byte, 240000)) // 5 s
