@@ -628,7 +628,7 @@ func TestBusyQueued(t *testing.T) {
 	r.e.onHeard(live.Heard{Seq: s1, Text: "Nina, I need an alarm"})
 	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
 	r.e.onHeard(live.Heard{Seq: s1, Text: "Nina, I need an alarm", Final: true}) // her turn begins
-	piece("at eight tomorrow", false) // its final while she still replies (no audio yet)
+	piece("at eight tomorrow", false)                                            // its final while she still replies (no audio yet)
 	if len(r.mind.turns) == 1 && r.has("busy_queued") {
 		r.reply("Sure.")
 		if len(r.mind.turns) != 2 || !strings.Contains(r.mind.turns[1], "at eight tomorrow") {

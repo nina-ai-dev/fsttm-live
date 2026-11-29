@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -241,6 +242,12 @@ func SetKeys(k ...Key) {
 
 // saveKeys writes the keys given ({name: value}), 0600, then starts the persona again if it had failed.
 func saveKeys(w http.ResponseWriter, r *http.Request) {
+	// JSON only: a page elsewhere on the device (a form's or a fetch's text/plain, which needs no preflight) cannot
+	// write her keys through 127.0.0.1; application/json from another origin needs a preflight this server never answers
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
+		http.Error(w, "Content-Type: application/json", http.StatusUnsupportedMediaType)
+		return
+	}
 	var in map[string]string
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		http.Error(w, "a JSON object of keys", 400)
