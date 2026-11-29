@@ -125,7 +125,14 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 			home, _ := os.UserHomeDir()
 			dir = filepath.Join(home, dir[2:])
 		}
-		fsrv := http.StripPrefix(prefix, http.FileServer(http.Dir(dir)))
+		// served through an os.Root: a path or a link leading out of dir is not served (a plugin's web/ installed
+		// from a marketplace: a link climbing out would serve the machine's files, its secrets among them;
+		// nina-lead's review, 2026-11-29)
+		fsrv, err := staticFiles(prefix, dir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "web: static %s: %v\n", prefix, err)
+			continue
+		}
 		mux.Handle("GET "+prefix, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// revalidated each time (a 304 when unchanged): her screen kept an old shell and card after
 			// an update, as long as the browser's own guess said (2026-11-26)
@@ -382,4 +389,13 @@ func (w *Web) audioOrigin(r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+// staticFiles serves dir's files at prefix through an os.Root: a path or a link resolving out of dir is refused.
+func staticFiles(prefix, dir string) (http.Handler, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	return http.StripPrefix(prefix, http.FileServerFS(root.FS())), nil
 }
