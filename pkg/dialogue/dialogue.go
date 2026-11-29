@@ -352,6 +352,15 @@ func (n *Dialogue) Do(action, arg string) error {
 		e.Do((*dialog.Engine).Sleep)
 	case "stop":
 		e.Do((*dialog.Engine).Stop)
+	case "program": // program audio plays (a video with its sound, the radio) or not: her name for every turn
+		if arg == "" {
+			return fmt.Errorf("program: on or off")
+		}
+		on, err := onOff(arg, false)
+		if err != nil {
+			return err
+		}
+		e.Do(func(e *dialog.Engine) { e.Program(on) })
 	case "mic", "voice":
 		on, err := onOff(arg, action == "mic" && n.Prefs().Mic || action == "voice" && n.Prefs().Voice)
 		if err != nil {

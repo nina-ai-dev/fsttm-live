@@ -201,7 +201,11 @@ type Engine struct {
 	pending   []Note
 	awake     bool
 	addressed time.Time // until then an utterance is meant for her without her name (a button's talk)
-	status    atomic.Value
+	// program: program audio plays (a video with its sound, the radio): what the mic hears may be its words, not the
+	// person's (the user, 2026-11-29: "it's the song lyrics"). Every turn then needs her name (no follow-up window),
+	// she sleeps after each reply, and words without her name while she replies are dropped, not queued.
+	program bool
+	status  atomic.Value
 
 	idle     atomic.Bool  // for the test driver: the floor free, nothing heard or said
 	speaking atomic.Int64 // unix ms when the current reply's audio started, 0 if none
@@ -328,6 +332,10 @@ func (e *Engine) onVad(ev audio.Event) {
 			// her reply's first moments: a software canceller re-learns her echo after a silence (pero,
 			// 2026-11-26: -32 dBFS in a reply's first 0.5 s, then under -55): no telling it from a person
 			e.Log("barge_onset_ignored", map[string]any{"seq": e.seq, "since_audio_ms": time.Since(e.firstT).Milliseconds()})
+			return
+		}
+		if e.program { // a voice over hers may be the song's: only her name, in the words, stops her
+			e.Log("program_barge_onset", map[string]any{"seq": e.seq})
 			return
 		}
 		if d, ok := e.spk.(interface{ Duck(bool) }); ok && e.open && e.tent[e.seq] && e.speaking.Load() != 0 {
@@ -564,6 +572,9 @@ func (e *Engine) checkBarge(seq int, text string) {
 	if !BargeIn(novel) {
 		return
 	}
+	if named, _ := e.Attn.MatchWake(text); e.program && !named { // words over hers while a song plays: its, maybe
+		return
+	}
 	delete(e.tent, seq)
 	e.echoOf[seq] = e.said.String() + " " + e.prevSaid
 	e.Log("barge_in", map[string]any{"seq": seq, "heard": text, "novel": novel, "replying": e.replying})
@@ -621,13 +632,17 @@ func (e *Engine) dispatch(text string, typed bool) {
 		}
 		e.Attn.OnUtterance(text)
 		e.awakeChanged()
-		e.sendWords(text)
+		e.sendWords(text, true)
 		return
 	}
 	named, _ := e.Attn.MatchWake(text)
-	followUp := e.cfg.FollowUp == 0 || (!e.lastSpoke.IsZero() && time.Since(e.lastSpoke) < e.cfg.FollowUp) ||
-		time.Now().Before(e.addressed)
+	followUp := !e.program && (e.cfg.FollowUp == 0 || (!e.lastSpoke.IsZero() && time.Since(e.lastSpoke) < e.cfg.FollowUp) ||
+		time.Now().Before(e.addressed))
 	if !named && !followUp && !typed {
+		if e.program {
+			e.Log("program_aside", map[string]any{"text": text})
+			return
+		}
 		e.Log("aside", map[string]any{"text": text, "since_spoke_s": time.Since(e.lastSpoke).Seconds()})
 		return
 	}
@@ -639,15 +654,20 @@ func (e *Engine) dispatch(text string, typed bool) {
 		e.Attn.OnUtterance(text)
 	}
 	e.told = e.awake && !e.Attn.Awake() // a sleep phrase (her screens close what they show; a timeout leaves it)
-	e.sendWords(text)                   // first: a sleep phrase's goodbye is a reply, and her session stays for it
+	e.sendWords(text, named || typed)   // first: a sleep phrase's goodbye is a reply, and her session stays for it
 	e.awakeChanged()                    // closed after the goodbye has played (finishReply)
 }
 
 // sendWords is the person's words to the mind: while she still replies, they are queued and her next
 // turn (joined in order), not dropped as busy. A paragraph the endpointer cut at its pauses lost every
 // piece after the first (the Fire 7, 2026-11-28: only "an alarm at 8:00" of a narrated paragraph).
-func (e *Engine) sendWords(text string) {
+// While program audio plays, words without her name are dropped instead: they may be a song's.
+func (e *Engine) sendWords(text string, named bool) {
 	if e.replying && strings.TrimSpace(text) != "" {
+		if e.program && !named {
+			e.Log("program_busy", map[string]any{"text": text})
+			return
+		}
 		e.after = strings.TrimSpace(e.after + " " + text)
 		e.Log("busy_queued", map[string]any{"text": text, "queued": e.after})
 		return
@@ -832,6 +852,31 @@ func (e *Engine) finishReply() {
 		e.nudgeNext = true
 		e.send("")
 	}
+	if e.program && !e.replying && e.Attn.Awake() {
+		e.programRest()
+	}
+}
+
+// Program: program audio plays (on) or not. On while she is awake and silent, she sleeps now; while she replies,
+// after the reply ("Playing jazz." is said, then she sleeps). Her name wakes her, as always.
+func (e *Engine) Program(on bool) {
+	if e.program == on {
+		return
+	}
+	e.program = on
+	e.Log("program", map[string]any{"on": on})
+	if on && !e.replying && !e.open && e.Attn.Awake() {
+		e.programRest()
+	}
+}
+
+// programRest: asleep because program audio plays, not told: her screens keep what they show (the video).
+func (e *Engine) programRest() {
+	e.Attn.State = attention.Asleep
+	e.addressed = time.Time{}
+	e.told = false
+	e.Log("program_sleep", nil)
+	e.awakeChanged()
 }
 
 // ---- notes from SOURCES ----------------------------------------------------------------

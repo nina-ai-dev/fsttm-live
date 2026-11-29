@@ -654,3 +654,78 @@ func TestBusyQueued(t *testing.T) {
 		}
 	})
 }
+
+// While program audio plays (a video with its sound, the radio), what the mic hears may be the song's words: her
+// name for every turn, she sleeps after each reply (not told: her screens keep the video), and words without her
+// name while she replies are dropped, not queued as her next turn. Off again, the follow-up window is back.
+func TestProgramAudioNeedsHerName(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	r.utter("Nina, play some jazz")
+	r.e.Program(true) // the radio starts while she replies
+	if !r.e.Attn.Awake() {
+		t.Fatal("asleep in the middle of her reply")
+	}
+	r.utter("baby I love you so") // the song, while she replies
+	if r.has("busy_queued") || r.has("barge_in") || r.e.after != "" {
+		t.Fatalf("a lyric queued as her next turn: %q", r.e.after)
+	}
+	r.reply("Playing jazz.")
+	if r.e.Attn.Awake() || !r.has("program_sleep") {
+		t.Fatal("awake after her reply while the radio plays")
+	}
+	if len(r.told) == 0 || r.told[len(r.told)-1] {
+		t.Fatalf("asleep as told (her screens would close the video): %v", r.told)
+	}
+	r.utter("and the night goes on") // the song again: asleep, no name
+	if len(r.mind.turns) != 1 {
+		t.Fatalf("a lyric reached her: %q", r.mind.turns)
+	}
+	r.utter("Nina, louder")
+	if len(r.mind.turns) != 2 {
+		t.Fatalf("her name did not wake her: %q", r.mind.turns)
+	}
+	r.reply("Louder.")
+	if r.e.Attn.Awake() {
+		t.Fatal("awake after the second reply")
+	}
+	r.e.Program(false)
+	r.utter("Nina, stop the music")
+	r.reply("Stopped.")
+	if !r.e.Attn.Awake() {
+		t.Fatal("asleep after a reply with no program audio")
+	}
+	r.utter("what's the weather") // the follow-up window, as before
+	if len(r.mind.turns) != 4 {
+		t.Fatalf("the follow-up did not pass: %q", r.mind.turns)
+	}
+}
+
+// Program audio starting while she is awake and silent: she sleeps at once.
+func TestProgramAudioWhileAwakeSleepsNow(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	r.e.Program(true)
+	if r.e.Attn.Awake() {
+		t.Fatal("awake with the radio on")
+	}
+	r.utter("what's the weather")
+	if len(r.mind.turns) != 0 {
+		t.Fatalf("heard without her name: %q", r.mind.turns)
+	}
+}
+
+// While program audio plays, words over her reply cut it only with her name in them.
+func TestProgramAudioBargesOnlyWithHerName(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	r.e.Program(true)
+	r.utter("Nina, what's on the radio")
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: "It is a jazz station from Paris."})
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindAudio, PCM: make([]byte, 4800)})
+	r.utter("dancing all night long")
+	if r.has("barge_in") || !r.e.replying {
+		t.Fatal("a lyric cut her reply")
+	}
+	r.utter("Nina stop")
+	if !r.has("barge_in") {
+		t.Fatal("her name did not cut her reply")
+	}
+}
