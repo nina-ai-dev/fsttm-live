@@ -8,7 +8,6 @@ package vad
 import (
 	"fmt"
 	"os"
-	"strings"
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
 )
@@ -20,33 +19,12 @@ type Neural struct {
 	win int
 }
 
-// Config: Kind "silero" or "ten" (by default from the model's file name), Threshold its speech probability (0: 0.5),
-// MinSpeech the speech it needs before it says so (seconds; 0: 0.1).
-type Config struct {
-	Kind      string
-	Model     string
-	Threshold float32
-	MinSpeech float32
-}
-
-func New(c Config) (*Neural, error) {
+// New is sherpa-onnx's detector (Silero or TEN) outside Android.
+func New(c Config) (Detector, error) {
 	if _, err := os.Stat(c.Model); err != nil {
 		return nil, fmt.Errorf("vad model: %w", err)
 	}
-	kind := c.Kind
-	if kind == "" {
-		kind = "silero"
-		if strings.Contains(strings.ToLower(c.Model), "ten") {
-			kind = "ten"
-		}
-	}
-	th, ms := c.Threshold, c.MinSpeech
-	if th == 0 {
-		th = 0.5
-	}
-	if ms == 0 {
-		ms = 0.1
-	}
+	kind, th, ms := c.defaults()
 	cfg := sherpa.VadModelConfig{SampleRate: 16000, NumThreads: 1, Provider: "cpu"}
 	win := 512
 	switch kind {

@@ -53,6 +53,9 @@ type Config struct {
 			Threshold float32 `yaml:"threshold"`  // speech probability (0: 0.5)
 			MinSpeech float32 `yaml:"min_speech"` // seconds (0: 0.1)
 			Shadow    bool    `yaml:"shadow"`
+			// Pref: the person's choice (prefs.noise_filter, her settings; as the wake word's dialog.wake.pref): offered
+			// where the detector loads (the phone; not the old 32-bit tablet, no ONNX runtime), switched at once
+			Pref bool `yaml:"pref"`
 		} `yaml:"confirm"`
 	} `yaml:"audio"`
 	Dialog struct {
@@ -89,15 +92,17 @@ type Config struct {
 
 // Prefs are what the person changes while Nina runs, from any plugin.
 type Prefs struct {
-	Mic       bool    `yaml:"mic" json:"mic"`               // Nina listens
-	Voice     bool    `yaml:"voice" json:"voice"`           // Nina's sound (off: replies only shown)
-	VoiceName string  `yaml:"voice_name" json:"voice_name"` // the Live voice ("" the model's)
-	Local     string  `yaml:"local" json:"local"`           // "" the Live audio; rhvoice, paradee: a local voice speaks her transcript
-	RHVoice   string  `yaml:"rhvoice" json:"rhvoice"`       // its profile
-	Paradee   string  `yaml:"paradee" json:"paradee"`       // the Paradee socket's voice (a desktop's local voice)
-	Narration string  `yaml:"narration" json:"narration"`   // the lowest NOTE level spoken: info, important, urgent, off
-	WakeWord  bool    `yaml:"wake_word" json:"wake_word"`   // her name heard on this device (dialog.wake.pref): asleep until "Nina"; at her next start
-	Bubble    float64 `yaml:"bubble" json:"bubble"`         // the one sound knob: metres her voice (and the music) carries; 1 is audio.level
+	Mic       bool   `yaml:"mic" json:"mic"`               // Nina listens
+	Voice     bool   `yaml:"voice" json:"voice"`           // Nina's sound (off: replies only shown)
+	VoiceName string `yaml:"voice_name" json:"voice_name"` // the Live voice ("" the model's)
+	Local     string `yaml:"local" json:"local"`           // "" the Live audio; rhvoice, paradee: a local voice speaks her transcript
+	RHVoice   string `yaml:"rhvoice" json:"rhvoice"`       // its profile
+	Paradee   string `yaml:"paradee" json:"paradee"`       // the Paradee socket's voice (a desktop's local voice)
+	Narration string `yaml:"narration" json:"narration"`   // the lowest NOTE level spoken: info, important, urgent, off
+	WakeWord  bool   `yaml:"wake_word" json:"wake_word"`   // her name heard on this device (dialog.wake.pref): asleep until "Nina"; at her next start
+	// NoiseFilter: extraneous noises (typing, clicks) filtered before they take the floor (audio.confirm.pref); at once
+	NoiseFilter bool    `yaml:"noise_filter" json:"noise_filter"`
+	Bubble      float64 `yaml:"bubble" json:"bubble"` // the one sound knob: metres her voice (and the music) carries; 1 is audio.level
 	// the distance calibration: comfortable points [metres, dB over the minimum] and the slope
 	// fitted to them (dB per doubling of the distance; 0: 6, the free field's)
 	BubbleSlope  float64      `yaml:"bubble_slope" json:"bubble_slope"`

@@ -20,3 +20,9 @@ Silero VAD (MIT) has no such conditions and is the alternative (`audio.confirm.m
 
 Bench (cmd/vad-bench, AudioSet sample, 2026-11-30): typing 9 starts → TEN 2, Silero 2; speech clips kept
 80/80 → TEN 75/80, Silero 68/80; confirm latency p50 TEN 40 ms, Silero 200 ms. Threshold 0.5 for both.
+
+**Android** (nina-pocket): no sherpa-onnx there, so `vad.New` runs Silero VAD directly in the ONNX runtime the
+app loads for the wake word (`internal/vad/silero.go`; cmd/vad-bench's `silero-ort`: the same results as
+sherpa's Silero within a clip). TEN VAD needs sherpa's features and is not offered there. With
+`audio.confirm.pref: true` the filter is the person's choice (`prefs.noise_filter`, her settings), offered only
+where the detector loads: the old 32-bit tablet has no ONNX runtime and never shows it.

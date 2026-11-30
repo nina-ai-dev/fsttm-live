@@ -42,7 +42,7 @@ func main() {
 	clips := readManifest(flag.Arg(0))
 	variants := []string{"webrtc", "pitch"}
 	if *silero != "" {
-		variants = append(variants, "silero")
+		variants = append(variants, "silero", "silero-ort")
 	}
 	if *ten != "" {
 		variants = append(variants, "ten")
@@ -59,7 +59,7 @@ func main() {
 		}
 		for _, v := range variants {
 			var confirm func([]byte) bool
-			var n *vad.Neural
+			var n vad.Detector
 			switch v {
 			case "pitch":
 				confirm = pitchConfirm()
@@ -69,6 +69,13 @@ func main() {
 					m = *ten
 				}
 				n, err = vad.New(vad.Config{Kind: v, Model: m, Threshold: float32(*th), MinSpeech: float32(*minSpeech)})
+				if err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(1)
+				}
+				confirm = n.Frame
+			case "silero-ort": // the Android build's: Silero in the ONNX runtime directly
+				n, err = vad.NewSilero(vad.Config{Model: *silero, Threshold: float32(*th), MinSpeech: float32(*minSpeech)})
 				if err != nil {
 					fmt.Fprintln(os.Stderr, err)
 					os.Exit(1)

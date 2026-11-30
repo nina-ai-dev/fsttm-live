@@ -106,6 +106,8 @@ type Dialogue struct {
 	capt      *audio.Capture
 	wake      *oww.Stream // openWakeWord, fed every frame (wake.engine: oww)
 	wakeOn    bool        // this start's wake word is the person's choice, and it loaded (wake.pref)
+	// the noise filter as the person's choice (audio.confirm.pref): its detector loaded, and switched on
+	filterAvail, filterOn atomic.Bool
 }
 
 func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (*Dialogue, error) {
@@ -269,15 +271,9 @@ func (n *Dialogue) Run(ctx context.Context) error {
 			close(out)
 		}(epIn)
 	}
-	if c := a.Confirm; c.Model != "" { // a neural detector confirms each utterance is a voice (internal/vad)
-		nv, err := vad.New(vad.Config{Kind: c.Kind, Model: n.Cfg.Expand(c.Model), Threshold: c.Threshold, MinSpeech: c.MinSpeech})
-		if err != nil {
-			n.Ev.Ev("vad_confirm_error", map[string]any{"err": err.Error()}) // WebRTC's alone, as before
-		} else {
-			defer nv.Close()
-			ep.Confirm, ep.Shadow = nv.Frame, c.Shadow
-			n.Ev.Ev("vad_confirm", map[string]any{"model": c.Model, "kind": c.Kind, "threshold": c.Threshold, "shadow": c.Shadow})
-		}
+	if confirm, done := n.noiseFilter(); confirm != nil { // a neural detector confirms each utterance is a voice
+		defer done()
+		ep.Confirm, ep.Shadow = confirm, a.Confirm.Shadow
 	}
 	go ep.Run(epIn, n.Engine.Vad)
 	n.Ev.Ev("ready", map[string]any{"mind": n.Cfg.Models.Mind, "ears": n.Cfg.Models.Ears, "config": n.Cfg.Path(), "prefs": n.Prefs()})
@@ -308,6 +304,9 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 	if p.WakeWord && !old.WakeWord && !n.wakeAvailable() {
 		return old, fmt.Errorf("wake_word: this device cannot hear her name itself")
 	}
+	if p.NoiseFilter && !old.NoiseFilter && !n.filterAvail.Load() {
+		return old, fmt.Errorf("noise_filter: this device has no voice detector")
+	}
 	if p.VoiceName != "" && !contains(LiveVoices, p.VoiceName) {
 		return old, fmt.Errorf("voice_name: %q", p.VoiceName)
 	}
@@ -321,6 +320,7 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 		return old, fmt.Errorf("bubble: %v m (0.5 to %.1f)", p.Bubble, n.spk.MaxBubble())
 	}
 	n.prefs = p
+	n.filterOn.Store(p.NoiseFilter)
 	if p.Bubble != old.Bubble && p.Bubble > 0 {
 		n.spk.SetBubble(p.Bubble)
 	}
@@ -467,7 +467,41 @@ func (n *Dialogue) Choices() map[string][]string {
 		"rhvoice":    rh,
 		"narration":  {"off", "urgent", "important", "info"},
 		"wake_word":  n.wakeChoice(),
+		// the noise filter: offered where its detector loaded (audio.confirm.pref), switched at once
+		"noise_filter": n.filterChoice(),
 	}
+}
+
+// noiseFilter is the endpointer's confirm from audio.confirm (internal/vad; nil: none, WebRTC's detector alone) and
+// its release. With confirm.pref it is the person's choice (prefs.noise_filter), switched at once: off, it confirms
+// every frame, so each utterance starts as WebRTC's opens it.
+func (n *Dialogue) noiseFilter() (confirm func([]byte) bool, done func()) {
+	c := n.Cfg.Audio.Confirm
+	if c.Model == "" {
+		return nil, nil
+	}
+	nv, err := vad.New(vad.Config{Kind: c.Kind, Model: n.Cfg.Expand(c.Model), Threshold: c.Threshold, MinSpeech: c.MinSpeech})
+	if err != nil {
+		n.Ev.Ev("vad_confirm_error", map[string]any{"err": err.Error()})
+		return nil, nil
+	}
+	confirm = nv.Frame
+	if c.Pref {
+		n.filterOn.Store(n.Prefs().NoiseFilter)
+		n.filterAvail.Store(true)
+		confirm = func(pcm []byte) bool { return !n.filterOn.Load() || nv.Frame(pcm) }
+	}
+	n.Ev.Ev("vad_confirm", map[string]any{"model": c.Model, "kind": c.Kind, "threshold": c.Threshold, "shadow": c.Shadow,
+		"pref": c.Pref, "on": !c.Pref || n.filterOn.Load()})
+	return confirm, nv.Close
+}
+
+// filterChoice: nil when this device has no voice detector for the noise filter (no choice offered).
+func (n *Dialogue) filterChoice() []string {
+	if !n.filterAvail.Load() {
+		return nil
+	}
+	return []string{"off", "on"}
 }
 
 // wakeChoice: nil when this device cannot hear her name itself (no choice offered); else whether this start
