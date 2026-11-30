@@ -44,6 +44,11 @@ type Web struct {
 	// Remote: where "/" leads a page that came through a proxy (Tailscale serve: from outside, the
 	// user, 2026-11-25: just Nina, /nina/shell.html); a local visit keeps this panel. "" none.
 	Remote string `yaml:"remote"`
+	// Writers: who may change her (every request but a read, and her remote microphone): "local" (this device),
+	// "tailnet" (the owner's private network, through Tailscale's proxy or directly), or networks (192.168.1.0/24).
+	// Empty: anyone who reaches the panel, the owner's choice for a home they control (2026-11-29); set it where she
+	// sits on a shared network (the roadmap's must-have, 2026-11-30).
+	Writers []string `yaml:"writers"`
 
 	audio *websocket.Conn // the one remote audio client (/api/audio)
 
@@ -349,7 +354,7 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		return err
 	}
 	h.Log("web", map[string]any{"addr": ln.Addr().String()})
-	srv := &http.Server{Handler: w.cors(mux)}
+	srv := &http.Server{Handler: w.cors(w.writersOnly(mux))}
 	go func() { <-ctx.Done(); srv.Close() }()
 	return srv.Serve(ln)
 }
@@ -398,4 +403,66 @@ func staticFiles(prefix, dir string) (http.Handler, error) {
 		return nil, err
 	}
 	return http.StripPrefix(prefix, http.FileServerFS(root.FS())), nil
+}
+
+// writersOnly refuses a change (any method but GET and HEAD, and GET /api/audio: her microphone) from a source not in
+// Writers; with no Writers, it lets everything through.
+func (w *Web) writersOnly(next http.Handler) http.Handler {
+	if len(w.Writers) == 0 {
+		return next
+	}
+	var nets []*net.IPNet
+	local, tail := false, false
+	for _, x := range w.Writers {
+		switch x {
+		case "local":
+			local = true
+		case "tailnet":
+			tail = true
+		default:
+			if _, n, err := net.ParseCIDR(x); err == nil {
+				nets = append(nets, n)
+			} else if ip := net.ParseIP(x); ip != nil {
+				nets = append(nets, &net.IPNet{IP: ip, Mask: net.CIDRMask(len(ip)*8, len(ip)*8)})
+			}
+		}
+	}
+	_, cgnat, _ := net.ParseCIDR("100.64.0.0/10")
+	_, ts6, _ := net.ParseCIDR("fd7a:115c:a1e0::/48")
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		change := (r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions) ||
+			r.URL.Path == "/api/audio"
+		if !change {
+			next.ServeHTTP(rw, r)
+			return
+		}
+		ip := source(r)
+		ok := ip != nil && (local && ip.IsLoopback() || tail && (cgnat.Contains(ip) || ts6.Contains(ip)))
+		for _, n := range nets {
+			ok = ok || ip != nil && n.Contains(ip)
+		}
+		if !ok {
+			http.Error(rw, `{"error":"changes are not taken from this device (her panel's writers)"}`, http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(rw, r)
+	})
+}
+
+// source is who sent a request: the connection's address, or, when the connection is this device's own (a proxy
+// here: Tailscale serve), the address it forwards (X-Forwarded-For's first). A client elsewhere cannot claim one.
+func source(r *http.Request) net.IP {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip != nil && ip.IsLoopback() {
+		if f := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0]); f != "" {
+			if fip := net.ParseIP(f); fip != nil {
+				return fip
+			}
+		}
+	}
+	return ip
 }
