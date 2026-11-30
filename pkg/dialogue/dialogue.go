@@ -334,7 +334,7 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 func (n *Dialogue) Status() plugin.Status {
 	s := n.Engine.Status()
 	return plugin.Status{Floor: s.Floor, Awake: s.Awake, Hearing: s.Hearing, Replying: s.Replying,
-		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending}
+		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending, Heeding: s.Heeding}
 }
 
 func (n *Dialogue) Subscribe() (<-chan map[string]any, func()) { return n.Ev.Subscribe() }

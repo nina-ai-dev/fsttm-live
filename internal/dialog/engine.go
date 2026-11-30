@@ -215,6 +215,8 @@ type Engine struct {
 	listening bool
 	listenAt  time.Time
 	listenGen int
+	heeding   bool // what heed last logged
+	heededSeq int  // the utterance whose name woke her
 	status    atomic.Value
 
 	idle     atomic.Bool  // for the test driver: the floor free, nothing heard or said
@@ -271,7 +273,8 @@ func (e *Engine) Run(ctx context.Context) {
 	for {
 		e.tryNote()
 		e.idle.Store(!e.replying && !e.open && e.isFree())
-		e.status.Store(Status{Floor: string(e.Turn.State), Awake: e.Attn.Peek(), Hearing: e.open,
+		e.heed()
+		e.status.Store(Status{Floor: string(e.Turn.State), Awake: e.Attn.Peek(), Hearing: e.open, Heeding: e.heeding,
 			Replying: e.replying, Speaking: e.speaking.Load() != 0, Mind: e.mind.Connected(), Pending: len(e.pending)})
 		select {
 		case <-ctx.Done():
@@ -544,6 +547,7 @@ func (e *Engine) spotted(hit string) {
 	}
 	e.kwsHit = hit
 	e.Log("kws", map[string]any{"seq": e.seq, "keyword": hit, "held": e.holding, "since_start_ms": time.Since(e.uttT).Milliseconds()})
+	e.heed() // at once: the music down before the name has ended
 	if w, ok := e.mind.(interface{ Warm(context.Context) }); ok && e.holding {
 		w.Warm(e.ctx) // her session opens while the utterance ends (it had closed asleep: ~0.5 s, now and then 5.4)
 		if e.cfg.MindLinger > 0 {
@@ -551,6 +555,25 @@ func (e *Engine) spotted(hit string) {
 		}
 	}
 }
+
+// heed: she attends from the moment her name is heard (the spotter, before the words are in and she is awake) for as
+// long as she is awake; a name the words then deny holds heedWait after its utterance. Its edges are logged
+// ("heeding"): the music and her screens' videos stay down while it holds, not up and down with every turn's gap
+// (the user, 2026-11-30: "the volume fluctuated on wake/asleep, and from the wake word to awake the music bursts").
+func (e *Engine) heed() {
+	awake := e.Attn.Peek()
+	if awake {
+		e.heededSeq = e.seq // the name has woken her: from now on her being awake holds it
+	}
+	h := awake || e.replying || (e.kwsHit != "" && e.heededSeq != e.seq && (e.open || time.Since(e.uttEnd) < heedWait))
+	if h != e.heeding {
+		e.heeding = h
+		e.Log("heeding", map[string]any{"on": h})
+	}
+}
+
+// heedWait: how long her name, heard, holds the music down while the words come (and may deny it).
+const heedWait = 3 * time.Second
 
 // release: her name was heard in a held utterance: it goes to the transcriber from its start.
 func (e *Engine) release() {
@@ -1112,6 +1135,7 @@ func (e *Engine) closeAsleep() {
 type Status struct {
 	Floor    string
 	Awake    bool
+	Heeding  bool // awake, or her name just heard (heed)
 	Hearing  bool
 	Replying bool
 	Speaking bool

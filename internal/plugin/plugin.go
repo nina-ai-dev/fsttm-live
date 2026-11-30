@@ -22,6 +22,10 @@ type Status struct {
 	Speaking bool   `json:"speaking"` // her sound is playing
 	Mind     bool   `json:"mind"`     // the voice session is connected
 	Pending  int    `json:"pending"`  // NOTEs waiting for the floor
+	// Heeding: she attends: awake, or her name just heard (before she is awake). What plays with its sound stays
+	// down while it holds (the user, 2026-11-30: "when the wake word is detected the music/video should go down and
+	// keep down while Nina is awake").
+	Heeding bool `json:"heeding"`
 }
 
 // Actions a plugin may ask for (Do):

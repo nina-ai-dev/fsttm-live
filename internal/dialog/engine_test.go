@@ -808,3 +808,50 @@ func TestProgramAudioListensAfterHerName(t *testing.T) {
 		}
 	})
 }
+
+// Heeding: from her name spotted (before she is awake) for as long as she is awake, so what plays stays down through
+// the turns' gaps; a name the words deny lets go heedWait after its utterance (the user, 2026-11-30: "the volume
+// fluctuated on wake/asleep, and from the wake word to awake the music bursts").
+func TestHeedingFromHerNameWhileAwake(t *testing.T) {
+	end := audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond}
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	r.e.Program(true)
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	s := r.e.seq
+	r.e.spotted("NINA")
+	if !r.e.heeding || r.e.Attn.Awake() {
+		t.Fatal("not heeding at her name, before she wakes")
+	}
+	r.e.onVad(end)
+	r.e.heed()
+	if !r.e.heeding {
+		t.Fatal("let go between her name and her waking")
+	}
+	r.e.onHeard(live.Heard{Seq: s, Text: "Nina", Final: true})
+	r.reply("Yes?")
+	r.e.heed()
+	if !r.e.heeding || !r.e.Attn.Awake() {
+		t.Fatal("not heeding while she listens after her yes")
+	}
+	r.e.programRest()
+	r.e.heed()
+	if r.e.heeding {
+		t.Fatal("heeding asleep")
+	}
+
+	// a name the words deny
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	s = r.e.seq
+	r.e.spotted("NINA")
+	r.e.onVad(end)
+	r.e.onHeard(live.Heard{Seq: s, Text: "nine of them", Final: true})
+	r.e.heed()
+	if !r.e.heeding {
+		t.Fatal("let go before the words could come")
+	}
+	r.e.uttEnd = time.Now().Add(-heedWait - time.Second)
+	r.e.heed()
+	if r.e.heeding {
+		t.Fatal("still heeding a denied name")
+	}
+}
