@@ -676,6 +676,8 @@ func linger(d time.Duration) time.Duration {
 // prefWake is the spotter for this start: the config's wake, or, when the wake word is the person's choice
 // (wake.pref) and they chose it, that mode with its spotter, asleep at the start and after wake.asleep_after;
 // a spotter that does not load leaves the config's mode (her name is the transcriber's, she listens as before).
+// It changes cfg's dialog (wake.mode, start_asleep, awake_for) in memory, for this start only: SavePrefs writes
+// only the prefs block; a save of the whole config would have to write the file's own values, not these.
 func (n *Dialogue) prefWake(cfg *config.Config, ev func(string, map[string]any)) dialog.Spotter {
 	w := &cfg.Dialog.Wake
 	if w.Pref == "" || !cfg.Prefs.WakeWord {
