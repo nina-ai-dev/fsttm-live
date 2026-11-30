@@ -2,6 +2,7 @@ package dialog
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -26,9 +27,13 @@ type fakeMind struct {
 	cancelled int
 	closed    int
 	context   []string
+	err       error // her voice unreachable: every turn fails
 }
 
 func (f *fakeMind) Turn(_ context.Context, t string) (int, error) {
+	if f.err != nil {
+		return 0, f.err
+	}
 	f.turns = append(f.turns, t)
 	return len(f.turns), nil
 }
@@ -875,5 +880,24 @@ func TestNameHeardWithoutPitch(t *testing.T) {
 	say("Nina.", 1020*time.Millisecond, true) // 2026-11-30 20:38: voiced 1.02 s, no pitch, heard
 	if !r.e.Attn.Awake() {
 		t.Fatal("her name, heard as a voice, dropped as a phantom")
+	}
+}
+
+type fakeTTS struct{ said []string }
+
+func (f *fakeTTS) Say(t string) ([]byte, error) {
+	f.said = append(f.said, t)
+	return make([]byte, 4800), nil
+}
+
+// her voice unreachable (the network down, 2026-11-30): her name is answered at once by the fallback voice, whatever
+// voice the person chose, not left in silence
+func TestUnreachableVoiceIsSaid(t *testing.T) {
+	tts := &fakeTTS{}
+	r := newRig(t, Config{Fallback: tts})
+	r.mind.err = errors.New("voice: not reached within 8s")
+	r.utter("Nina, what time is it?")
+	if len(tts.said) != 1 || !strings.Contains(tts.said[0], "can't reach my voice") || r.spk.written == 0 || !r.has("mind_error") {
+		t.Fatalf("said %q, written %d", tts.said, r.spk.written)
 	}
 }

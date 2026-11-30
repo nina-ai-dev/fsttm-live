@@ -84,11 +84,14 @@ type Config struct {
 	FollowUp     time.Duration
 	AwakeFor     time.Duration // asleep again after this long without a turn
 	ReplyTimeout time.Duration // no audio this long after a turn: the floor is released
-	Knob         Level         // the lowest NOTE level spoken while awake (urgent also asleep; Off: none)
-	NoteGap      time.Duration // a NOTE waits until the floor has been free this long
-	LocalVoice   bool          // speak the mind's transcript with TTS, not its audio
-	Silent       bool          // her sound off: replies are shown, not played
-	StartAsleep  bool
+	// Fallback: a local voice for when her own cannot be reached (nil: none). Whatever voice the person chose, she
+	// says at once that she can't reach her voice (the user, 2026-11-30: a DNS failure left her name unanswered).
+	Fallback    TTS
+	Knob        Level         // the lowest NOTE level spoken while awake (urgent also asleep; Off: none)
+	NoteGap     time.Duration // a NOTE waits until the floor has been free this long
+	LocalVoice  bool          // speak the mind's transcript with TTS, not its audio
+	Silent      bool          // her sound off: replies are shown, not played
+	StartAsleep bool
 	// Outlast: an utterance that began in her voice and ended this long after her reply did is
 	// the person's (they answered over her tail): its words after her echo are a turn.
 	Outlast time.Duration
@@ -796,13 +799,17 @@ func (e *Engine) beginReply() {
 	e.localBuf.Reset()
 }
 
-// say is a local phrase (TTS), used when the mind cannot be reached.
+// say is a local phrase (TTS), used when the mind cannot be reached: the local voice, else the fallback.
 func (e *Engine) say(text string) {
-	if e.tts == nil {
+	tts := e.tts
+	if tts == nil {
+		tts = e.cfg.Fallback
+	}
+	if tts == nil {
 		e.finishReply()
 		return
 	}
-	pcm, err := e.tts.Say(text)
+	pcm, err := tts.Say(text)
 	if err != nil {
 		e.Log("tts_error", map[string]any{"err": err.Error()})
 		e.finishReply()

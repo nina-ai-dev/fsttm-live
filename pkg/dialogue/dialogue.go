@@ -18,6 +18,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -154,7 +155,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	}
 	sp := n.prefWake(cfg, log.Ev)
 	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor,
-		ReplyTimeout: 10 * time.Second, Knob: knob, NoteGap: cfg.Dialog.NoteGap,
+		ReplyTimeout: 10 * time.Second, Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap,
 		Silent: !cfg.Prefs.Voice, StartAsleep: cfg.Dialog.StartAsleep,
 		Outlast: cfg.Audio.Hang + 600*time.Millisecond,
 		Wake:    cfg.Dialog.Wake.Mode, Spotter: sp, MindLinger: linger(cfg.Dialog.MindLinger)}, n.Ears, n.Mind, spk, nil, log.Ev)
@@ -179,6 +180,18 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	}()
 	n.muted.Store(!cfg.Prefs.Mic)
 	return n, nil
+}
+
+// fallbackVoice says she can't reach her voice: RHVoice where it is installed (her settings' profile), else none.
+func fallbackVoice(p config.Prefs) dialog.TTS {
+	if _, err := exec.LookPath("RHVoice-test"); err != nil {
+		return nil
+	}
+	prof := p.RHVoice
+	if prof == "" {
+		prof = "slt"
+	}
+	return rhvoice.Voice{Profile: prof}
 }
 
 func localVoice(p config.Prefs) dialog.TTS {

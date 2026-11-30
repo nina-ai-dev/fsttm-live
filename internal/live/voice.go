@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -62,6 +63,11 @@ type Voice struct {
 	// warming: a session being opened by Warm (closed when it is in place or failed); the lock is
 	// not held while it dials (the dialog must not wait on the network: pero, 2026-11-26, 5.4 s)
 	warming chan struct{}
+	warmErr error // the last Warm's failure (nil once a session is in place)
+	// ConnectWait: how long a turn waits for its session to open (0: 8 s). The dial has no deadline of its own (genai's
+	// Connect ignores its context): a turn that waits longer is an error, and the dial goes on in the background
+	// (the user, 2026-11-30: a DNS failure left her name 25 s unanswered).
+	ConnectWait time.Duration
 }
 
 type turnRec struct {
@@ -138,9 +144,11 @@ func (v *Voice) Warm(ctx context.Context) {
 		defer v.mu.Unlock()
 		v.warming = nil
 		if err != nil {
+			v.warmErr = err
 			v.Log("voice_warm_failed", map[string]any{"err": err.Error()})
 			return
 		}
+		v.warmErr = nil
 		if v.sess != nil { // opened meanwhile: this one is not needed
 			s.Close()
 			return
@@ -160,26 +168,48 @@ func (v *Voice) Connect(ctx context.Context) error {
 
 // Turn sends one text turn and returns its id.
 func (v *Voice) Turn(ctx context.Context, text string) (int, error) {
-	for { // a session Warm is opening: wait for it, then use it
-		v.mu.Lock()
-		w := v.warming
-		if w == nil {
-			break
-		}
-		v.mu.Unlock()
-		<-w
+	// the session: the one open, else one Warm opens (now, or already dialling), waited for at most ConnectWait
+	wait := v.ConnectWait
+	if wait <= 0 {
+		wait = 8 * time.Second
 	}
-	defer v.mu.Unlock()
-	// a session told to go away is replaced between turns (the handle keeps the context)
-	if v.sess == nil || (v.goAway && len(v.open) == 0) {
-		if v.sess != nil {
+	deadline, dialled := time.NewTimer(wait), false
+	defer deadline.Stop()
+	for {
+		v.mu.Lock()
+		if v.sess != nil && v.goAway && len(v.open) == 0 && v.warming == nil {
+			// a session told to go away is replaced between turns (the handle keeps the context)
 			v.sess.Close()
 			v.sess = nil
 		}
-		if err := v.connect(ctx); err != nil {
-			return 0, err
+		if v.sess != nil && v.warming == nil {
+			break // held: the turn goes out below
+		}
+		if v.warming == nil {
+			if dialled { // Warm finished and nothing is in place: it failed
+				err := v.warmErr
+				v.mu.Unlock()
+				if err == nil {
+					err = fmt.Errorf("voice: no session")
+				}
+				return 0, err
+			}
+			v.mu.Unlock()
+			v.Warm(ctx)
+			dialled = true
+			continue
+		}
+		w := v.warming
+		v.mu.Unlock()
+		dialled = true
+		select {
+		case <-w:
+		case <-deadline.C:
+			v.Log("voice_unreachable", map[string]any{"waited_s": wait.Seconds()})
+			return 0, fmt.Errorf("voice: not reached within %s", wait)
 		}
 	}
+	defer v.mu.Unlock()
 	v.nextID++
 	tc := true
 	turns := []*genai.Content{}
