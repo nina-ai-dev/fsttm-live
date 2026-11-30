@@ -598,7 +598,7 @@ func firstNonZero(a, b float64) float64 {
 
 // RemoteMic: a remote microphone (her screen on a phone: the user, 2026-11-25, talk from the phone
 // while the room's is off, or from the room) is what she hears while on; turned on, she wakes, as
-// at the talk button. Off: the room's microphone again (as its switch says).
+// at the talk button (unless this start has the wake word: then her name wakes her). Off: the room's microphone again (as its switch says).
 func (n *Dialogue) RemoteMic(on bool) {
 	if n.remoteMic.Swap(on) == on {
 		return
@@ -607,7 +607,7 @@ func (n *Dialogue) RemoteMic(on bool) {
 	n.rbuf = nil
 	n.fmu.Unlock()
 	n.Ev.Ev("remote", map[string]any{"mic": on})
-	if on {
+	if on && !n.wakeOn { // with the wake word (her settings' choice): the microphone on, she listens for "Nina", asleep
 		n.Engine.Do((*dialog.Engine).Wake)
 	}
 }
