@@ -92,6 +92,9 @@ type Config struct {
 	// Outlast: an utterance that began in her voice and ended this long after her reply did is
 	// the person's (they answered over her tail): its words after her echo are a turn.
 	Outlast time.Duration
+	// ProgramListen: while program audio plays, after a reply to her name alone ("Nina" → "Yes?") she listens this
+	// long for what the name was for, without the name again (0: programListen).
+	ProgramListen time.Duration
 	// Wake: who hears her name. "" or "cloud": the transcriber, every utterance streamed;
 	// "shadow": the transcriber, and the local spotter alongside (its hits logged: a test);
 	// "local": asleep, an utterance reaches the transcriber only once the spotter heard her
@@ -205,7 +208,14 @@ type Engine struct {
 	// person's (the user, 2026-11-29: "it's the song lyrics"). Every turn then needs her name (no follow-up window),
 	// she sleeps after each reply, and words without her name while she replies are dropped, not queued.
 	program bool
-	status  atomic.Value
+	// wakeAsk: the turn being answered was her name alone; listening: program audio plays and she waits for the
+	// words her name announced (ProgramListen), listenGen its timer's generation (the user, 2026-11-30: "the wake
+	// word reached her, but stop the music she didn't hear": asleep right after her "Yes, here.").
+	wakeAsk   bool
+	listening bool
+	listenAt  time.Time
+	listenGen int
+	status    atomic.Value
 
 	idle     atomic.Bool  // for the test driver: the floor free, nothing heard or said
 	speaking atomic.Int64 // unix ms when the current reply's audio started, 0 if none
@@ -425,7 +435,10 @@ func (e *Engine) onHeard(h live.Heard) {
 			delete(e.tent, h.Seq)
 			out := e.outlast[h.Seq]
 			delete(e.outlast, h.Seq)
-			if rest := StripEcho(h.Text, e.said.String()+" "+e.prevSaid); out && rest != "" {
+			said := e.said.String() + " " + e.prevSaid
+			// over her "Yes?" to her name alone, the radio playing: new words are what the name was for
+			woken := e.program && e.wakeAsk && BargeIn(Novel(h.Text, said))
+			if rest := StripEcho(h.Text, said); (out || woken) && rest != "" {
 				e.Log("outlasted", map[string]any{"seq": h.Seq, "heard": h.Text, "kept": rest})
 				if !e.phantomName(h.Seq, rest) {
 					e.dispatch(rest, false)
@@ -561,6 +574,23 @@ const maxBareName = 800 * time.Millisecond // names alone: 0.34-0.56 s; "Nina, w
 // bareName: what a bare name is taken to have said (she wakes on it)
 const bareName = "Nina"
 
+// programListen: how long she waits, the program audio playing, for the words after her name (Config.ProgramListen);
+// listenWords: how long an ended utterance's words may take to come.
+const (
+	programListen = 8 * time.Second
+	listenWords   = 2 * time.Second
+)
+
+// nameOnly: the words are her name, with a greeting at most ("Hey Nina.").
+func (e *Engine) nameOnly(text string) bool {
+	for _, w := range words(text) {
+		if ok, _ := e.Attn.MatchWake(w); !ok && !greeting[w] {
+			return false
+		}
+	}
+	return strings.TrimSpace(text) != ""
+}
+
 // a spoken "Nina" is voiced throughout (n-i-n-a): ~0.4 s with a pitch; clicks have none
 const minNamePitched = 150 * time.Millisecond
 
@@ -636,7 +666,12 @@ func (e *Engine) dispatch(text string, typed bool) {
 		return
 	}
 	named, _ := e.Attn.MatchWake(text)
-	followUp := !e.program && (e.cfg.FollowUp == 0 || (!e.lastSpoke.IsZero() && time.Since(e.lastSpoke) < e.cfg.FollowUp) ||
+	listened := e.listening
+	if listened { // the words her name announced: the window is used
+		e.listening = false
+		e.listenGen++
+	}
+	followUp := listened || e.program && e.wakeAsk || !e.program && (e.cfg.FollowUp == 0 || (!e.lastSpoke.IsZero() && time.Since(e.lastSpoke) < e.cfg.FollowUp) ||
 		time.Now().Before(e.addressed))
 	if !named && !followUp && !typed {
 		if e.program {
@@ -664,7 +699,7 @@ func (e *Engine) dispatch(text string, typed bool) {
 // While program audio plays, words without her name are dropped instead: they may be a song's.
 func (e *Engine) sendWords(text string, named bool) {
 	if e.replying && strings.TrimSpace(text) != "" {
-		if e.program && !named {
+		if e.program && !named && !e.wakeAsk {
 			e.Log("program_busy", map[string]any{"text": text})
 			return
 		}
@@ -672,6 +707,7 @@ func (e *Engine) sendWords(text string, named bool) {
 		e.Log("busy_queued", map[string]any{"text": text, "queued": e.after})
 		return
 	}
+	e.wakeAsk = e.nameOnly(text)
 	e.send(text)
 }
 
@@ -853,8 +889,56 @@ func (e *Engine) finishReply() {
 		e.send("")
 	}
 	if e.program && !e.replying && e.Attn.Awake() {
+		if e.wakeAsk {
+			e.programListen()
+			return
+		}
 		e.programRest()
 	}
+}
+
+// programListen: her "Yes?" to her name alone has played over the program audio; she stays awake for the words the
+// name was for. An utterance that began over her "Yes?" is the person's (its words after hers: echoOf). The first
+// turn taken ends the window (asleep after its reply, as always while the program plays); none: asleep after it.
+func (e *Engine) programListen() {
+	d := e.cfg.ProgramListen
+	if d <= 0 {
+		d = programListen
+	}
+	e.listening, e.listenAt = true, time.Now()
+	e.listenGen++
+	e.Log("program_listen", map[string]any{"for_s": d.Seconds()})
+	if e.tent[e.seq] { // spoken over her "Yes?": the person's, not her echo
+		delete(e.tent, e.seq)
+		delete(e.outlast, e.seq)
+		e.echoOf[e.seq] = e.said.String() + " " + e.prevSaid
+		_ = e.Turn.UserAction('G')
+		if !e.open {
+			_ = e.Turn.UserAction('R')
+		}
+		e.Log("listen_adopted", map[string]any{"seq": e.seq, "open": e.open})
+	}
+	e.listenCheck(e.listenGen, d)
+}
+
+// listenCheck: the window's end; an utterance still open, or one ended whose words are not in yet, waits for them.
+func (e *Engine) listenCheck(gen int, d time.Duration) {
+	time.AfterFunc(d, func() {
+		e.Ctl <- func(e *Engine) {
+			if gen != e.listenGen || !e.listening {
+				return
+			}
+			if e.open || (e.uttEnd.After(e.listenAt) && time.Since(e.uttEnd) < listenWords) {
+				e.listenCheck(gen, 500*time.Millisecond)
+				return
+			}
+			e.listening = false
+			if e.program && !e.replying && e.Attn.Awake() {
+				e.Log("program_listen_over", nil)
+				e.programRest()
+			}
+		}
+	})
 }
 
 // Program: program audio plays (on) or not. On while she is awake and silent, she sleeps now; while she replies,
@@ -864,6 +948,8 @@ func (e *Engine) Program(on bool) {
 		return
 	}
 	e.program = on
+	e.listening = false
+	e.listenGen++
 	e.Log("program", map[string]any{"on": on})
 	if on { // she knows it (Pascal, 2026-11-29: "Anything else?" and then asleep: the answer needed her name)
 		e.mind.Context("(The radio or a video is playing with its sound: after each reply you sleep, and the person must say " +
@@ -879,6 +965,8 @@ func (e *Engine) Program(on bool) {
 // programRest: asleep because program audio plays, not told: her screens keep what they show (the video).
 func (e *Engine) programRest() {
 	e.Attn.State = attention.Asleep
+	e.listening, e.wakeAsk = false, false
+	e.listenGen++
 	e.addressed = time.Time{}
 	e.told = false
 	e.Log("program_sleep", nil)

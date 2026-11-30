@@ -736,3 +736,75 @@ func TestProgramAudioBargesOnlyWithHerName(t *testing.T) {
 		t.Fatal("her name did not cut her reply")
 	}
 }
+
+// The radio playing, her name alone wakes her and her "Yes?" does not put her back to sleep: the words the name was
+// for are heard without it (Pascal, 2026-11-30: "Hey Nina." → "Yes, here.", asleep at once, then "Stop music."
+// dropped as her echo, twice).
+func TestProgramAudioListensAfterHerName(t *testing.T) {
+	end := audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond}
+	t.Run("words begun over her yes", func(t *testing.T) {
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+		r.e.Program(true)
+		r.utter("Hey Nina.")
+		if !r.e.Attn.Awake() || len(r.mind.turns) != 1 {
+			t.Fatalf("her name did not wake her: %q", r.mind.turns)
+		}
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: "Yes, here."})
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindAudio, PCM: make([]byte, 4800)})
+		r.e.onVad(audio.Event{Kind: audio.Start}) // the person, over her "Yes, here."
+		s := r.e.seq
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindDone})
+		r.e.onSpkDone(true)
+		if !r.e.Attn.Awake() || r.has("program_sleep") {
+			t.Fatal("asleep right after her yes")
+		}
+		r.e.onVad(end)
+		r.e.onHeard(live.Heard{Seq: s, Text: "Stop music.", Final: true})
+		if r.has("echo") || len(r.mind.turns) != 2 || r.mind.turns[1] != "Stop music." {
+			t.Fatalf("the command was not hers: turns %q", r.mind.turns)
+		}
+		r.reply("Stopped.")
+		if r.e.Attn.Awake() {
+			t.Fatal("awake after the command's reply while the radio plays")
+		}
+	})
+	t.Run("words ended within her yes", func(t *testing.T) {
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+		r.e.Program(true)
+		r.utter("Nina")
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: "Yes?"})
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindAudio, PCM: make([]byte, 4800)})
+		r.utter("Yes? stop the music")
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindDone})
+		r.e.onSpkDone(true)
+		if len(r.mind.turns) != 2 || !strings.HasSuffix(r.mind.turns[1], "stop the music") {
+			t.Fatalf("the command was dropped: turns %q", r.mind.turns)
+		}
+	})
+	t.Run("nothing more", func(t *testing.T) {
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, ProgramListen: 20 * time.Millisecond})
+		r.e.Program(true)
+		r.utter("Nina")
+		r.reply("Yes?")
+		if !r.e.Attn.Awake() || !r.has("program_listen") {
+			t.Fatal("not listening after her yes")
+		}
+		(<-r.e.Ctl)(r.e)
+		if r.e.Attn.Awake() || !r.has("program_listen_over") {
+			t.Fatal("still awake after the window, the radio playing")
+		}
+		r.utter("and the night goes on")
+		if len(r.mind.turns) != 1 {
+			t.Fatalf("a lyric reached her after the window: %q", r.mind.turns)
+		}
+	})
+	t.Run("a request is not her name alone", func(t *testing.T) {
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+		r.e.Program(true)
+		r.utter("Nina, louder")
+		r.reply("Louder.")
+		if r.e.Attn.Awake() || r.has("program_listen") {
+			t.Fatal("listening after a request's reply")
+		}
+	})
+}
