@@ -855,3 +855,25 @@ func TestHeedingFromHerNameWhileAwake(t *testing.T) {
 		t.Fatal("still heeding a denied name")
 	}
 }
+
+// her name with no pitch the tracker found, but a voice the neural detector heard (through an echo canceller): her
+// name, not a phantom (the user, 2026-11-30: two of three dropped were the person calling her); clicks it did not
+// hear stay a phantom; too long a sound stays one even heard
+func TestNameHeardWithoutPitch(t *testing.T) {
+	r := newRig(t, Config{StartAsleep: true})
+	say := func(text string, voiced time.Duration, heard bool) {
+		r.e.onVad(audio.Event{Kind: audio.Start})
+		seq := r.e.seq
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: voiced, Confirmed: heard})
+		r.e.onHeard(live.Heard{Seq: seq, Text: text, Final: true})
+	}
+	say("Nina.", 1400*time.Millisecond, false) // clicks
+	say("Nina.", 4*time.Second, true)          // speech it could not make out
+	if r.e.Attn.Awake() || len(r.mind.turns) != 0 {
+		t.Fatalf("woken by clicks or a long sound: %v", r.mind.turns)
+	}
+	say("Nina.", 1020*time.Millisecond, true) // 2026-11-30 20:38: voiced 1.02 s, no pitch, heard
+	if !r.e.Attn.Awake() {
+		t.Fatal("her name, heard as a voice, dropped as a phantom")
+	}
+}

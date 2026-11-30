@@ -96,3 +96,29 @@ func TestShadowStartsAndJudges(t *testing.T) {
 		t.Fatalf("starts %d ends %d noise %d confirmed %v", start, end, noise, e.Confirmed)
 	}
 }
+
+// the noise filter switched off (Gate false): every utterance starts at once, and its end still says whether the
+// detector heard a voice (her name's check trusts it)
+func TestGateOffJudgesWithoutHolding(t *testing.T) {
+	k := 0
+	ep := &Endpointer{Mode: 0, On: 6, Hang: 700 * time.Millisecond, PreRoll: 500 * time.Millisecond, MaxUtt: 30 * time.Second,
+		Confirm: func([]byte) bool { i := k; k++; return i >= 60 && i < 125 }, Gate: func() bool { return false }}
+	in, out := make(chan Frame, 300), make(chan Event, 300)
+	for i := 0; i < 200; i++ {
+		pcm := make([]byte, frameByte)
+		if i >= 50 && i < 125 {
+			pcm = buzz(i)
+		}
+		in <- Frame{PCM: pcm}
+	}
+	close(in)
+	go func() { _ = ep.Run(in, out); close(out) }()
+	var evs []Event
+	for e := range out {
+		evs = append(evs, e)
+	}
+	start, noise, end, s, e := kinds(evs)
+	if start != 1 || end != 1 || noise != 0 || s.Confirmed || !e.Confirmed {
+		t.Fatalf("starts %d ends %d noise %d; start confirmed %v, end confirmed %v", start, end, noise, s.Confirmed, e.Confirmed)
+	}
+}

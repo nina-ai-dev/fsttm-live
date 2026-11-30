@@ -174,6 +174,7 @@ type Engine struct {
 	held    [][]byte
 	voiced  map[int]time.Duration
 	pitched map[int]time.Duration
+	heardV  map[int]bool // the neural detector heard a voice in the utterance (audio.Event.Confirmed)
 	uttEnd  time.Time
 	tent    map[int]bool   // seq → started while Nina held the floor (echo until proven otherwise)
 	linger  int            // the asleep close armed last (a wake disarms it)
@@ -241,6 +242,7 @@ func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string
 		outlast: map[int]bool{},
 		voiced:  map[int]time.Duration{},
 		pitched: map[int]time.Duration{},
+		heardV:  map[int]bool{},
 		freeT:   time.Now(),
 	}
 	e.Attn.AwakeFor = cfg.AwakeFor
@@ -374,7 +376,7 @@ func (e *Engine) onVad(ev audio.Event) {
 			}
 		}
 		if e.kwsHit != "" && e.cfg.Wake == "local" && !e.Attn.Awake() && !e.tent[e.seq] &&
-			ev.Voiced >= minNameVoiced && ev.Voiced <= maxBareName && ev.Pitched >= minNamePitched {
+			ev.Voiced >= minNameVoiced && ev.Voiced <= maxBareName && (ev.Pitched >= minNamePitched || ev.Confirmed) {
 			// her name alone (the spotter's, a name's length of voice), asleep: she wakes at its end,
 			// not when the transcriber has written it (a bare "Nina" it finalises ~1.5 s after the
 			// end, waiting for more); its text, when it comes, adds only what is not the name
@@ -393,9 +395,10 @@ func (e *Engine) onVad(ev audio.Event) {
 			e.ears.End()
 		}
 		e.open, e.uttEnd = false, time.Now()
-		e.voiced[e.seq], e.pitched[e.seq] = ev.Voiced, ev.Pitched
+		e.voiced[e.seq], e.pitched[e.seq], e.heardV[e.seq] = ev.Voiced, ev.Pitched, ev.Confirmed
 		delete(e.voiced, e.seq-20)
 		delete(e.pitched, e.seq-20)
+		delete(e.heardV, e.seq-20)
 		if e.tent[e.seq] && !e.replying && e.cfg.Outlast > 0 && e.lastSpoke.After(e.uttT) &&
 			time.Since(e.lastSpoke) >= e.cfg.Outlast {
 			e.outlast[e.seq] = true
@@ -536,11 +539,13 @@ func (e *Engine) phantomName(seq int, text string) bool {
 		return false
 	}
 	v, ok := e.voiced[seq]
-	pv := e.pitched[seq]
-	if !ok || (v >= minNameVoiced && v <= maxNameVoiced && pv >= minNamePitched) {
+	pv, heard := e.pitched[seq], e.heardV[seq]
+	// a pitch, or the neural detector's "a voice" (through an echo canceller the pitch tracker can lose a real
+	// "Nina": the user, 2026-11-30, two of three dropped were the person calling her), and a name's length of it
+	if !ok || v >= minNameVoiced && (v <= maxNameVoiced && pv >= minNamePitched || v <= maxHeardName && heard) {
 		return false
 	}
-	e.Log("phantom_name", map[string]any{"seq": seq, "text": text, "voiced_s": v.Seconds(), "pitched_s": pv.Seconds()})
+	e.Log("phantom_name", map[string]any{"seq": seq, "text": text, "voiced_s": v.Seconds(), "pitched_s": pv.Seconds(), "heard": heard})
 	return true
 }
 
@@ -591,6 +596,9 @@ func (e *Engine) release() {
 const lateEcho = 10 * time.Second
 
 const minNameVoiced, maxNameVoiced = 250 * time.Millisecond, 2 * time.Second
+
+// maxHeardName: the voice of a lone name the neural detector heard (an echo canceller's residue around it counts)
+const maxHeardName = 3 * time.Second
 
 // maxBareName: the voice of a name said alone ("Nina", "Hey Nina"); longer, the words go to the transcriber
 // bargeGrace: no duck this long after her reply's first audio (her echo while the canceller adapts)

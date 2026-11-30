@@ -271,9 +271,9 @@ func (n *Dialogue) Run(ctx context.Context) error {
 			close(out)
 		}(epIn)
 	}
-	if confirm, done := n.noiseFilter(); confirm != nil { // a neural detector confirms each utterance is a voice
+	if confirm, gate, done := n.noiseFilter(); confirm != nil { // a neural detector confirms each utterance is a voice
 		defer done()
-		ep.Confirm, ep.Shadow = confirm, a.Confirm.Shadow
+		ep.Confirm, ep.Gate, ep.Shadow = confirm, gate, a.Confirm.Shadow
 	}
 	go ep.Run(epIn, n.Engine.Vad)
 	n.Ev.Ev("ready", map[string]any{"mind": n.Cfg.Models.Mind, "ears": n.Cfg.Models.Ears, "config": n.Cfg.Path(), "prefs": n.Prefs()})
@@ -473,27 +473,27 @@ func (n *Dialogue) Choices() map[string][]string {
 }
 
 // noiseFilter is the endpointer's confirm from audio.confirm (internal/vad; nil: none, WebRTC's detector alone) and
-// its release. With confirm.pref it is the person's choice (prefs.noise_filter), switched at once: off, it confirms
-// every frame, so each utterance starts as WebRTC's opens it.
-func (n *Dialogue) noiseFilter() (confirm func([]byte) bool, done func()) {
+// its release. With confirm.pref it is the person's choice (prefs.noise_filter), switched at once by the gate: off, the
+// detector still judges (her name's check trusts its "a voice"), and each utterance starts as WebRTC's opens it.
+func (n *Dialogue) noiseFilter() (confirm func([]byte) bool, gate func() bool, done func()) {
 	c := n.Cfg.Audio.Confirm
 	if c.Model == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	nv, err := vad.New(vad.Config{Kind: c.Kind, Model: n.Cfg.Expand(c.Model), Threshold: c.Threshold, MinSpeech: c.MinSpeech})
 	if err != nil {
 		n.Ev.Ev("vad_confirm_error", map[string]any{"err": err.Error()})
-		return nil, nil
+		return nil, nil, nil
 	}
 	confirm = nv.Frame
 	if c.Pref {
 		n.filterOn.Store(n.Prefs().NoiseFilter)
 		n.filterAvail.Store(true)
-		confirm = func(pcm []byte) bool { return !n.filterOn.Load() || nv.Frame(pcm) }
+		gate = n.filterOn.Load
 	}
 	n.Ev.Ev("vad_confirm", map[string]any{"model": c.Model, "kind": c.Kind, "threshold": c.Threshold, "shadow": c.Shadow,
 		"pref": c.Pref, "on": !c.Pref || n.filterOn.Load()})
-	return confirm, nv.Close
+	return confirm, gate, nv.Close
 }
 
 // filterChoice: nil when this device has no voice detector for the noise filter (no choice offered).

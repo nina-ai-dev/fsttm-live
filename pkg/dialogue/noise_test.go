@@ -29,7 +29,7 @@ func noiseConfig(t *testing.T, model string, on bool) *config.Config {
 func TestNoiseFilterNotOfferedWithoutItsDetector(t *testing.T) {
 	c := noiseConfig(t, filepath.Join(t.TempDir(), "none.onnx"), false)
 	n := &Dialogue{Cfg: c, Ev: evlog.New(), prefs: c.Prefs}
-	if confirm, _ := n.noiseFilter(); confirm != nil {
+	if confirm, _, _ := n.noiseFilter(); confirm != nil {
 		t.Fatal("a detector without its model")
 	}
 	if n.filterChoice() != nil {
@@ -40,7 +40,7 @@ func TestNoiseFilterNotOfferedWithoutItsDetector(t *testing.T) {
 	}
 }
 
-// with its detector: offered; off, every frame confirmed (each utterance starts as before); on, silence is not a voice
+// with its detector: offered; off, it judges and holds nothing; on, it holds
 func TestNoiseFilterSwitchedAtOnce(t *testing.T) {
 	model := filepath.Join(os.Getenv("HOME"), ".local/share/nina/models/vad/silero_vad.onnx")
 	if _, err := os.Stat(model); err != nil {
@@ -48,22 +48,25 @@ func TestNoiseFilterSwitchedAtOnce(t *testing.T) {
 	}
 	c := noiseConfig(t, model, false)
 	n := &Dialogue{Cfg: c, Ev: evlog.New(), prefs: c.Prefs}
-	confirm, done := n.noiseFilter()
-	if confirm == nil {
-		t.Fatal("no detector")
+	confirm, gate, done := n.noiseFilter()
+	if confirm == nil || gate == nil {
+		t.Fatal("no detector, or no gate")
 	}
 	defer done()
 	if n.filterChoice() == nil {
 		t.Fatal("not offered")
 	}
 	silence := make([]byte, 640)
-	if !confirm(silence) {
-		t.Fatal("off: an utterance held")
+	if gate() {
+		t.Fatal("off: utterances held")
+	}
+	for i := 0; i < 50; i++ { // off, it still judges (her name's check trusts it): silence is no voice
+		if confirm(silence) {
+			t.Fatal("silence heard as a voice")
+		}
 	}
 	n.filterOn.Store(true) // SetPrefs' switch (its other effects need her engine)
-	for i := 0; i < 50; i++ {
-		if confirm(silence) {
-			t.Fatal("on: silence confirmed as a voice")
-		}
+	if !gate() {
+		t.Fatal("on: not holding")
 	}
 }

@@ -66,6 +66,9 @@ type Endpointer struct {
 	Confirm func(pcm []byte) bool
 	// Shadow: Confirm judges and does not gate: every utterance starts as before; its End says whether it was heard.
 	Shadow bool
+	// Gate: whether Confirm holds an utterance now (nil: always). False: it only judges, as Shadow (the person turned
+	// the noise filter off): each utterance starts at once, and its Confirmed still says whether a voice was heard.
+	Gate func() bool
 }
 
 // barge is the evidence of a voice over hers: the reference's envelope (decaying 40 dB/s: her
@@ -213,7 +216,7 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 				if heard {
 					heardAt = 0
 				}
-				if p.Confirm != nil && !p.Shadow && !heard {
+				if p.Confirm != nil && !p.Shadow && (p.Gate == nil || p.Gate()) && !heard {
 					pending, held = true, b // held until a voice is heard in it
 					continue
 				}
