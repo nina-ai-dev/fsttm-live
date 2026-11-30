@@ -63,6 +63,9 @@ func runtime() error {
 	return initErr
 }
 
+// Available: the ONNX runtime is in this process (or ORT_LIB names it) and starts.
+func Available() bool { return runtime() == nil }
+
 type model struct {
 	s       *ort.DynamicAdvancedSession
 	in, out string

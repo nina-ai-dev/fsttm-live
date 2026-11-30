@@ -61,6 +61,11 @@ type Config struct {
 			KWSThreshold float32 `yaml:"kws_threshold"`
 			Label        string  `yaml:"label"` // oww: its keyword's name in the log (NINA)
 			Threshold    float32 `yaml:"threshold"`
+			// Pref: the wake word is the person's choice (prefs.wake_word, her settings; the user, 2026-11-30: the phone's
+			// is optional, a tablet may not run it): on, this mode (local) once its spotter loads, asleep at the start
+			// and after asleep_after; off, mode as above. Empty: mode alone
+			Pref        string        `yaml:"pref"`
+			AsleepAfter time.Duration `yaml:"asleep_after"`
 		} `yaml:"wake"`
 	} `yaml:"dialog"`
 	Prefs   Prefs                `yaml:"prefs"`
@@ -81,6 +86,7 @@ type Prefs struct {
 	RHVoice   string  `yaml:"rhvoice" json:"rhvoice"`       // its profile
 	Paradee   string  `yaml:"paradee" json:"paradee"`       // the Paradee socket's voice (a desktop's local voice)
 	Narration string  `yaml:"narration" json:"narration"`   // the lowest NOTE level spoken: info, important, urgent, off
+	WakeWord  bool    `yaml:"wake_word" json:"wake_word"`   // her name heard on this device (dialog.wake.pref): asleep until "Nina"; at her next start
 	Bubble    float64 `yaml:"bubble" json:"bubble"`         // the one sound knob: metres her voice (and the music) carries; 1 is audio.level
 	// the distance calibration: comfortable points [metres, dB over the minimum] and the slope
 	// fitted to them (dB per doubling of the distance; 0: 6, the free field's)

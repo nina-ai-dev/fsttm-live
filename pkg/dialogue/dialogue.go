@@ -104,6 +104,7 @@ type Dialogue struct {
 	rbuf      []byte
 	capt      *audio.Capture
 	wake      *oww.Stream // openWakeWord, fed every frame (wake.engine: oww)
+	wakeOn    bool        // this start's wake word is the person's choice, and it loaded (wake.pref)
 }
 
 func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (*Dialogue, error) {
@@ -148,11 +149,12 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	if !ok {
 		return nil, fmt.Errorf("prefs.narration: %q", cfg.Prefs.Narration)
 	}
+	sp := n.prefWake(cfg, log.Ev)
 	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor,
 		ReplyTimeout: 10 * time.Second, Knob: knob, NoteGap: cfg.Dialog.NoteGap,
 		Silent: !cfg.Prefs.Voice, StartAsleep: cfg.Dialog.StartAsleep,
 		Outlast: cfg.Audio.Hang + 600*time.Millisecond,
-		Wake:    cfg.Dialog.Wake.Mode, Spotter: n.spotter(cfg, log.Ev), MindLinger: linger(cfg.Dialog.MindLinger)}, n.Ears, n.Mind, spk, nil, log.Ev)
+		Wake:    cfg.Dialog.Wake.Mode, Spotter: sp, MindLinger: linger(cfg.Dialog.MindLinger)}, n.Ears, n.Mind, spk, nil, log.Ev)
 	if t := localVoice(cfg.Prefs); t != nil {
 		n.Engine.SetLocal(t)
 	}
@@ -291,6 +293,9 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 	}
 	if p.Local == "paradee" && !paradee.Available() {
 		return old, fmt.Errorf("local: no Paradee socket at %s", paradee.DefaultSocket())
+	}
+	if p.WakeWord && !old.WakeWord && !n.wakeAvailable() {
+		return old, fmt.Errorf("wake_word: this device cannot hear her name itself")
 	}
 	if p.VoiceName != "" && !contains(LiveVoices, p.VoiceName) {
 		return old, fmt.Errorf("voice_name: %q", p.VoiceName)
@@ -450,7 +455,20 @@ func (n *Dialogue) Choices() map[string][]string {
 		"paradee":    paradee.Voices,
 		"rhvoice":    rh,
 		"narration":  {"off", "urgent", "important", "info"},
+		"wake_word":  n.wakeChoice(),
 	}
+}
+
+// wakeChoice: nil when this device cannot hear her name itself (no choice offered); else whether this start
+// listens for it ("on") or not ("off"): her settings say "restart" when it differs from the preference.
+func (n *Dialogue) wakeChoice() []string {
+	if n.wakeOn {
+		return []string{"on"}
+	}
+	if !n.wakeAvailable() {
+		return nil
+	}
+	return []string{"off"}
 }
 
 func contains(xs []string, x string) bool {
@@ -653,6 +671,44 @@ func linger(d time.Duration) time.Duration {
 		return 10 * time.Minute
 	}
 	return d
+}
+
+// prefWake is the spotter for this start: the config's wake, or, when the wake word is the person's choice
+// (wake.pref) and they chose it, that mode with its spotter, asleep at the start and after wake.asleep_after;
+// a spotter that does not load leaves the config's mode (her name is the transcriber's, she listens as before).
+func (n *Dialogue) prefWake(cfg *config.Config, ev func(string, map[string]any)) dialog.Spotter {
+	w := &cfg.Dialog.Wake
+	if w.Pref == "" || !cfg.Prefs.WakeWord {
+		return n.spotter(cfg, ev)
+	}
+	mode := w.Mode
+	w.Mode = w.Pref
+	sp := n.spotter(cfg, ev)
+	if sp == nil {
+		w.Mode = mode
+		return n.spotter(cfg, ev)
+	}
+	n.wakeOn = true
+	cfg.Dialog.StartAsleep = true
+	if w.AsleepAfter > 0 {
+		cfg.Dialog.AwakeFor = w.AsleepAfter
+	}
+	return sp
+}
+
+// wakeAvailable: this device can hear her name itself (the config offers the choice, and the wake word's
+// models and the ONNX runtime are here).
+func (n *Dialogue) wakeAvailable() bool {
+	w := n.Cfg.Dialog.Wake
+	if w.Pref == "" || w.Engine != "oww" {
+		return false
+	}
+	for _, p := range []string{n.Cfg.Expand(w.Word), filepath.Join(n.Cfg.Expand(w.Model), "melspectrogram.onnx"), filepath.Join(n.Cfg.Expand(w.Model), "embedding_model.onnx")} {
+		if st, err := os.Stat(p); err != nil || st.IsDir() {
+			return false
+		}
+	}
+	return oww.Available()
 }
 
 // spotter loads the local wake word unless the mode is the cloud's; a model that does not load
