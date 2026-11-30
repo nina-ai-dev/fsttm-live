@@ -81,9 +81,13 @@ type Config struct {
 			AsleepAfter time.Duration `yaml:"asleep_after"`
 		} `yaml:"wake"`
 	} `yaml:"dialog"`
-	Prefs   Prefs                `yaml:"prefs"`
-	Plugins map[string]yaml.Node `yaml:"plugins"`
-	Sources map[string]yaml.Node `yaml:"sources"`
+	Prefs Prefs `yaml:"prefs"`
+	// PrefsFile: the person's prefs kept in a file of their own, read over the prefs block (its defaults) and the
+	// only one SavePrefs writes. An app update that replaces this config leaves them (the user, 2026-11-30: the
+	// tablet's settings reset on every update). Empty: the prefs block itself, as before.
+	PrefsFile string               `yaml:"prefs_file"`
+	Plugins   map[string]yaml.Node `yaml:"plugins"`
+	Sources   map[string]yaml.Node `yaml:"sources"`
 
 	path string
 	doc  yaml.Node
@@ -136,6 +140,15 @@ func Load(path string) (*Config, error) {
 	if err := yaml.Unmarshal(b, &c.doc); err != nil {
 		return nil, err
 	}
+	if c.PrefsFile != "" { // the person's own over the block's defaults: a key it lacks keeps its default
+		pb, err := os.ReadFile(c.Expand(c.PrefsFile))
+		if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+		if err := yaml.Unmarshal(pb, &c.Prefs); err != nil {
+			return nil, fmt.Errorf("%s: %w", c.PrefsFile, err)
+		}
+	}
 	return c, nil
 }
 
@@ -187,6 +200,20 @@ func (c *Config) SavePrefs(p Prefs) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.Prefs = p
+	if c.PrefsFile != "" {
+		b, err := yaml.Marshal(p)
+		if err != nil {
+			return err
+		}
+		f := c.Expand(c.PrefsFile)
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(f+".tmp", b, 0o644); err != nil {
+			return err
+		}
+		return os.Rename(f+".tmp", f)
+	}
 	var pn yaml.Node
 	if err := pn.Encode(p); err != nil {
 		return err
