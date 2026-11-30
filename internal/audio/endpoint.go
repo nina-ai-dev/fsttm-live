@@ -20,6 +20,9 @@ const (
 	// utterance, as soon as the evidence holds (the dialog ducks her at once: the person's
 	// feedback, before any word is transcribed)
 	Barge
+	// Noise: an utterance WebRTC's detector opened and the confirming detector never heard a voice in (Confirm):
+	// nothing of it went out, no Start before it (a keyboard's clicks, a door)
+	Noise
 )
 
 type Event struct {
@@ -30,6 +33,9 @@ type Event struct {
 	Voiced  time.Duration // End: its voiced part
 	Pitched time.Duration // End: its voiced part with a voice's pitch (Pitch): a click has none
 	Forced  bool          // End: cut at MaxUtt
+	// End (Shadow) and Start: the confirming detector heard a voice in it, ConfirmAt after WebRTC opened it
+	Confirmed bool
+	ConfirmAt time.Duration
 }
 
 type Endpointer struct {
@@ -53,6 +59,13 @@ type Endpointer struct {
 	// her voice -88 dBFS median, -69 at its loudest, after PipeWire's canceller; the person -39).
 	// 0: off. Evidence and events as BargeMargin's (8 of 15 frames).
 	BargeLevel float64
+	// Confirm: a second detector fed every frame (a neural one, internal/vad: Silero or TEN), true while it hears a
+	// voice. An utterance WebRTC's detector opens is held (no Start, nothing sent) until Confirm hears a voice in it,
+	// then started with all its audio from the pre-roll on; one that ends unheard is Noise (the user, 2026-11-30:
+	// "Nina reacting strongly on keyboard typing"). nil: WebRTC's alone, as before.
+	Confirm func(pcm []byte) bool
+	// Shadow: Confirm judges and does not gate: every utterance starts as before; its End says whether it was heard.
+	Shadow bool
 }
 
 // barge is the evidence of a voice over hers: the reference's envelope (decaying 40 dB/s: her
@@ -126,12 +139,24 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 		pre     [][]byte
 		chunk   []byte
 		bg      barge
+		pending bool   // opened by WebRTC, not yet heard by Confirm: held, nothing sent
+		held    []byte // its audio, from the pre-roll on
+		heardAt int    // the frame (from the opening) Confirm first heard a voice in it; -1 none
+		opened  int    // frames at the opening (the pre-roll's)
 	)
 	maxPre := int(p.PreRoll / (20 * time.Millisecond))
 	hangF := int(p.Hang / (20 * time.Millisecond))
 	maxF := int(p.MaxUtt / (20 * time.Millisecond))
 	silence := make([]byte, frameByte)
 	end := func(forced bool) {
+		if pending { // never heard as a voice: nothing of it went out
+			out <- Event{Kind: Noise, Dur: time.Duration(frames) * 20 * time.Millisecond,
+				Voiced:  time.Duration(voicedN) * 20 * time.Millisecond,
+				Pitched: time.Duration(pitchN) * 20 * time.Millisecond, Forced: forced}
+			active, hist, pending, held = false, nil, false, nil
+			bg.sent = false
+			return
+		}
 		if len(chunk) > 0 {
 			out <- Event{Kind: Audio, PCM: chunk}
 			chunk = nil
@@ -142,7 +167,8 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 		}
 		out <- Event{Kind: End, Ref: ref, Dur: time.Duration(frames) * 20 * time.Millisecond,
 			Voiced:  time.Duration(voicedN) * 20 * time.Millisecond,
-			Pitched: time.Duration(pitchN) * 20 * time.Millisecond, Forced: forced}
+			Pitched: time.Duration(pitchN) * 20 * time.Millisecond, Forced: forced,
+			Confirmed: heardAt >= 0, ConfirmAt: time.Duration(max(heardAt, 0)) * 20 * time.Millisecond}
 		active, hist = false, nil
 		bg.sent = false
 	}
@@ -155,7 +181,8 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 		if voiced && p.MinLevel < 0 && dbfs(RMS(pcm)) < p.MinLevel {
 			voiced = false
 		}
-		pitched := pitch.Frame(pcm) // always: its window spans frames
+		pitched := pitch.Frame(pcm)                 // always: its window spans frames
+		heard := p.Confirm != nil && p.Confirm(pcm) // always: its state spans frames
 		hist = append(hist, voiced)
 		if len(hist) > 10 {
 			hist = hist[1:]
@@ -182,14 +209,34 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 					b = append(b, x...)
 				}
 				pre = nil
-				out <- Event{Kind: Start, PCM: b, Ref: f.Ref}
+				heardAt, opened = -1, frames
+				if heard {
+					heardAt = 0
+				}
+				if p.Confirm != nil && !p.Shadow && !heard {
+					pending, held = true, b // held until a voice is heard in it
+					continue
+				}
+				out <- Event{Kind: Start, PCM: b, Ref: f.Ref, Confirmed: heard}
 			}
 			continue
 		}
 		frames++
 		refSum += f.Ref
-		chunk = append(chunk, pcm...)
-		if over && !bg.sent {
+		if heard && heardAt < 0 {
+			heardAt = frames - opened
+		}
+		if pending {
+			held = append(held, pcm...)
+			if heard { // a voice: started now, with all of it
+				pending = false
+				out <- Event{Kind: Start, PCM: held, Ref: f.Ref, Confirmed: true, ConfirmAt: time.Duration(heardAt) * 20 * time.Millisecond}
+				held = nil
+			}
+		} else {
+			chunk = append(chunk, pcm...)
+		}
+		if over && !bg.sent && !pending {
 			bg.sent = true
 			out <- Event{Kind: Barge, Ref: f.Ref}
 		}

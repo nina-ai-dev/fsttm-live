@@ -36,6 +36,7 @@ import (
 	"github.com/nina-ai-dev/fsttm-live/internal/paradee"
 	"github.com/nina-ai-dev/fsttm-live/internal/plugin"
 	"github.com/nina-ai-dev/fsttm-live/internal/rhvoice"
+	"github.com/nina-ai-dev/fsttm-live/internal/vad"
 	"google.golang.org/genai"
 )
 
@@ -267,6 +268,16 @@ func (n *Dialogue) Run(ctx context.Context) error {
 			}
 			close(out)
 		}(epIn)
+	}
+	if c := a.Confirm; c.Model != "" { // a neural detector confirms each utterance is a voice (internal/vad)
+		nv, err := vad.New(vad.Config{Kind: c.Kind, Model: n.Cfg.Expand(c.Model), Threshold: c.Threshold, MinSpeech: c.MinSpeech})
+		if err != nil {
+			n.Ev.Ev("vad_confirm_error", map[string]any{"err": err.Error()}) // WebRTC's alone, as before
+		} else {
+			defer nv.Close()
+			ep.Confirm, ep.Shadow = nv.Frame, c.Shadow
+			n.Ev.Ev("vad_confirm", map[string]any{"model": c.Model, "kind": c.Kind, "threshold": c.Threshold, "shadow": c.Shadow})
+		}
 	}
 	go ep.Run(epIn, n.Engine.Vad)
 	n.Ev.Ev("ready", map[string]any{"mind": n.Cfg.Models.Mind, "ears": n.Cfg.Models.Ears, "config": n.Cfg.Path(), "prefs": n.Prefs()})

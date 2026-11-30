@@ -44,6 +44,16 @@ type Config struct {
 		MinLevel   float64       `yaml:"min_level"`   // dBFS: quieter voiced frames are not a voice in the room (0: off; audio.Endpointer)
 		Hang       time.Duration `yaml:"hang"`
 		MaxUtt     time.Duration `yaml:"max_utterance"`
+		// Confirm: a neural voice detector (Silero or TEN VAD, sherpa-onnx) that must hear a voice in an utterance
+		// before it starts: a keyboard's clicks never take the floor, duck the music or reach the transcriber (the
+		// user, 2026-11-30). Model empty: off. Shadow: it only judges (vad_end's confirmed), every utterance starts.
+		Confirm struct {
+			Model     string  `yaml:"model"`
+			Kind      string  `yaml:"kind"`       // silero | ten (empty: from the model's name)
+			Threshold float32 `yaml:"threshold"`  // speech probability (0: 0.5)
+			MinSpeech float32 `yaml:"min_speech"` // seconds (0: 0.1)
+			Shadow    bool    `yaml:"shadow"`
+		} `yaml:"confirm"`
 	} `yaml:"audio"`
 	Dialog struct {
 		FollowUp    time.Duration `yaml:"follow_up"`

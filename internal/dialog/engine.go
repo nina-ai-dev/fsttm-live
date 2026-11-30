@@ -324,7 +324,8 @@ func (e *Engine) onVad(ev audio.Event) {
 			e.ears.Begin(e.seq)
 			e.ears.Audio(ev.PCM)
 		}
-		e.Log("vad_start", map[string]any{"seq": e.seq, "tentative": e.tent[e.seq], "floor": string(e.Turn.State), "ref": ev.Ref})
+		e.Log("vad_start", map[string]any{"seq": e.seq, "tentative": e.tent[e.seq], "floor": string(e.Turn.State), "ref": ev.Ref,
+			"confirmed": ev.Confirmed, "confirm_ms": ev.ConfirmAt.Milliseconds()})
 	case audio.Audio:
 		if !e.open {
 			return
@@ -356,6 +357,9 @@ func (e *Engine) onVad(ev audio.Event) {
 			e.duckSeq = e.seq
 			e.Log("barge_duck", map[string]any{"seq": e.seq, "ref": ev.Ref})
 		}
+	case audio.Noise: // opened by WebRTC's detector, never heard as a voice (Confirm): nothing went out
+		e.Log("vad_noise", map[string]any{"dur_s": ev.Dur.Seconds(), "voiced_s": ev.Voiced.Seconds(), "pitched_s": ev.Pitched.Seconds(),
+			"forced": ev.Forced})
 	case audio.End:
 		if !e.open {
 			return
@@ -400,7 +404,7 @@ func (e *Engine) onVad(ev audio.Event) {
 			_ = e.Turn.UserAction('R')
 		}
 		e.Log("vad_end", map[string]any{"seq": e.seq, "dur_s": ev.Dur.Seconds(), "voiced_s": ev.Voiced.Seconds(), "pitched_s": ev.Pitched.Seconds(),
-			"forced": ev.Forced, "ref": ev.Ref, "aec_ref": ev.Ref > 0})
+			"forced": ev.Forced, "ref": ev.Ref, "aec_ref": ev.Ref > 0, "confirmed": ev.Confirmed, "confirm_ms": ev.ConfirmAt.Milliseconds()})
 		if e.bare[e.seq] {
 			// what it means, for her: after a "go to sleep" a bare "Nina" was taken for more of the
 			// goodbye ("Okay, call me when you need me" again; pero, 2026-11-26)
