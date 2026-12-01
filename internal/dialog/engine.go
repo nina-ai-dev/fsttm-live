@@ -86,11 +86,14 @@ type Config struct {
 	ReplyTimeout time.Duration // no audio this long after a turn: the floor is released
 	// Fallback: a local voice for when her own cannot be reached (nil: none). Whatever voice the person chose, she
 	// says at once that she can't reach her voice (the user, 2026-11-30: a DNS failure left her name unanswered).
-	Fallback    TTS
-	Knob        Level         // the lowest NOTE level spoken while awake (urgent also asleep; Off: none)
-	NoteGap     time.Duration // a NOTE waits until the floor has been free this long
-	LocalVoice  bool          // speak the mind's transcript with TTS, not its audio
-	Silent      bool          // her sound off: replies are shown, not played
+	Fallback TTS
+	Knob     Level         // the lowest NOTE level spoken while awake (urgent also asleep; Off: none)
+	NoteGap  time.Duration // a NOTE waits until the floor has been free this long
+	// Spoken: the mind answers in sound (a Live model; not a text one, whose replies have none). A whole reply of its
+	// that has words and no sound is asked for once more.
+	Spoken      bool
+	LocalVoice  bool // speak the mind's transcript with TTS, not its audio
+	Silent      bool // her sound off: replies are shown, not played
 	StartAsleep bool
 	// Outlast: an utterance that began in her voice and ended this long after her reply did is
 	// the person's (they answered over her tail): its words after her echo are a turn.
@@ -185,6 +188,7 @@ type Engine struct {
 	after   string         // words that came with a bare name while she answered it: her next turn
 	sayNext []string       // SAY lines (a narration word for word) that came while she replied: said when it ends
 	bare    map[int]bool   // seq → her name alone, woken to at its end (its transcript adds only the rest)
+	lone    map[int]bool   // seq → her name alone, by its sound, while she was awake (for a transcript with no words)
 	echoOf  map[int]string // seq → what Nina was saying when its barge-in was confirmed
 	interim string
 
@@ -196,6 +200,8 @@ type Engine struct {
 	toolUsed  bool // this reply called a tool
 	nudged    bool // this reply is the follow-up of a silent tool call: no second one
 	nudgeNext bool // send() is the follow-up's
+	whole     bool // the mind ended this reply itself: not closed, interrupted or given up on
+	cutShort  bool // the mind said this reply was interrupted
 	sentT     time.Time
 	firstT    time.Time
 	said      strings.Builder
@@ -240,7 +246,7 @@ func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string
 		Typed:   make(chan string, 16),
 		Ctl:     make(chan func(*Engine), 16),
 		tent:    map[int]bool{},
-		bare:    map[int]bool{},
+		bare:    map[int]bool{}, lone: map[int]bool{},
 		echoOf:  map[int]string{},
 		outlast: map[int]bool{},
 		voiced:  map[int]time.Duration{},
@@ -378,8 +384,11 @@ func (e *Engine) onVad(ev audio.Event) {
 				e.spotted(hit)
 			}
 		}
-		if e.kwsHit != "" && e.cfg.Wake == "local" && !e.Attn.Awake() && !e.tent[e.seq] &&
-			ev.Voiced >= minNameVoiced && ev.Voiced <= maxBareName && (ev.Pitched >= minNamePitched || ev.Confirmed) {
+		named := e.kwsHit != "" && e.cfg.Wake == "local" && !e.tent[e.seq] &&
+			ev.Voiced >= minNameVoiced && ev.Voiced <= maxBareName && (ev.Pitched >= minNamePitched || ev.Confirmed)
+		if named && e.Attn.Awake() {
+			e.lone[e.seq] = true // awake, the transcript decides; if it has no words, this does (onHeard)
+		} else if named {
 			// her name alone (the spotter's, a name's length of voice), asleep: she wakes at its end,
 			// not when the transcriber has written it (a bare "Nina" it finalises ~1.5 s after the
 			// end, waiting for more); its text, when it comes, adds only what is not the name
@@ -402,6 +411,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		delete(e.voiced, e.seq-20)
 		delete(e.pitched, e.seq-20)
 		delete(e.heardV, e.seq-20)
+		delete(e.lone, e.seq-20)
 		if e.tent[e.seq] && !e.replying && e.cfg.Outlast > 0 && e.lastSpoke.After(e.uttT) &&
 			time.Since(e.lastSpoke) >= e.cfg.Outlast {
 			e.outlast[e.seq] = true
@@ -442,6 +452,8 @@ func (e *Engine) onHeard(h live.Heard) {
 	if h.Late {
 		return // the turn was taken (or dropped) on the final; logged for the measurements
 	}
+	lone := e.lone[h.Seq]
+	delete(e.lone, h.Seq) // the first final decides, with words or without: a second one is no second call
 	if e.tent[h.Seq] {
 		e.checkBarge(h.Seq, h.Text)
 		if e.tent[h.Seq] {
@@ -509,6 +521,12 @@ func (e *Engine) onHeard(h live.Heard) {
 			e.cutNote = "(The person spoke to you, but their words could not be made out. Ask them, in a few words, to say it again.)\n"
 			e.send("")
 			e.awakeChanged()
+		} else if !h.Refused && strings.TrimSpace(h.Text) == "" && lone && e.Attn.Awake() && !e.replying {
+			// her name alone, which the wake word heard and the transcriber wrote nothing of: it had no answer (the
+			// user, 2026-12-01). By its sound as when she is asleep, and only with no words at all
+			e.Log("name_unwritten", map[string]any{"seq": h.Seq})
+			e.cutNote = "(The person has just called your name. Say in a word or two that you are listening.)\n"
+			e.dispatch(bareName, false)
 		}
 		return
 	}
@@ -790,6 +808,7 @@ func (e *Engine) beginReply() {
 		e.echoOf[e.seq] = ""
 	}
 	e.replying, e.mindDone, e.audioOut = true, false, false
+	e.whole, e.cutShort = false, false
 	e.toolUsed, e.nudged, e.nudgeNext = false, e.nudgeNext, false
 	e.sentT, e.firstT = time.Now(), time.Time{}
 	if s := strings.TrimSpace(e.said.String()); s != "" {
@@ -858,6 +877,7 @@ func (e *Engine) onMind(m live.MindEvent) {
 		e.toolUsed = true
 		e.Log("mind_tool", map[string]any{"name": m.Text})
 	case live.MindInterrupted:
+		e.cutShort = true
 		e.Log("mind_interrupted", nil)
 	case live.MindDone, live.MindClosed:
 		if m.Kind == live.MindClosed {
@@ -867,6 +887,7 @@ func (e *Engine) onMind(m live.MindEvent) {
 			e.speakLocal(true)
 		}
 		e.mindDone = true
+		e.whole = m.Kind == live.MindDone && !e.cutShort
 		if !e.spk.Finish() {
 			e.finishReply() // nothing was played
 		}
@@ -920,6 +941,16 @@ func (e *Engine) finishReply() {
 		t := e.sayNext[0]
 		e.sayNext = e.sayNext[1:]
 		e.send(t)
+		return
+	}
+	// words and no sound (the user's test, 2026-12-01: "Yes?" was shown and not heard; the mind's usage had no reply
+	// tokens): once, the mind says it again, in its own voice and language. Its tools are done already
+	if said := strings.TrimSpace(e.said.String()); e.cfg.Spoken && e.whole && said != "" && !e.audioOut && !e.cfg.Silent && !e.cfg.LocalVoice &&
+		!e.nudged && !e.open && e.Attn.Awake() {
+		e.Log("silent_reply", nil)
+		e.cutNote = fmt.Sprintf("(Your last reply had no sound, and the person did not hear it. Say it again aloud, in the same words: %q. Use no tool for it.)\n", said)
+		e.nudgeNext = true
+		e.send("")
 		return
 	}
 	// a tool called and nothing said (pero, 2026-11-26: the model closed its turn after the screen
