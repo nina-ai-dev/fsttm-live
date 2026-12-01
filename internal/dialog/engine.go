@@ -225,6 +225,12 @@ type Engine struct {
 	listening bool
 	listenAt  time.Time
 	listenGen int
+	// keepAsk: the words queued after her "Yes?" may be her own name miswritten: their reply keeps the listening.
+	keepAsk bool
+	// nameShape: the utterance before, held back asleep, had a name's length of voice; follows: utterances whose
+	// opening the spotter's keyword for such a name came in: the name is not in their sound (onVad).
+	nameShape bool
+	follows   map[int]bool
 	heeding   bool // what heed last logged
 	heededSeq int  // the utterance whose name woke her
 	status    atomic.Value
@@ -246,7 +252,7 @@ func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string
 		Typed:   make(chan string, 16),
 		Ctl:     make(chan func(*Engine), 16),
 		tent:    map[int]bool{},
-		bare:    map[int]bool{}, lone: map[int]bool{},
+		bare:    map[int]bool{}, lone: map[int]bool{}, follows: map[int]bool{},
 		echoOf:  map[int]string{},
 		outlast: map[int]bool{},
 		voiced:  map[int]time.Duration{},
@@ -329,6 +335,15 @@ func (e *Engine) onVad(ev audio.Event) {
 			k.Begin()
 			e.spotted(k.Feed(ev.PCM))
 		}
+		// a continuous detector can finish with a name after the name's utterance has ended (the user's phone,
+		// 2026-12-01, the radio on: "Nina", then "What is the weather tomorrow?", dropped as having no name in
+		// it). Its keyword, there as this one opens just after a name's length of voice, is that one's: these
+		// words are what it was for, and they cannot deny a name that is not in their sound
+		if e.kwsHit != "" && e.nameShape && !e.tent[e.seq] && !e.Attn.Awake() && time.Since(e.uttEnd) < lateName {
+			e.follows[e.seq] = true
+			e.Log("name_before", map[string]any{"seq": e.seq, "ended_ms": time.Since(e.uttEnd).Milliseconds()})
+		}
+		e.nameShape = false
 		if e.cfg.Wake == "local" && e.cfg.Spotter != nil && !e.Attn.Awake() && e.kwsHit == "" {
 			e.holding, e.held = true, [][]byte{ev.PCM}
 		} else {
@@ -384,7 +399,7 @@ func (e *Engine) onVad(ev audio.Event) {
 				e.spotted(hit)
 			}
 		}
-		named := e.kwsHit != "" && e.cfg.Wake == "local" && !e.tent[e.seq] &&
+		named := e.kwsHit != "" && e.cfg.Wake == "local" && !e.tent[e.seq] && !e.follows[e.seq] &&
 			ev.Voiced >= minNameVoiced && ev.Voiced <= maxBareName && (ev.Pitched >= minNamePitched || ev.Confirmed)
 		if named && e.Attn.Awake() {
 			e.lone[e.seq] = true // awake, the transcript decides; if it has no words, this does (onHeard)
@@ -402,6 +417,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		case e.holding:
 			// asleep and no name heard: nothing of it leaves the machine
 			e.holding, e.held = false, nil
+			e.nameShape = ev.Voiced >= minNameVoiced && ev.Voiced <= maxBareName && ev.Pitched >= minNamePitched
 			e.Log("asleep_local", map[string]any{"seq": e.seq, "voiced_s": ev.Voiced.Seconds(), "pitched_s": ev.Pitched.Seconds()})
 		default:
 			e.ears.End()
@@ -412,6 +428,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		delete(e.pitched, e.seq-20)
 		delete(e.heardV, e.seq-20)
 		delete(e.lone, e.seq-20)
+		delete(e.follows, e.seq-20)
 		if e.tent[e.seq] && !e.replying && e.cfg.Outlast > 0 && e.lastSpoke.After(e.uttT) &&
 			time.Since(e.lastSpoke) >= e.cfg.Outlast {
 			e.outlast[e.seq] = true
@@ -481,16 +498,26 @@ func (e *Engine) onHeard(h live.Heard) {
 	if e.bare[h.Seq] {
 		delete(e.bare, h.Seq)
 		var rest []string
+		written := false
 		for _, w := range words(text) {
-			if ok, _ := e.Attn.MatchWake(w); !ok && !greeting[w] {
+			if ok, _ := e.Attn.MatchWake(w); ok {
+				written = true
+			} else if !greeting[w] {
 				rest = append(rest, w)
 			}
 		}
 		if len(rest) == 0 {
 			return // the name she already woke to
 		}
+		// her name nowhere in the words of a sound no longer than it: they are her name, miswritten (the user's
+		// phone, 2026-12-01: "Hey Nina" as "嘿, 你呢?"), not a request to answer after her "Yes?"
+		if !written && e.voiced[h.Seq] <= maxNameAlone {
+			e.Log("bare_miswritten", map[string]any{"seq": h.Seq, "text": text, "voiced_s": e.voiced[h.Seq].Seconds()})
+			return
+		}
 		text = strings.Join(rest, " ")
 		if e.replying { // her "Yes?" is under way: the words are her next turn, not dropped as busy
+			e.keepAsk = !written && e.wakeAsk // they may still be her name: she goes on listening after their reply
 			e.after = strings.TrimSpace(e.after + " " + text)
 			e.Log("bare_rest_queued", map[string]any{"seq": h.Seq, "text": text})
 			return
@@ -538,6 +565,12 @@ func (e *Engine) onHeard(h live.Heard) {
 		// her reply's words, in her order, just after it: its echo, cut into the next utterance
 		// by the transcriber (its text arrives late; this utterance's own sound was a click)
 		e.Log("late_echo", map[string]any{"seq": h.Seq, "text": text})
+		return
+	}
+	if e.follows[h.Seq] && !e.Attn.Awake() { // her name came just before these words (onVad)
+		e.Attn.OnUtterance("nina " + text)
+		e.awakeChanged()
+		e.sendWords(text, true)
 		return
 	}
 	e.dispatch(text, false)
@@ -626,6 +659,12 @@ const maxHeardName = 3 * time.Second
 const bargeGrace = 700 * time.Millisecond
 
 const maxBareName = 800 * time.Millisecond // names alone: 0.34-0.56 s; "Nina, what time is it?" from Paradee 1.0 s
+
+// maxNameAlone: a sound no longer than this, in which her name was heard, has room for nothing else ("Nina": 0.3-0.6 s).
+const maxNameAlone = 600 * time.Millisecond
+
+// lateName: how soon after a name's utterance the words it was for begin, for its late keyword to be theirs.
+const lateName = 1500 * time.Millisecond
 
 // bareName: what a bare name is taken to have said (she wakes on it)
 const bareName = "Nina"
@@ -933,8 +972,12 @@ func (e *Engine) finishReply() {
 	e.Log("reply_done", map[string]any{"said": strings.TrimSpace(e.said.String()), "audio": e.audioOut, "total_s": total.Seconds()})
 	e.awakeChanged()
 	if t := e.after; t != "" {
-		e.after = ""
+		keep := e.keepAsk
+		e.after, e.keepAsk = "", false
 		e.dispatch(t, false)
+		if keep && e.replying {
+			e.wakeAsk = true
+		}
 		return
 	}
 	if len(e.sayNext) > 0 { // a narration waiting for this reply to end: said now (it is what the tool's turn is for)
@@ -1038,7 +1081,7 @@ func (e *Engine) Program(on bool) {
 // programRest: asleep because program audio plays, not told: her screens keep what they show (the video).
 func (e *Engine) programRest() {
 	e.Attn.State = attention.Asleep
-	e.listening, e.wakeAsk = false, false
+	e.listening, e.wakeAsk, e.keepAsk = false, false, false
 	e.listenGen++
 	e.addressed = time.Time{}
 	e.told = false

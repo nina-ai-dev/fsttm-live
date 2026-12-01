@@ -901,3 +901,132 @@ func TestUnreachableVoiceIsSaid(t *testing.T) {
 		t.Fatalf("said %q, written %d", tts.said, r.spk.written)
 	}
 }
+
+// lateSpotter hears her name as the continuous detector does: a keyword waits until an utterance asks.
+type lateSpotter struct{ hit string }
+
+func (l *lateSpotter) Begin() {}
+func (l *lateSpotter) Feed([]byte) string {
+	h := l.hit
+	l.hit = ""
+	return h
+}
+func (l *lateSpotter) End() string { return l.Feed(nil) }
+
+// The user's phone, 2026-12-01 20:56, the radio on: "Hey Nina" was written "嘿, 你呢?". What she answered a second
+// time was her own name, the listening was over with it, and the question asked over that second "Yes?" was dropped
+// as her echo: she woke, turned the radio down and slept.
+func TestRadioHerNameMiswrittenKeepsHerListening(t *testing.T) {
+	sp := &lateSpotter{}
+	start := func(t *testing.T, voiced time.Duration, text string) (*rig, int) {
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, Wake: "local", Spotter: sp})
+		r.e.Program(true)
+		r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre"), Confirmed: true})
+		sp.hit = "NINA"
+		r.e.onVad(audio.Event{Kind: audio.Audio, PCM: []byte("x")})
+		seq := r.e.seq
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: voiced, Pitched: 460 * time.Millisecond, Confirmed: true})
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: "Yes?"})
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindAudio, PCM: make([]byte, 4800)})
+		r.e.onHeard(live.Heard{Seq: seq, Text: text, Final: true})
+		return r, seq
+	}
+	ask := func(t *testing.T, r *rig, want int) {
+		t.Helper()
+		r.e.onVad(audio.Event{Kind: audio.Start, Confirmed: true}) // the question, begun over her "Yes?"
+		q := r.e.seq
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindDone})
+		r.e.onSpkDone(true)
+		if r.e.replying { // (a second reply to what was left of the name)
+			r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: "Yes?"})
+			r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindAudio, PCM: make([]byte, 4800)})
+		}
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: 1200 * time.Millisecond, Pitched: 1140 * time.Millisecond, Confirmed: true})
+		r.e.onHeard(live.Heard{Seq: q, Text: "What is the weather tomorrow?", Final: true})
+		if r.e.replying && r.e.after != "" {
+			r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindDone})
+			r.e.onSpkDone(true)
+		}
+		if r.has("echo") || len(r.mind.turns) != want || !strings.HasSuffix(r.mind.turns[len(r.mind.turns)-1], "What is the weather tomorrow?") {
+			t.Fatalf("the question was lost: turns %q", r.mind.turns)
+		}
+		r.reply("Cloudy.")
+		if r.e.Attn.Awake() {
+			t.Fatal("awake after the question's reply while the radio plays")
+		}
+	}
+	t.Run("a name's length: no words of the person's", func(t *testing.T) {
+		r, _ := start(t, 520*time.Millisecond, "嘿, 你呢?")
+		if r.e.after != "" || !r.has("bare_miswritten") {
+			t.Fatalf("her name was taken for a request: %q", r.e.after)
+		}
+		ask(t, r, 2)
+	})
+	t.Run("a little longer: answered, and she still listens", func(t *testing.T) {
+		r, _ := start(t, 780*time.Millisecond, "stop it")
+		if r.e.after != "stop it" {
+			t.Fatalf("the words were not kept: %q", r.e.after)
+		}
+		ask(t, r, 3)
+	})
+	t.Run("CONTROL: words after her name are a request", func(t *testing.T) {
+		r, _ := start(t, 520*time.Millisecond, "Nina, stop")
+		if r.e.after != "stop" || r.has("bare_miswritten") {
+			t.Fatalf("the request after her name was lost: %q", r.e.after)
+		}
+	})
+}
+
+// The user's phone, 20:55:57: "Nina" ended its own utterance before the detector had finished with it; its keyword
+// went to the next utterance, the question, which has no name in it: the radio went down and the question was
+// dropped. The words cannot deny a name that was never in their sound.
+func TestHerNameHeardLateIsForTheNextWords(t *testing.T) {
+	type name struct {
+		voiced, pitched time.Duration
+		confirmed       bool
+		ago             time.Duration
+	}
+	said := name{260 * time.Millisecond, 240 * time.Millisecond, true, 660 * time.Millisecond}
+	run := func(t *testing.T, n name, program bool, voiced time.Duration, text string) *rig {
+		sp := &lateSpotter{}
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, Wake: "local", Spotter: sp})
+		r.e.Program(program)
+		r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre"), Confirmed: n.confirmed})
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: n.voiced, Pitched: n.pitched, Confirmed: n.confirmed})
+		if !r.has("asleep_local") {
+			t.Fatal("the rig: the first piece was not held back")
+		}
+		r.e.uttEnd = time.Now().Add(-n.ago)
+		sp.hit = "NINA" // only now
+		r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre"), Confirmed: true})
+		seq := r.e.seq
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: voiced, Pitched: voiced - 80*time.Millisecond, Confirmed: true})
+		r.e.onHeard(live.Heard{Seq: seq, Text: text, Final: true})
+		return r
+	}
+	long := 1140 * time.Millisecond
+	for _, program := range []bool{true, false} {
+		r := run(t, said, program, long, "What is the weather tomorrow?")
+		if r.has("asleep_ignored") || len(r.mind.turns) != 1 || r.mind.turns[0] != "What is the weather tomorrow?" {
+			t.Errorf("radio %v: the question was dropped: turns %q", program, r.mind.turns)
+			continue
+		}
+		r.reply("Cloudy.")
+		if r.e.Attn.Awake() == program {
+			t.Errorf("radio %v: awake %v after the reply", program, r.e.Attn.Awake())
+		}
+	}
+	if r := run(t, said, true, 400*time.Millisecond, "Stop."); r.has("bare_name") || len(r.mind.turns) != 1 || r.mind.turns[0] != "Stop." {
+		t.Errorf("short words after her name were taken for the name: turns %q", r.mind.turns)
+	}
+	for what, n := range map[string]name{
+		"a click before it":    {60 * time.Millisecond, 0, false, 300 * time.Millisecond},
+		"no voice before it":   {400 * time.Millisecond, 0, false, 300 * time.Millisecond},
+		"a sentence before it": {3 * time.Second, 2 * time.Second, true, 300 * time.Millisecond},
+		"too long ago":         {260 * time.Millisecond, 240 * time.Millisecond, true, 4 * time.Second},
+	} {
+		if r := run(t, n, true, long, "and the night goes on"); len(r.mind.turns) != 0 || r.e.Attn.Awake() {
+			t.Errorf("CONTROL, %s: a lyric woke her: turns %q", what, r.mind.turns)
+		}
+	}
+}
