@@ -112,3 +112,13 @@ func (s *Stream) End() string {
 	}
 	return h
 }
+
+// Late: a detection made after the last utterance ended ("" none), once, and the highest score since it began. The
+// score can still be rising at the end: with the radio on, a phone's came 0.6-1.4 s after the voice (2026-12-01),
+// where the utterance ends 0.7 s after it.
+func (s *Stream) Late() (string, float32) {
+	h := s.take()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return h, s.peak
+}

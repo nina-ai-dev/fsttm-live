@@ -27,3 +27,20 @@ func TestNamedIsAnUntakenRecentDetection(t *testing.T) {
 		t.Error("named by one an utterance has taken")
 	}
 }
+
+// Late gives an ended utterance's detection once, with the highest score since it began.
+func TestLateIsTakenOnce(t *testing.T) {
+	s := &Stream{label: "NINA"}
+	s.Begin()
+	s.End()
+	if hit, _ := s.Late(); hit != "" {
+		t.Errorf("a detection out of nothing: %q", hit)
+	}
+	s.hits, s.peak = []time.Time{time.Now()}, 0.75
+	if hit, peak := s.Late(); hit != "NINA" || peak != 0.75 {
+		t.Errorf("%q %v", hit, peak)
+	}
+	if hit, _ := s.Late(); hit != "" || s.Named() {
+		t.Errorf("taken twice: %q", hit)
+	}
+}

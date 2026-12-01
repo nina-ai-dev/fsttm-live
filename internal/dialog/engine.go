@@ -150,6 +150,23 @@ func (s Spotters) End() string {
 	return hit
 }
 
+// lateHearer is a spotter that goes on listening after an utterance: a keyword since then, and its highest score.
+type lateHearer interface{ Late() (string, float32) }
+
+// Late asks those of them that go on listening.
+func (s Spotters) Late() (hit string, peak float32) {
+	for _, k := range s {
+		if l, ok := k.(lateHearer); ok {
+			h, p := l.Late()
+			if hit == "" {
+				hit = h
+			}
+			peak = max(peak, p)
+		}
+	}
+	return hit, peak
+}
+
 type Engine struct {
 	cfg  Config
 	Turn *fsm.Model
@@ -1174,7 +1191,29 @@ func (e *Engine) onTyped(t string) {
 	}
 }
 
+// lateHit: her name alone, asleep, whose keyword comes only after its utterance has ended (nameShape): she wakes to
+// it, as at the end of one whose keyword was in time. Too late for that, the score it reached is logged.
+func (e *Engine) lateHit() {
+	l, ok := e.cfg.Spotter.(lateHearer)
+	if !e.nameShape || !ok || e.open || e.replying || e.Attn.Awake() {
+		return
+	}
+	since := time.Since(e.uttEnd)
+	hit, peak := l.Late()
+	switch {
+	case since > lateName:
+		e.nameShape = false
+		e.Log("name_unheard", map[string]any{"seq": e.seq, "peak": peak, "program": e.program})
+	case hit != "":
+		e.nameShape = false
+		e.Log("name_late", map[string]any{"seq": e.seq, "keyword": hit, "peak": peak, "after_end_ms": since.Milliseconds(), "program": e.program})
+		e.cutNote = "(You were asleep; the person has just called your name to wake you. Say in a word or two that you are listening.)\n"
+		e.dispatch(bareName, false)
+	}
+}
+
 func (e *Engine) onTick() {
+	e.lateHit()
 	if e.replying && !e.audioOut && e.cfg.ReplyTimeout > 0 && time.Since(e.sentT) > e.cfg.ReplyTimeout {
 		e.Log("no_reply", map[string]any{"waited_s": time.Since(e.sentT).Seconds()})
 		e.mind.Cancel(e.turnID)

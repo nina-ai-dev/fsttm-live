@@ -1030,3 +1030,70 @@ func TestHerNameHeardLateIsForTheNextWords(t *testing.T) {
 		}
 	}
 }
+
+// latePeak is lateSpotter with the continuous detector's Late: a keyword, or the score so far, after the end.
+type latePeak struct {
+	lateSpotter
+	peak float32
+}
+
+func (l *latePeak) Late() (string, float32) { return l.Feed(nil), l.peak }
+
+// The user's phone, 2026-12-01 21:20, the radio on: her name alone, five times, and nothing. The utterance asks the
+// detector once more as it ends, 0.7 s after the voice; with the radio on the keyword came 0.6-1.4 s after it, and
+// with no words after the name there was nothing left to take it.
+func TestHerNameAloneHeardAfterItsEnd(t *testing.T) {
+	run := func(program bool, voiced, pitched time.Duration, ago time.Duration, hit string) (*rig, *latePeak) {
+		sp := &latePeak{peak: 0.19}
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, Wake: "local", Spotter: Spotters{&fakeSpotter{}, sp}})
+		r.e.Program(program)
+		r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre"), Confirmed: true})
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: voiced, Pitched: pitched, Confirmed: true})
+		r.e.onTick()
+		if len(r.mind.turns) != 0 {
+			t.Fatalf("woken by nothing: %q", r.mind.turns)
+		}
+		r.e.uttEnd = time.Now().Add(-ago)
+		sp.hit = hit
+		r.e.onTick()
+		return r, sp
+	}
+	name, pitch := 440*time.Millisecond, 380*time.Millisecond
+	for _, program := range []bool{true, false} {
+		r, _ := run(program, name, pitch, 600*time.Millisecond, "NINA")
+		if !r.e.Attn.Awake() || !r.has("name_late") || len(r.mind.turns) != 1 {
+			t.Errorf("radio %v: her name, heard late, did not wake her: %q", program, r.mind.turns)
+			continue
+		}
+		if r.e.heed(); !r.e.heeding {
+			t.Error("the radio is not down while she answers")
+		}
+		r.reply("Yes?")
+		r.e.onTick()
+		if len(r.mind.turns) != 1 || !r.e.Attn.Awake() || program != r.has("program_listen") {
+			t.Errorf("radio %v: turns %q, awake %v, listening %v", program, r.mind.turns, r.e.Attn.Awake(), r.has("program_listen"))
+		}
+	}
+	r, _ := run(true, name, pitch, 2*time.Second, "NINA")
+	if r.e.Attn.Awake() || !r.has("name_unheard") {
+		t.Error("CONTROL: woken too late, or the score it reached is not in the log")
+	}
+	for what, v := range map[string][2]time.Duration{"a click": {60 * time.Millisecond, 0}, "no pitch": {name, 0}, "a sentence": {3 * time.Second, 2 * time.Second}} {
+		if r, sp := run(true, v[0], v[1], 600*time.Millisecond, "NINA"); r.e.Attn.Awake() || sp.hit == "" {
+			t.Errorf("CONTROL, %s: it woke her, or its keyword was taken", what)
+		}
+	}
+	if r, _ := run(true, name, pitch, 600*time.Millisecond, ""); r.e.Attn.Awake() {
+		t.Error("CONTROL: woken with no keyword")
+	}
+	// words begun before the tick: they get the keyword, as her name's words (TestHerNameHeardLateIsForTheNextWords)
+	sp := &latePeak{}
+	r = newRig(t, Config{StartAsleep: true, Wake: "local", Spotter: sp})
+	r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre"), Confirmed: true})
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: name, Pitched: pitch, Confirmed: true})
+	r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre"), Confirmed: true})
+	sp.hit = "NINA"
+	if r.e.onTick(); sp.hit == "" || r.e.Attn.Awake() {
+		t.Error("the tick took the open utterance's keyword")
+	}
+}
