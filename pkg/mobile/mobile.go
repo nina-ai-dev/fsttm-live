@@ -117,6 +117,28 @@ func Act(kind string, args map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
+var onStopped func(kind, what, why string)
+
+// OnStopped is told what of the device's own stopped without the persona asking (from its start; Java can't call it).
+func OnStopped(f func(kind, what, why string)) {
+	mu.Lock()
+	defer mu.Unlock()
+	onStopped = f
+}
+
+// Stopped is called by the app when something the persona started on the device (Act) stopped and she did not ask:
+// kind "radio", what its URL, why "person" (its stop button) or the failure. It returns at once. Without it she
+// believes it still plays (the user, 2026-12-01: the radio stopped by its button, and she still slept after each
+// reply, as while it plays).
+func Stopped(kind, what, why string) {
+	mu.Lock()
+	f := onStopped
+	mu.Unlock()
+	if f != nil {
+		go f(kind, what, why) // the app's UI thread: her rules' stop calls the app back
+	}
+}
+
 var (
 	mu      sync.Mutex
 	checks  = map[string]func(dir string) string{}
