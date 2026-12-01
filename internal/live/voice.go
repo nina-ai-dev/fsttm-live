@@ -43,6 +43,7 @@ var Now = time.Now
 // The session resumes with its handle when it ends, so the conversation's context survives.
 type Voice struct {
 	Client    *genai.Client
+	Open      func(context.Context) (*genai.Client, error) // instead of Client: for each session, so that a new key is used
 	Model     string
 	VoiceName string
 	System    string
@@ -98,12 +99,16 @@ func (v *Voice) config() *genai.LiveConnectConfig {
 // connect opens the session (or resumes it). Called with v.mu held.
 func (v *Voice) connect(ctx context.Context) error {
 	t := time.Now()
-	s, err := v.Client.Live.Connect(ctx, v.Model, v.config())
+	c, err := client(ctx, v.Client, v.Open)
+	if err != nil {
+		return err
+	}
+	s, err := c.Live.Connect(ctx, v.Model, v.config())
 	if err != nil && v.handle != "" {
 		// the handle expired (or the setup changed too much to resume): a fresh session
 		v.Log("voice_resume_failed", map[string]any{"err": err.Error()})
 		v.handle = ""
-		s, err = v.Client.Live.Connect(ctx, v.Model, v.config())
+		s, err = c.Live.Connect(ctx, v.Model, v.config())
 	}
 	if err != nil {
 		return err
@@ -131,14 +136,18 @@ func (v *Voice) Warm(ctx context.Context) {
 	go func() {
 		defer close(done)
 		t := time.Now()
-		s, err := v.Client.Live.Connect(ctx, v.Model, cfg)
-		if err != nil && resumed {
+		var s *genai.Session
+		c, err := client(ctx, v.Client, v.Open)
+		if err == nil {
+			s, err = c.Live.Connect(ctx, v.Model, cfg)
+		}
+		if err != nil && resumed && c != nil {
 			v.Log("voice_resume_failed", map[string]any{"err": err.Error(), "warm": true})
 			v.mu.Lock()
 			v.handle = ""
 			cfg, resumed = v.config(), false
 			v.mu.Unlock()
-			s, err = v.Client.Live.Connect(ctx, v.Model, cfg)
+			s, err = c.Live.Connect(ctx, v.Model, cfg)
 		}
 		v.mu.Lock()
 		defer v.mu.Unlock()

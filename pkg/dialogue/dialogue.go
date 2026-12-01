@@ -112,10 +112,8 @@ type Dialogue struct {
 }
 
 func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (*Dialogue, error) {
-	client, err := live.NewClient(ctx, cfg.Expand(cfg.Key))
-	if err != nil {
-		return nil, err
-	}
+	// the key is read for each session: she starts without one (her setup asks for it), and a new one needs no restart
+	open := func(ctx context.Context) (*genai.Client, error) { return live.NewClient(ctx, cfg.Expand(cfg.Key)) }
 	sys, err := os.ReadFile(cfg.Expand(cfg.Charter))
 	if err != nil {
 		return nil, err
@@ -128,11 +126,11 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 			System: string(sys), Tools: tools.Decls, Funcs: tools.Funcs, Log: log.Ev}
 		n.Mind = text
 	} else {
-		voice = &live.Voice{Client: client, Model: cfg.Models.Mind, VoiceName: cfg.Prefs.VoiceName, System: string(sys),
+		voice = &live.Voice{Open: open, Model: cfg.Models.Mind, VoiceName: cfg.Prefs.VoiceName, System: string(sys),
 			Tools: tools.Decls, Funcs: tools.Funcs, Compress: 24000, Log: log.Ev}
 		n.Mind = voice
 	}
-	n.Ears = &live.Ears{Client: client, Model: cfg.Models.Ears, Vocab: cfg.Models.Vocab,
+	n.Ears = &live.Ears{Open: open, Model: cfg.Models.Ears, Vocab: cfg.Models.Vocab,
 		Settle: 200 * time.Millisecond, FinalWait: 1500 * time.Millisecond, MaxAge: 8 * time.Minute, Log: log.Ev}
 	spk := audio.NewSpeaker(cfg.Audio.Out, 24000)
 	spk.Level = cfg.Audio.Level
@@ -208,7 +206,8 @@ func localVoice(p config.Prefs) dialog.TTS {
 func (n *Dialogue) Run(ctx context.Context) error {
 	n.Ears.Start(ctx)
 	if err := n.Mind.Connect(ctx); err != nil {
-		return err
+		// no key yet, or no network: her panel and her setup stay up, and the next turn dials again
+		n.Ev.Ev("voice_unreachable", map[string]any{"err": err.Error()})
 	}
 	a := n.Cfg.Audio
 	frames := make(chan audio.Frame, 64)

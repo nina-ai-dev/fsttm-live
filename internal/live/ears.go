@@ -4,6 +4,7 @@ package live
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -15,12 +16,24 @@ import (
 // NewClient reads the AI Studio key from a file (never from a config) and opens a v1beta
 // client, the version the Live API needs.
 func NewClient(ctx context.Context, keyFile string) (*genai.Client, error) {
-	key, err := os.ReadFile(keyFile)
+	b, err := os.ReadFile(keyFile)
 	if err != nil {
 		return nil, err
 	}
-	return genai.NewClient(ctx, &genai.ClientConfig{APIKey: strings.TrimSpace(string(key)),
+	key := strings.TrimSpace(string(b))
+	if key == "" { // not genai's: it would look for one in the environment
+		return nil, fmt.Errorf("the Gemini key's file is empty: %s", keyFile)
+	}
+	return genai.NewClient(ctx, &genai.ClientConfig{APIKey: key,
 		Backend: genai.BackendGeminiAPI, HTTPOptions: genai.HTTPOptions{APIVersion: "v1beta"}})
+}
+
+// client is a session's client: made now by open, else the one held.
+func client(ctx context.Context, held *genai.Client, open func(context.Context) (*genai.Client, error)) (*genai.Client, error) {
+	if open != nil {
+		return open(ctx)
+	}
+	return held, nil
 }
 
 // Heard is the ears' text for one utterance (Seq, given at Begin). Interim texts come while
@@ -44,6 +57,7 @@ type Heard struct {
 // or at FinalWait with whatever there is.
 type Ears struct {
 	Client    *genai.Client
+	Open      func(context.Context) (*genai.Client, error) // instead of Client: for each session, so that a new key is used
 	Model     string
 	Vocab     []string
 	Settle    time.Duration
@@ -87,7 +101,11 @@ func (e *Ears) connect(ctx context.Context, gen int, texts chan<- earsText) (*ge
 			AutomaticActivityDetection: &genai.AutomaticActivityDetection{Disabled: true}},
 	}
 	t := time.Now()
-	s, err := e.Client.Live.Connect(ctx, e.Model, cfg)
+	c, err := client(ctx, e.Client, e.Open)
+	if err != nil {
+		return nil, err
+	}
+	s, err := c.Live.Connect(ctx, e.Model, cfg)
 	if err != nil {
 		return nil, err
 	}
