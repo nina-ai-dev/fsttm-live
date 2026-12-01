@@ -286,6 +286,9 @@ func (n *Dialogue) Run(ctx context.Context) error {
 	}
 	if confirm, gate, done := n.noiseFilter(); confirm != nil { // a neural detector confirms each utterance is a voice
 		defer done()
+		if n.wake != nil {
+			confirm = orNamed(confirm, n.wake.Named)
+		}
 		ep.Confirm, ep.Gate, ep.Shadow = confirm, gate, a.Confirm.Shadow
 	}
 	go ep.Run(epIn, n.Engine.Vad)
@@ -482,6 +485,16 @@ func (n *Dialogue) Choices() map[string][]string {
 		"wake_word":  n.wakeChoice(),
 		// the noise filter: offered where its detector loaded (audio.confirm.pref), switched at once
 		"noise_filter": n.filterChoice(),
+	}
+}
+
+// orNamed: the noise filter's confirm, or her name. A short "Nina" can be no voice to the neural detector while the wake
+// word has already heard it; held back as noise, the name was lost and the person had to call again (the user,
+// 2026-12-01). The detector is fed every frame either way: its state spans them.
+func orNamed(confirm func([]byte) bool, named func() bool) func([]byte) bool {
+	return func(pcm []byte) bool {
+		voice := confirm(pcm)
+		return voice || named()
 	}
 }
 

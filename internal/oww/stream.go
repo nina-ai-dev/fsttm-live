@@ -79,6 +79,18 @@ func (s *Stream) take() string {
 	return hit
 }
 
+// Named: a detection of the last 1.5 s that no utterance has taken yet. It takes nothing.
+func (s *Stream) Named() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, h := range s.hits {
+		if time.Since(h) < 1500*time.Millisecond {
+			return true
+		}
+	}
+	return false
+}
+
 // Begin: an utterance opened.
 func (s *Stream) Begin() {
 	s.mu.Lock()
