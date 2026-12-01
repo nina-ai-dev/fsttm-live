@@ -1,0 +1,11 @@
+fsttm-live: Nina's voice and turn-taking
+Copyright 2026 ibnHatab
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Not ours, under their own licences:
+- models/oww/melspectrogram.onnx and models/oww/embedding_model.onnx: openWakeWord v0.5.1 (Apache-2.0); the
+  embedding is Google's speech_embedding. See models/oww/README.md.
+- internal/plugins/web/static/vendor/: from fsttm-web, https://github.com/metis-lang-dev/fsttm-web (Apache-2.0).
+- The voice detectors scripts/vad-models.sh downloads are not in this repository: TEN VAD (Apache-2.0 with Agora's
+  additional conditions) and Silero VAD (MIT). See models/vad/README.md.
