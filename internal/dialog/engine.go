@@ -101,6 +101,10 @@ type Config struct {
 	// ProgramListen: while program audio plays, after a reply to her name alone ("Nina" → "Yes?") she listens this
 	// long for what the name was for, without the name again (0: programListen).
 	ProgramListen time.Duration
+	// ProgramWait: while program audio plays, how long after her name alone she stays silent, the music down, for the
+	// words it was for; none begun: "Yes?", as without it (0: 2 s; negative: none). The user, 2026-12-01: her "Yes?" at
+	// once, over the music, did not let the command in.
+	ProgramWait time.Duration
 	// Wake: who hears her name. "" or "cloud": the transcriber, every utterance streamed;
 	// "shadow": the transcriber, and the local spotter alongside (its hits logged: a test);
 	// "local": asleep, an utterance reaches the transcriber only once the spotter heard her
@@ -244,6 +248,12 @@ type Engine struct {
 	listenGen int
 	// keepAsk: the words queued after her "Yes?" may be her own name miswritten: their reply keeps the listening.
 	keepAsk bool
+	// called: her name alone was heard over program audio and she waits, silent, for its words (ProgramWait): since
+	// calledAt, with the note its "Yes?" would have; calledGen its timer's generation.
+	called     bool
+	calledAt   time.Time
+	calledNote string
+	calledGen  int
 	// nameShape: the utterance before, held back asleep, had a name's length of voice; follows: utterances whose
 	// opening the spotter's keyword for such a name came in: the name is not in their sound (onVad).
 	nameShape bool
@@ -511,7 +521,7 @@ func (e *Engine) onHeard(h live.Heard) {
 	}
 	delete(e.tent, h.Seq)
 	delete(e.outlast, h.Seq)
-	text := h.Text
+	text, keep := h.Text, false
 	if e.bare[h.Seq] {
 		delete(e.bare, h.Seq)
 		var rest []string
@@ -539,6 +549,7 @@ func (e *Engine) onHeard(h live.Heard) {
 			e.Log("bare_rest_queued", map[string]any{"seq": h.Seq, "text": text})
 			return
 		}
+		keep = !written && e.called
 	}
 	if said, ok := e.echoOf[h.Seq]; ok {
 		// a barge-in over her voice (or an utterance she spoke into): only the words she was
@@ -591,6 +602,9 @@ func (e *Engine) onHeard(h live.Heard) {
 		return
 	}
 	e.dispatch(text, false)
+	if keep && e.replying {
+		e.wakeAsk = true // she goes on listening after this reply
+	}
 }
 
 // phantomName: her name alone ("Nina.", "Hey Nina.") from a sound too short or too long to be
@@ -689,6 +703,7 @@ const bareName = "Nina"
 // programListen: how long she waits, the program audio playing, for the words after her name (Config.ProgramListen);
 // listenWords: how long an ended utterance's words may take to come.
 const (
+	programWait   = 2 * time.Second // Config.ProgramWait
 	programListen = 8 * time.Second
 	listenWords   = 2 * time.Second
 )
@@ -774,6 +789,9 @@ func (e *Engine) dispatch(text string, typed bool) {
 		}
 		e.Attn.OnUtterance(text)
 		e.awakeChanged()
+		if !typed && e.nameWait(text) {
+			return
+		}
 		e.sendWords(text, true)
 		return
 	}
@@ -800,9 +818,75 @@ func (e *Engine) dispatch(text string, typed bool) {
 	} else {
 		e.Attn.OnUtterance(text)
 	}
+	if !typed && e.nameWait(text) {
+		e.awakeChanged()
+		return
+	}
 	e.told = e.awake && !e.Attn.Awake() // a sleep phrase (her screens close what they show; a timeout leaves it)
 	e.sendWords(text, named || typed)   // first: a sleep phrase's goodbye is a reply, and her session stays for it
 	e.awakeChanged()                    // closed after the goodbye has played (finishReply)
+}
+
+// nameWait: her name alone, over program audio: no "Yes?" yet (ProgramWait). False when this is not that, when she
+// replies already, or when she is called again while she waits: then she answers at once.
+func (e *Engine) nameWait(text string) bool {
+	d := e.cfg.ProgramWait
+	if d == 0 {
+		d = programWait
+	}
+	if d < 0 || !e.program || e.replying || !e.nameOnly(text) {
+		return false
+	}
+	if e.called {
+		if e.cutNote == "" {
+			e.cutNote = e.calledNote
+		}
+		e.uncall()
+		return false
+	}
+	e.called, e.calledAt, e.calledNote, e.cutNote = true, time.Now(), e.cutNote, ""
+	e.calledGen++
+	e.wakeAsk = true // the words need no name
+	e.Log("name_wait", map[string]any{"for_s": d.Seconds()})
+	e.heed() // the music down now
+	if w, ok := e.mind.(interface{ Warm(context.Context) }); ok {
+		w.Warm(e.ctx)
+	}
+	e.nameCheck(e.calledGen, text, d)
+	return true
+}
+
+// nameCheck: the wait's end. An utterance still open, or one just ended whose words are not in, is waited for; words
+// taken have ended the wait already (send). Nothing said, or nothing in it: her "Yes?", and she goes on listening.
+func (e *Engine) nameCheck(gen int, text string, d time.Duration) {
+	time.AfterFunc(d, func() {
+		e.Ctl <- func(e *Engine) {
+			if gen != e.calledGen || !e.called {
+				return
+			}
+			if e.open || (e.uttEnd.After(e.calledAt) && time.Since(e.uttEnd) < listenWords) {
+				e.nameCheck(gen, text, 200*time.Millisecond)
+				return
+			}
+			note := e.calledNote
+			e.uncall()
+			e.Log("name_wait_over", nil)
+			if e.replying || !e.Attn.Awake() {
+				return
+			}
+			if note != "" {
+				e.cutNote = note
+			}
+			e.wakeAsk = true
+			e.send(text)
+		}
+	})
+}
+
+// uncall ends the wait for the words after her name, whatever ended it.
+func (e *Engine) uncall() {
+	e.called, e.calledNote = false, ""
+	e.calledGen++
 }
 
 // sendWords is the person's words to the mind: while she still replies, they are queued and her next
@@ -838,6 +922,10 @@ func (e *Engine) send(text string) {
 	if err := e.Turn.SystemAction('G'); err != nil {
 		e.Log("floor_refused", map[string]any{"err": err.Error(), "text": text})
 		return
+	}
+	if e.called {
+		e.Log("name_wait_words", map[string]any{"after_ms": time.Since(e.calledAt).Milliseconds()})
+		e.uncall()
 	}
 	note := e.cutNote // for her, not the person's words: the log's "context", not its "text" (her screens draw the text)
 	turn := note + text
@@ -1100,6 +1188,7 @@ func (e *Engine) programRest() {
 	e.Attn.State = attention.Asleep
 	e.listening, e.wakeAsk, e.keepAsk = false, false, false
 	e.listenGen++
+	e.uncall()
 	e.addressed = time.Time{}
 	e.told = false
 	e.Log("program_sleep", nil)
@@ -1122,7 +1211,7 @@ func (e *Engine) onNote(n Note) {
 // urgent one goes as soon as the floor is free; the others wait NoteGap, the person's chance
 // to go on.
 func (e *Engine) tryNote() {
-	if len(e.pending) == 0 || e.replying || e.open || !e.isFree() {
+	if len(e.pending) == 0 || e.replying || e.open || !e.isFree() || e.called {
 		return
 	}
 	n := e.pending[0]
@@ -1304,6 +1393,7 @@ func (e *Engine) Sleep() {
 	e.told = e.awake
 	e.Attn.State = attention.Asleep
 	e.addressed = time.Time{}
+	e.uncall()
 	e.Log("sleep", nil)
 	e.awakeChanged()
 }

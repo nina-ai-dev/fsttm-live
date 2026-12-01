@@ -748,7 +748,7 @@ func TestProgramAudioBargesOnlyWithHerName(t *testing.T) {
 func TestProgramAudioListensAfterHerName(t *testing.T) {
 	end := audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond}
 	t.Run("words begun over her yes", func(t *testing.T) {
-		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, ProgramWait: -1})
 		r.e.Program(true)
 		r.utter("Hey Nina.")
 		if !r.e.Attn.Awake() || len(r.mind.turns) != 1 {
@@ -774,7 +774,7 @@ func TestProgramAudioListensAfterHerName(t *testing.T) {
 		}
 	})
 	t.Run("words ended within her yes", func(t *testing.T) {
-		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, ProgramWait: -1})
 		r.e.Program(true)
 		r.utter("Nina")
 		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: "Yes?"})
@@ -787,7 +787,7 @@ func TestProgramAudioListensAfterHerName(t *testing.T) {
 		}
 	})
 	t.Run("nothing more", func(t *testing.T) {
-		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, ProgramListen: 20 * time.Millisecond})
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, ProgramWait: -1, ProgramListen: 20 * time.Millisecond})
 		r.e.Program(true)
 		r.utter("Nina")
 		r.reply("Yes?")
@@ -804,7 +804,7 @@ func TestProgramAudioListensAfterHerName(t *testing.T) {
 		}
 	})
 	t.Run("a request is not her name alone", func(t *testing.T) {
-		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, ProgramWait: -1})
 		r.e.Program(true)
 		r.utter("Nina, louder")
 		r.reply("Louder.")
@@ -919,7 +919,7 @@ func (l *lateSpotter) End() string { return l.Feed(nil) }
 func TestRadioHerNameMiswrittenKeepsHerListening(t *testing.T) {
 	sp := &lateSpotter{}
 	start := func(t *testing.T, voiced time.Duration, text string) (*rig, int) {
-		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, Wake: "local", Spotter: sp})
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, ProgramWait: -1, Wake: "local", Spotter: sp})
 		r.e.Program(true)
 		r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre"), Confirmed: true})
 		sp.hit = "NINA"
@@ -1045,7 +1045,7 @@ func (l *latePeak) Late() (string, float32) { return l.Feed(nil), l.peak }
 func TestHerNameAloneHeardAfterItsEnd(t *testing.T) {
 	run := func(program bool, voiced, pitched time.Duration, ago time.Duration, hit string) (*rig, *latePeak) {
 		sp := &latePeak{peak: 0.19}
-		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, Wake: "local", Spotter: Spotters{&fakeSpotter{}, sp}})
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, ProgramWait: -1, Wake: "local", Spotter: Spotters{&fakeSpotter{}, sp}})
 		r.e.Program(program)
 		r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre"), Confirmed: true})
 		r.e.onVad(audio.Event{Kind: audio.End, Voiced: voiced, Pitched: pitched, Confirmed: true})
@@ -1095,5 +1095,141 @@ func TestHerNameAloneHeardAfterItsEnd(t *testing.T) {
 	sp.hit = "NINA"
 	if r.e.onTick(); sp.hit == "" || r.e.Attn.Awake() {
 		t.Error("the tick took the open utterance's keyword")
+	}
+}
+
+// Her name alone over the radio (the user, 2026-12-01: her "Yes?" at once, over the music, did not let the command
+// in): the radio down at once and she silent, for the words it was for; with none, her "Yes?", and she listens.
+func TestHerNameOverMusicWaitsForTheCommand(t *testing.T) {
+	const ms = time.Millisecond
+	said := func(r *rig, text string) { // a whole utterance, the words as they come
+		r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre"), Confirmed: true})
+		q := r.e.seq
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: 900 * ms, Pitched: 700 * ms, Confirmed: true})
+		r.e.onHeard(live.Heard{Seq: q, Text: text, Final: true})
+	}
+	pump := func(r *rig) { (<-r.e.Ctl)(r.e) }
+	// how her name comes: by the detector (the phone), late, or by the transcriber (the tablet)
+	calls := map[string]func(t *testing.T, wait time.Duration) *rig{
+		"detector": func(t *testing.T, wait time.Duration) *rig {
+			sp := &lateSpotter{}
+			r := newRig(t, Config{StartAsleep: true, Wake: "local", Spotter: sp, ProgramWait: wait})
+			r.e.Program(true)
+			r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre"), Confirmed: true})
+			sp.hit = "NINA"
+			r.e.onVad(audio.Event{Kind: audio.Audio, PCM: []byte("x")})
+			q := r.e.seq
+			r.e.onVad(audio.Event{Kind: audio.End, Voiced: 500 * ms, Pitched: 460 * ms, Confirmed: true})
+			r.e.onHeard(live.Heard{Seq: q, Text: "Hey Nina.", Final: true}) // its own words: not the command
+			return r
+		},
+		"late": func(t *testing.T, wait time.Duration) *rig {
+			sp := &latePeak{}
+			r := newRig(t, Config{StartAsleep: true, Wake: "local", Spotter: sp, ProgramWait: wait})
+			r.e.Program(true)
+			r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre"), Confirmed: true})
+			r.e.onVad(audio.Event{Kind: audio.End, Voiced: 500 * ms, Pitched: 460 * ms, Confirmed: true})
+			sp.hit = "NINA"
+			r.e.onTick()
+			return r
+		},
+		"transcriber": func(t *testing.T, wait time.Duration) *rig {
+			r := newRig(t, Config{StartAsleep: true, ProgramWait: wait})
+			r.e.Program(true)
+			r.utter("Hey Nina.")
+			return r
+		},
+	}
+	for how, call := range calls {
+		t.Run(how, func(t *testing.T) {
+			r := call(t, 0) // the default, 2 s
+			if len(r.mind.turns) != 0 || !r.has("name_wait") || !r.e.Attn.Awake() || !r.e.heeding {
+				t.Fatalf("not silent, awake and the radio down: turns %q, awake %v, heeding %v", r.mind.turns, r.e.Attn.Awake(), r.e.heeding)
+			}
+			said(r, "Stop music.")
+			if len(r.mind.turns) != 1 || r.mind.turns[0] != "Stop music." || r.has("echo") {
+				t.Fatalf("the command was not taken, alone and as it was said: %q", r.mind.turns)
+			}
+			r.reply("Stopped.")
+			if r.e.Attn.Awake() || r.e.called || r.has("program_listen") {
+				t.Error("not asleep after the command's reply, as always while the radio plays")
+			}
+
+			r = call(t, 5*ms) // nothing said: her "Yes?", and she listens
+			pump(r)
+			if len(r.mind.turns) != 1 || !strings.HasSuffix(r.mind.turns[0], "Nina") && !strings.HasSuffix(r.mind.turns[0], "Nina.") {
+				t.Fatalf("no answer after the wait: %q", r.mind.turns)
+			}
+			if how != "transcriber" && !strings.Contains(r.mind.turns[0], "called your name") {
+				t.Errorf("she was not told why: %q", r.mind.turns[0])
+			}
+			r.reply("Yes?")
+			if !r.e.Attn.Awake() || !r.has("program_listen") {
+				t.Error("not listening after her yes")
+			}
+
+			r = call(t, 5*ms) // still speaking as the wait ends
+			r.e.onVad(audio.Event{Kind: audio.Start, Confirmed: true})
+			q := r.e.seq
+			pump(r)
+			r.e.onVad(audio.Event{Kind: audio.End, Voiced: 900 * ms, Pitched: 700 * ms, Confirmed: true})
+			pump(r) // ended, its words not in yet
+			if len(r.mind.turns) != 0 {
+				t.Fatalf("she spoke over the command: %q", r.mind.turns)
+			}
+			r.e.onHeard(live.Heard{Seq: q, Text: "What is the weather tomorrow?", Final: true})
+			pump(r) // the old timer
+			if len(r.mind.turns) != 1 || r.mind.turns[0] != "What is the weather tomorrow?" {
+				t.Fatalf("the long command: %q", r.mind.turns)
+			}
+
+			r = call(t, 5*ms) // a noise, no words: still her "Yes?"
+			said(r, "")
+			r.e.uttEnd = time.Now().Add(-listenWords)
+			pump(r)
+			if len(r.mind.turns) != 1 {
+				t.Errorf("a noise ended the wait with no answer: %q", r.mind.turns)
+			}
+
+			r = call(t, 0) // called again: she answers at once
+			r.utter("Nina")
+			if len(r.mind.turns) != 1 || r.e.called {
+				t.Errorf("called twice, and no answer: %q", r.mind.turns)
+			}
+
+			r = call(t, 5*ms) // put to sleep meanwhile
+			r.e.Sleep()
+			pump(r)
+			if len(r.mind.turns) != 0 || r.e.Attn.Awake() {
+				t.Errorf("she answered after she was put to sleep: %q", r.mind.turns)
+			}
+
+			if r = call(t, -1); len(r.mind.turns) != 1 || r.has("name_wait") {
+				t.Errorf("CONTROL: with no wait she answers at once: %q", r.mind.turns)
+			}
+		})
+	}
+	r := newRig(t, Config{StartAsleep: true}) // no radio
+	if r.utter("Hey Nina."); len(r.mind.turns) != 1 || r.has("name_wait") {
+		t.Errorf("CONTROL, no radio: she waited: %q", r.mind.turns)
+	}
+	r = newRig(t, Config{StartAsleep: true})
+	r.e.Program(true)
+	if r.e.onTyped("Nina"); len(r.mind.turns) != 1 {
+		t.Errorf("CONTROL, typed: she waited: %q", r.mind.turns)
+	}
+	r = newRig(t, Config{StartAsleep: true})
+	r.e.Program(true)
+	if r.utter("Nina, louder"); len(r.mind.turns) != 1 || r.has("name_wait") {
+		t.Errorf("CONTROL, a request with her name: she waited: %q", r.mind.turns)
+	}
+	r = calls["detector"](t, 0) // a note waits too: it would take the floor from the command
+	r.e.onNote(Note{Level: Urgent, Text: "the door"})
+	if r.e.tryNote(); len(r.mind.turns) != 0 {
+		t.Errorf("a note was said while she waited: %q", r.mind.turns)
+	}
+	said(r, "Stop music.")
+	if len(r.mind.turns) != 1 || r.mind.turns[0] != "Stop music." {
+		t.Errorf("with a note waiting: %q", r.mind.turns)
 	}
 }
