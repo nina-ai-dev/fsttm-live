@@ -55,13 +55,12 @@ type Web struct {
 	// sits on a shared network (the roadmap's must-have, 2026-11-30).
 	Writers []string `yaml:"writers"`
 
-	audio *websocket.Conn // the one remote audio client (/api/audio)
-
 	mu     sync.Mutex
 	facts  map[string]map[string]any // the last event of each sticky kind (persona), for /api/state
 	recent []map[string]any          // what she did lately (recentKinds), for /api/recent: the activity card
 	convo  []map[string]any          // the conversation as it passed (convoKinds), for /api/conversation
 	screen map[string]any            // what her screens show, as the last one told (/api/screen), in /api/state's facts
+	sess   *sessions                 // her remote terminals, taking turns at her floor (/api/audio)
 }
 
 // recentKinds are what the activity card shows: her tool calls, her mood, who is there, surprises.
@@ -303,8 +302,9 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 	})
 	// /api/audio: a remote microphone and voice (her screen on a phone, the user, 2026-11-25). A
 	// WebSocket: binary up is the microphone (s16le mono 16 kHz), binary down her voice (s16le mono
-	// 24 kHz); text up {"mic": bool, "voice": bool}, text down {"cut": true} (drop what is held). One
-	// client: a new one takes the place. Through the tailnet's proxy, or from an allowed origin.
+	// 24 kHz); text up {"mic": bool, "voice": bool}, text down {"cut": true} (drop what is held), {"hold": true, "pos": N}
+	// (she is busy: wait), {"hold": false}, {"floor": bool}. Several terminals take turns (sessions.go). Through the
+	// tailnet's proxy, or from an allowed origin.
 	mux.HandleFunc("GET /api/audio", func(rw http.ResponseWriter, r *http.Request) {
 		ra, ok := h.(interface {
 			RemoteMic(bool)
@@ -320,36 +320,39 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		if err != nil {
 			return
 		}
+		// one terminal among her remote ones (sessions.go): they take turns at her floor
 		w.mu.Lock()
-		old := w.audio
-		w.audio = c
-		w.mu.Unlock()
-		if old != nil {
-			old.Close()
+		if w.sess == nil {
+			w.sess = &sessions{ra: ra, now: time.Now,
+				busy: func() bool { st := h.Status(); return st.Awake || st.Hearing || st.Replying || st.Speaking },
+				say:  func(t string) { time.AfterFunc(400*time.Millisecond, func() { h.Do("say", t) }) }}
+			go func() { // she free again: the first waiting takes the floor
+				for range time.Tick(500 * time.Millisecond) {
+					w.sess.tick()
+				}
+			}()
 		}
+		ss := w.sess
+		w.mu.Unlock()
 		var wmu sync.Mutex
-		send := func(p []byte) {
+		write := func(mt int, p []byte) {
 			wmu.Lock()
 			defer wmu.Unlock()
 			c.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			c.WriteMessage(mt, p)
+		}
+		send := func(p []byte) {
 			if p == nil {
-				c.WriteMessage(websocket.TextMessage, []byte(`{"cut":true}`))
+				write(websocket.TextMessage, []byte(`{"cut":true}`))
 				return
 			}
-			c.WriteMessage(websocket.BinaryMessage, p)
+			write(websocket.BinaryMessage, p)
 		}
+		note := func(m map[string]any) { b, _ := json.Marshal(m); write(websocket.TextMessage, b) }
+		t := ss.join(send, note)
 		defer func() {
 			c.Close()
-			w.mu.Lock()
-			mine := w.audio == c
-			if mine {
-				w.audio = nil
-			}
-			w.mu.Unlock()
-			if mine { // the phone gone: the room's microphone and speakers again
-				ra.RemoteMic(false)
-				ra.RemoteVoice(nil)
-			}
+			ss.leave(t)
 		}()
 		for {
 			mt, data, err := c.ReadMessage()
@@ -358,22 +361,13 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 			}
 			switch mt {
 			case websocket.BinaryMessage:
-				ra.RemoteFrame(data)
+				ss.frame(t, data)
 			case websocket.TextMessage:
 				var m struct{ Mic, Voice *bool }
 				if json.Unmarshal(data, &m) != nil {
 					continue
 				}
-				if m.Mic != nil {
-					ra.RemoteMic(*m.Mic)
-				}
-				if m.Voice != nil {
-					if *m.Voice {
-						ra.RemoteVoice(send)
-					} else {
-						ra.RemoteVoice(nil)
-					}
-				}
+				ss.want(t, m.Mic, m.Voice)
 			}
 		}
 	})
