@@ -26,17 +26,35 @@ type term struct {
 }
 
 type sessions struct {
-	mu    sync.Mutex
-	ra    remote
-	busy  func() bool  // she is in a conversation: awake, hearing, replying or speaking
-	say   func(string) // her words on the floor (the greeting)
-	now   func() time.Time
-	terms []*term
-	floor *term
+	mu sync.Mutex
+	ra remote
+	// status: whether she is awake, and active (hearing, replying or speaking). Her conversation is over when she is
+	// asleep, or her turn done and nothing more for grace (the user, 2026-12-02: her loop finished, the next terminal
+	// has her; not her 90 s awake after it)
+	status     func() (awake, active bool)
+	lastActive time.Time
+	say        func(string) // her words on the floor (the greeting)
+	now        func() time.Time
+	terms      []*term
+	floor      *term
 }
 
 // waitedLong: past this, the greeting says sorry for the waiting
 const waitedLong = 3 * time.Second
+
+// grace: her conversation's quiet after a turn before the next terminal has her (a follow-up from the same one first)
+const grace = 8 * time.Second
+
+// busy: she is in a conversation (with a terminal or the room): active, or awake and active within grace
+func (s *sessions) busy() bool {
+	awake, active := s.status()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if active {
+		s.lastActive = s.now()
+	}
+	return awake && (active || s.now().Sub(s.lastActive) < grace)
+}
 
 func (s *sessions) join(send func([]byte), note func(map[string]any)) *term {
 	t := &term{send: send, note: note}
@@ -71,6 +89,7 @@ func (s *sessions) leave(t *term) {
 
 // want: a terminal's mic and voice switches (nil: unchanged).
 func (s *sessions) want(t *term, mic, voice *bool) {
+	busy := s.busy() // asked before the lock: busy takes it
 	s.mu.Lock()
 	if mic != nil {
 		t.mic = *mic
@@ -99,7 +118,7 @@ func (s *sessions) want(t *term, mic, voice *bool) {
 		}
 		return
 	}
-	free := s.floor == nil || !s.busy()
+	free := !busy // in a conversation with another terminal or with the room (no terminal's floor): it waits
 	if !free {
 		if t.waiting.IsZero() {
 			t.waiting = s.now()

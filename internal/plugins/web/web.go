@@ -324,8 +324,8 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		w.mu.Lock()
 		if w.sess == nil {
 			w.sess = &sessions{ra: ra, now: time.Now,
-				busy: func() bool { st := h.Status(); return st.Awake || st.Hearing || st.Replying || st.Speaking },
-				say:  func(t string) { time.AfterFunc(400*time.Millisecond, func() { h.Do("say", t) }) }}
+				status: func() (bool, bool) { st := h.Status(); return st.Awake, st.Hearing || st.Replying || st.Speaking },
+				say:    func(t string) { time.AfterFunc(400*time.Millisecond, func() { h.Do("say", t) }) }}
 			go func() { // she free again: the first waiting takes the floor
 				for range time.Tick(500 * time.Millisecond) {
 					w.sess.tick()
