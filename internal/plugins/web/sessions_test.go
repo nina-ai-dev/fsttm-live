@@ -205,3 +205,28 @@ func TestHerLoopDoneTheNextHasHer(t *testing.T) {
 		t.Fatal("still waiting past the grace, she awake but done")
 	}
 }
+
+// A terminal that just took the floor (she woke there) has the grace to speak: another asking at once waits, and has
+// her when the first stays silent past it, greeted.
+func TestTheNewFloorHasTimeToSpeak(t *testing.T) {
+	her := &fakeHer{}
+	awake := false
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	s := &sessions{ra: her, now: func() time.Time { return now }, status: func() (bool, bool) { return awake, false },
+		say: func(x string) { her.said = append(her.said, x) }}
+	fa, fb := &fakeTerm{}, &fakeTerm{}
+	ta := s.join(func([]byte) {}, func(m map[string]any) { fa.notes = append(fa.notes, m) })
+	tb := s.join(func([]byte) {}, func(m map[string]any) { fb.notes = append(fb.notes, m) })
+	s.want(ta, b(true), b(true))
+	awake = true // she woke on A
+	now = now.Add(1500 * time.Millisecond)
+	s.want(tb, b(true), b(true))
+	if s.floor != ta || fb.last()["hold"] != true {
+		t.Fatalf("B took A's floor before A spoke: %v %v", s.floor == tb, fb.notes)
+	}
+	now = now.Add(8 * time.Second)
+	s.tick()
+	if s.floor != tb || len(her.said) != 1 || her.said[0] != "Sorry for waiting. How can I help you?" {
+		t.Fatalf("A silent past the grace: %v %q", s.floor == tb, her.said)
+	}
+}

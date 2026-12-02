@@ -143,6 +143,7 @@ func (s *sessions) take(t *term, greet bool) {
 	s.mu.Lock()
 	prev := s.floor
 	s.floor = t
+	s.lastActive = s.now() // its conversation starts: the grace to speak, before another may have her
 	waited := !t.waiting.IsZero() && s.now().Sub(t.waiting) >= waitedLong
 	t.waiting = time.Time{}
 	s.mu.Unlock()
