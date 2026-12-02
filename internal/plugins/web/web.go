@@ -7,6 +7,8 @@
 //	POST /api/prefs     a partial prefs object: applied and saved in the config
 //	POST /api/do        {action, arg}: talk, wake, sleep, stop, mic, voice, type, say, note
 //	GET  /api/events    the event stream (server-sent events), status included
+//	GET  /api/conversation  the last turns and her replies (a screen starting shows the conversation so far)
+//	POST /api/screen    what a screen shows (the open card, the glyphs, the stage): kept, in /api/state's facts.screen
 package web
 
 import (
@@ -58,10 +60,53 @@ type Web struct {
 	mu     sync.Mutex
 	facts  map[string]map[string]any // the last event of each sticky kind (persona), for /api/state
 	recent []map[string]any          // what she did lately (recentKinds), for /api/recent: the activity card
+	convo  []map[string]any          // the conversation as it passed (convoKinds), for /api/conversation
+	screen map[string]any            // what her screens show, as the last one told (/api/screen), in /api/state's facts
 }
 
 // recentKinds are what the activity card shows: her tool calls, her mood, who is there, surprises.
 var recentKinds = map[string]bool{"tool": true, "persona": true, "presence": true, "surprises": true, "ui": true}
+
+// convoKinds are the conversation's events a screen starting shows again (nina-live docs/design/screens-presenter.md):
+// the turns (the person's words, typed or said, and the notes) and her replies; 120 kept.
+var convoKinds = map[string]bool{"turn": true, "reply_done": true}
+
+// keep records an event for /api/conversation when it is one of the conversation's.
+func (w *Web) keep(k string, e map[string]any) {
+	if !convoKinds[k] {
+		return
+	}
+	r := map[string]any{"at": time.Now().Unix()}
+	for kk, v := range e {
+		r[kk] = v
+	}
+	w.convo = append(w.convo, r)
+	if len(w.convo) > 120 {
+		w.convo = w.convo[len(w.convo)-120:]
+	}
+}
+
+// conversation answers the conversation so far, oldest first.
+func (w *Web) conversation(rw http.ResponseWriter, _ *http.Request) {
+	w.mu.Lock()
+	out := append([]map[string]any{}, w.convo...)
+	w.mu.Unlock()
+	writeJSON(rw, out)
+}
+
+// setScreen keeps what a screen shows (at most 64 KiB of JSON): the next screen starting shows it again.
+func (w *Web) setScreen(rw http.ResponseWriter, r *http.Request) {
+	var v map[string]any
+	if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 64<<10)).Decode(&v); err != nil {
+		jsonError(rw, err)
+		return
+	}
+	v["at"] = time.Now().Unix()
+	w.mu.Lock()
+	w.screen = v
+	w.mu.Unlock()
+	writeJSON(rw, map[string]any{"ok": true})
+}
 
 // sticky are the event kinds whose last one a page loading now needs (Nina's persona).
 var sticky = map[string]bool{"persona": true, "surprises": true, "settings": true,
@@ -177,6 +222,7 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 				if sticky[k] {
 					w.facts[k] = e
 				}
+				w.keep(k, e)
 				if recentKinds[k] {
 					r := map[string]any{"at": time.Now().Unix()}
 					for kk, v := range e {
@@ -197,11 +243,16 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		w.mu.Unlock()
 		writeJSON(rw, out)
 	})
+	mux.HandleFunc("GET /api/conversation", w.conversation)
+	mux.HandleFunc("POST /api/screen", w.setScreen)
 	mux.HandleFunc("GET /api/state", func(rw http.ResponseWriter, r *http.Request) {
 		w.mu.Lock()
 		facts := map[string]any{}
 		for k, v := range w.facts {
 			facts[k] = v
+		}
+		if w.screen != nil {
+			facts["screen"] = w.screen
 		}
 		w.mu.Unlock()
 		writeJSON(rw, map[string]any{"prefs": h.Prefs(), "status": h.Status(), "choices": h.Choices(), "facts": facts})
