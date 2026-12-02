@@ -44,6 +44,9 @@ type Web struct {
 	// Remote: where "/" leads a page that came through a proxy (Tailscale serve: from outside, the
 	// user, 2026-11-25: just Nina, /nina/shell.html); a local visit keeps this panel. "" none.
 	Remote string `yaml:"remote"`
+	// Home: where "/" leads every visit, a local one too (her own screen, /nina/shell.html: the dashboard at the
+	// panel's address, the user, 2026-12-02); this panel is then at /panel. "" none: "/" is this panel.
+	Home string `yaml:"home"`
 	// Writers: who may change her (every request but a read, and her remote microphone): "local" (this device),
 	// "tailnet" (the owner's private network, through Tailscale's proxy or directly), or networks (192.168.1.0/24).
 	// Empty: anyone who reaches the panel, the owner's choice for a home they control (2026-11-29); set it where she
@@ -113,17 +116,27 @@ var shown = map[string]bool{"heard": true, "interim": true, "turn": true, "reply
 	// the person heard as they speak (her card: progressive recognition, the utterances split)
 	"vad_start": true, "vad_end": true, "asleep_local": true, "phantom_name": true, "barge_duck": true, "echo_stripped": true}
 
+// root serves the panel's files; "/" leads to Home (any visit) or Remote (a proxied one), and /panel is the panel.
+func (w *Web) root(sub fs.FS) http.HandlerFunc {
+	files := http.FileServerFS(sub)
+	return func(rw http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/" && w.Remote != "" && proxied(r):
+			http.Redirect(rw, r, w.Remote, http.StatusFound)
+		case r.URL.Path == "/" && w.Home != "":
+			http.Redirect(rw, r, w.Home, http.StatusFound)
+		case r.URL.Path == "/panel" || r.URL.Path == "/panel/":
+			http.ServeFileFS(rw, r, sub, "index.html")
+		default:
+			files.ServeHTTP(rw, r)
+		}
+	}
+}
+
 func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 	mux := http.NewServeMux()
 	sub, _ := fs.Sub(static, "static")
-	files := http.FileServerFS(sub)
-	mux.HandleFunc("GET /", func(rw http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" && w.Remote != "" && proxied(r) {
-			http.Redirect(rw, r, w.Remote, http.StatusFound)
-			return
-		}
-		files.ServeHTTP(rw, r)
-	})
+	mux.HandleFunc("GET /", w.root(sub))
 	for prefix, dir := range w.Static {
 		if !strings.HasSuffix(prefix, "/") {
 			prefix += "/"
