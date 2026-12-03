@@ -35,7 +35,10 @@ tmp=$(mktemp)
 curl -fsSL -o "$tmp" "https://github.com/$REPO/releases/download/$TAG/radar-linux-$ARCH"
 install -m 755 "$tmp" "$HOME/bin/radar"; rm -f "$tmp"
 echo "radar $TAG ($ARCH) at ~/bin/radar"
-cat > "$HOME/.config/systemd/user/nina-radar.service" <<EOF
+UNIT=$HOME/.config/systemd/user/nina-radar.service
+systemctl --user disable nina-radar >/dev/null 2>&1 || true   # an older unit linked from a checkout: not written through
+rm -f "$UNIT"
+cat > "$UNIT" <<EOF
 # nina-radar: the LD2410C mmWave radar on this machine's UART (fsttm-live cmd/radar, $TAG): who is in front of the
 # screen. Installed by radar-install.sh; its flags: ~/bin/radar -h.
 [Unit]
