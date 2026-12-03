@@ -154,7 +154,7 @@ func main() {
 			continue
 		}
 		switch {
-		case s.Present && s.InReach && overlay():
+		case s.Present && s.InReach && (blanked || overlay()): // dark by its own idle-off (an HDMI screen: its power, no overlay) or an overlay
 			log.Printf("someone %.2f m away: the screen wakes", s.Distance)
 			run(*wake)
 			blanked = false
