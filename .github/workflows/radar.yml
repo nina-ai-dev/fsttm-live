@@ -1,0 +1,35 @@
+# The radar's release (cmd/radar: an HLK-LD2410C on a Raspberry Pi's UART), separate from everything else here: a tag
+# radar-v* tests it, builds it for linux amd64 and arm64 (static), and attaches the binaries and its install script
+# (cmd/radar/install.sh, as radar-install.sh) to the tag's release. A machine installs it with
+#   curl -fsSL https://github.com/nina-ai-dev/fsttm-live/releases/latest/download/radar-install.sh | bash
+# (the user, 2026-12-04: the radar separately installable, as the kiosk is).
+name: radar
+on:
+  push:
+    tags: ["radar-v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: test
+        run: GOWORK=off CGO_ENABLED=0 go test ./cmd/radar ./internal/ld2410 ./internal/presence
+      - name: build
+        run: |
+          mkdir dist
+          for arch in amd64 arm64; do
+            GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" -o dist/radar-linux-$arch ./cmd/radar
+          done
+          cp cmd/radar/install.sh dist/radar-install.sh
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --title "radar $GITHUB_REF_NAME" \
+            --notes "The LD2410C radar for a Nina machine (cmd/radar), linux amd64 and arm64. Install: curl -fsSL https://github.com/nina-ai-dev/fsttm-live/releases/download/$GITHUB_REF_NAME/radar-install.sh | bash -s $GITHUB_REF_NAME" \
+            || gh release upload "$GITHUB_REF_NAME" dist/* --clobber
