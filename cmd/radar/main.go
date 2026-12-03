@@ -40,7 +40,7 @@ func main() {
 	baud := flag.Int("baud", 256000, "its speed")
 	token := flag.String("token", "~/.config/fsttm/hass.token", "Home Assistant's token file")
 	entity := flag.String("entity", "sensor.nina_viewer", "the entity published")
-	off := flag.Duration("off", 60*time.Second, "nobody this long: the screen's black overlay")
+	off := flag.Duration("off", 60*time.Second, "nobody this long: the screen's black overlay (0: never; the idle timer darkens it)")
 	wake := flag.String("wake-cmd", "/usr/local/lib/ha-pi-kiosk/idle-wake.sh", "lifts the overlay")
 	blank := flag.String("off-cmd", "/usr/local/lib/ha-pi-kiosk/idle-off.sh", "puts it up")
 	screen := flag.Bool("screen", true, "drive the screen")
@@ -48,6 +48,8 @@ func main() {
 	stillMin := flag.Uint("still-min", 0, "a still target this strong (0-100) is someone; weaker is the mount's (pero: 60)")
 	nearCM := flag.Uint("near-cm", 0, "a moving target this near (cm) is the mount's: a fan, the case (pero: 40)")
 	movingMin := flag.Uint("moving-min", 40, "a moving target beyond -near-cm this strong (0-100) is someone")
+	nudge := flag.String("nudge-cmd", "", "run while someone is present (at most every -nudge-every): the screen's idle timer reset and its lock lifted (pero: idle-nudge.sh; with -off 0 the timer darkens it, the radar only wakes it)")
+	nudgeEvery := flag.Duration("nudge-every", 30*time.Second, "how often -nudge-cmd runs while someone stays")
 	quiet := flag.Duration("quiet-after", 0, "after it darkens the screen, what it sees this long is not someone (a radar behind the screen sees the panel go off; pero: 12s)")
 	anywhere := flag.Bool("anywhere", false, "the screen lit for anyone present, whatever their distance (a radar whose distances are its mount's)")
 	var hass, nina list
@@ -153,6 +155,7 @@ func main() {
 		}
 	}
 	blanked := false
+	var nudged time.Time
 	beat := 0
 	for range time.Tick(time.Second) {
 		mu.Lock()
@@ -164,6 +167,10 @@ func main() {
 		if beat++; beat%30 == 0 {
 			go publish(s)
 		}
+		if *nudge != "" && s.Present && time.Since(nudged) >= *nudgeEvery {
+			nudged = time.Now()
+			go run(*nudge)
+		}
 		if !*screen {
 			continue
 		}
@@ -172,7 +179,7 @@ func main() {
 			log.Printf("someone %.2f m away: the screen wakes", s.Distance)
 			run(*wake)
 			blanked = false
-		case !s.Present && !s.Since.IsZero() && time.Since(s.Since) >= *off && !blanked && !overlay():
+		case *off > 0 && !s.Present && !s.Since.IsZero() && time.Since(s.Since) >= *off && !blanked && !overlay():
 			log.Printf("nobody for %v: the screen goes black", *off)
 			mu.Lock()
 			darkAt = time.Now()
