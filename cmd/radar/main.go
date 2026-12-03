@@ -48,6 +48,7 @@ func main() {
 	stillMin := flag.Uint("still-min", 0, "a still target this strong (0-100) is someone; weaker is the mount's (pero: 60)")
 	nearCM := flag.Uint("near-cm", 0, "a moving target this near (cm) is the mount's: a fan, the case (pero: 40)")
 	movingMin := flag.Uint("moving-min", 40, "a moving target beyond -near-cm this strong (0-100) is someone")
+	quiet := flag.Duration("quiet-after", 0, "after it darkens the screen, what it sees this long is not someone (a radar behind the screen sees the panel go off; pero: 12s)")
 	anywhere := flag.Bool("anywhere", false, "the screen lit for anyone present, whatever their distance (a radar whose distances are its mount's)")
 	var hass, nina list
 	flag.Var(&hass, "hass", "a Home Assistant to publish to (repeat; default http://homeassistant.local:8123 without -nina; none: the screen only)")
@@ -82,6 +83,7 @@ func main() {
 	var mu sync.Mutex
 	var st presence.State
 	var lastFrame time.Time
+	var darkAt time.Time // when it darkened the screen (its own -quiet-after from then)
 	publish := func(s presence.State) {
 		state := "absent"
 		if s.Present {
@@ -124,6 +126,9 @@ func main() {
 		err := ld2410.Scan(port, func(f ld2410.Frame) {
 			now := time.Now()
 			mu.Lock()
+			if !darkAt.IsZero() && now.Sub(darkAt) < *quiet { // the panel going off, not a person
+				f = ld2410.Frame{}
+			}
 			s, changed := tr.Update(cl.Someone(f), now)
 			first := lastFrame.IsZero()
 			st, lastFrame = s, now
@@ -169,6 +174,9 @@ func main() {
 			blanked = false
 		case !s.Present && !s.Since.IsZero() && time.Since(s.Since) >= *off && !blanked && !overlay():
 			log.Printf("nobody for %v: the screen goes black", *off)
+			mu.Lock()
+			darkAt = time.Now()
+			mu.Unlock()
 			run(*blank)
 			blanked = true
 		case s.Present:
