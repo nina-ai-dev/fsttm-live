@@ -44,11 +44,17 @@ func main() {
 	wake := flag.String("wake-cmd", "/usr/local/lib/ha-pi-kiosk/idle-wake.sh", "lifts the overlay")
 	blank := flag.String("off-cmd", "/usr/local/lib/ha-pi-kiosk/idle-off.sh", "puts it up")
 	screen := flag.Bool("screen", true, "drive the screen")
+	var cl Clutter
+	stillMin := flag.Uint("still-min", 0, "a still target this strong (0-100) is someone; weaker is the mount's (pero: 60)")
+	nearCM := flag.Uint("near-cm", 0, "a moving target this near (cm) is the mount's: a fan, the case (pero: 40)")
+	movingMin := flag.Uint("moving-min", 40, "a moving target beyond -near-cm this strong (0-100) is someone")
+	anywhere := flag.Bool("anywhere", false, "the screen lit for anyone present, whatever their distance (a radar whose distances are its mount's)")
 	var hass, nina list
 	flag.Var(&hass, "hass", "a Home Assistant to publish to (repeat; default http://homeassistant.local:8123 without -nina)")
 	flag.Var(&nina, "nina", "Nina's panel to post presence to (repeat), e.g. http://127.0.0.1:8770")
 	flag.Parse()
 	log.SetFlags(log.Ltime)
+	cl = Clutter{StillMin: uint8(min(*stillMin, 100)), NearCM: uint16(*nearCM), MovingMin: uint8(min(*movingMin, 100))}
 	if len(hass) == 0 && len(nina) == 0 {
 		hass = list{"http://homeassistant.local:8123"}
 	}
@@ -115,7 +121,7 @@ func main() {
 		err := ld2410.Scan(port, func(f ld2410.Frame) {
 			now := time.Now()
 			mu.Lock()
-			s, changed := tr.Update(f, now)
+			s, changed := tr.Update(cl.Someone(f), now)
 			first := lastFrame.IsZero()
 			st, lastFrame = s, now
 			mu.Unlock()
@@ -154,7 +160,7 @@ func main() {
 			continue
 		}
 		switch {
-		case s.Present && s.InReach && (blanked || overlay()): // dark by its own idle-off (an HDMI screen: its power, no overlay) or an overlay
+		case s.Present && (s.InReach || *anywhere) && (blanked || overlay()): // dark by its own idle-off (an HDMI screen: its power, no overlay) or an overlay
 			log.Printf("someone %.2f m away: the screen wakes", s.Distance)
 			run(*wake)
 			blanked = false
