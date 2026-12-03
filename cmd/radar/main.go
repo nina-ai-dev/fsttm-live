@@ -1,11 +1,13 @@
 // radar reads the HLK-LD2410C mmWave radar on the Raspberry Pi's UART and says whether someone is
 // in front of Nina's screen (the user, 2026-11-24): it publishes sensor.nina_viewer to Home Assistant
-// (state present | absent; distance in m, trend approaching | departing | still, near, in_reach)
+// (state present | absent; distance in m, trend approaching | departing | still, near, in_reach),
+// or posts it to Nina's panel (-nina: her persona's "presence" action; no Home Assistant, the user, 2026-12-03),
 // and drives the kiosk's screen through its idle helpers: someone within reach lifts the black
 // overlay (and keeps it lifted while they stay), nobody for -off puts it up. A touch still works as
 // before (swayidle). The LD2410 gives distance only: no angle, so the face does not turn.
 //
 //	radar [-dev /dev/serial0] [-hass http://homeassistant.local:8123 -hass http://192.168.1.140:8123]
+//	radar -nina http://127.0.0.1:8770      (Nina's persona alone: her panel; -hass as well to publish to both)
 //
 // Later the same pieces (internal/ld2410, internal/presence) become a plugin of Nina's own process.
 package main
@@ -42,21 +44,25 @@ func main() {
 	wake := flag.String("wake-cmd", "/usr/local/lib/ha-pi-kiosk/idle-wake.sh", "lifts the overlay")
 	blank := flag.String("off-cmd", "/usr/local/lib/ha-pi-kiosk/idle-off.sh", "puts it up")
 	screen := flag.Bool("screen", true, "drive the screen")
-	var hass list
-	flag.Var(&hass, "hass", "a Home Assistant to publish to (repeat; default http://homeassistant.local:8123)")
+	var hass, nina list
+	flag.Var(&hass, "hass", "a Home Assistant to publish to (repeat; default http://homeassistant.local:8123 without -nina)")
+	flag.Var(&nina, "nina", "Nina's panel to post presence to (repeat), e.g. http://127.0.0.1:8770")
 	flag.Parse()
 	log.SetFlags(log.Ltime)
-	if len(hass) == 0 {
+	if len(hass) == 0 && len(nina) == 0 {
 		hass = list{"http://homeassistant.local:8123"}
 	}
-	tf := *token
-	if strings.HasPrefix(tf, "~/") {
-		h, _ := os.UserHomeDir()
-		tf = filepath.Join(h, tf[2:])
-	}
-	tok, err := os.ReadFile(tf)
-	if err != nil {
-		log.Fatal(err)
+	var tok []byte
+	if len(hass) > 0 {
+		tf := *token
+		if strings.HasPrefix(tf, "~/") {
+			h, _ := os.UserHomeDir()
+			tf = filepath.Join(h, tf[2:])
+		}
+		var err error
+		if tok, err = os.ReadFile(tf); err != nil {
+			log.Fatal(err)
+		}
 	}
 	port, err := ld2410.Open(*dev, *baud)
 	if err != nil {
@@ -76,6 +82,23 @@ func main() {
 			"trend": s.Trend, "near": s.Near, "in_reach": s.InReach, "moving": s.Moving, "still": s.Still,
 			"since": s.Since.Format(time.RFC3339), "source": "ld2410c"}
 		b, _ := json.Marshal(map[string]any{"state": state, "attributes": attrs})
+		if len(nina) > 0 {
+			arg, _ := json.Marshal(map[string]any{"present": s.Present, "near": s.Near, "in_reach": s.InReach,
+				"distance": s.Distance, "trend": s.Trend})
+			body, _ := json.Marshal(map[string]any{"action": "presence", "arg": string(arg)})
+			for _, n := range nina {
+				c := &http.Client{Timeout: 3 * time.Second}
+				resp, err := c.Post(strings.TrimRight(n, "/")+"/api/do", "application/json", bytes.NewReader(body))
+				if err != nil {
+					log.Printf("%s: %v", n, err)
+					continue
+				}
+				if resp.StatusCode != http.StatusOK {
+					log.Printf("%s: %s", n, resp.Status)
+				}
+				resp.Body.Close()
+			}
+		}
 		for _, h := range hass {
 			req, _ := http.NewRequest("POST", strings.TrimRight(h, "/")+"/api/states/"+*entity, bytes.NewReader(b))
 			req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(tok)))
@@ -108,7 +131,7 @@ func main() {
 		log.Fatalf("the radar: %v", err)
 	}()
 
-	// the screen, and a heartbeat for Home Assistant (its states are lost on a restart)
+	// the screen, and a heartbeat for Home Assistant (its states are lost on a restart) and for Nina (a restart of hers)
 	overlay := func() bool { return exec.Command("pgrep", "-x", "swaylock").Run() == nil }
 	run := func(cmd string) {
 		if out, err := exec.Command(cmd).CombinedOutput(); err != nil {
