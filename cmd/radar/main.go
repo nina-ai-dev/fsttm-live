@@ -50,13 +50,16 @@ func main() {
 	movingMin := flag.Uint("moving-min", 40, "a moving target beyond -near-cm this strong (0-100) is someone")
 	anywhere := flag.Bool("anywhere", false, "the screen lit for anyone present, whatever their distance (a radar whose distances are its mount's)")
 	var hass, nina list
-	flag.Var(&hass, "hass", "a Home Assistant to publish to (repeat; default http://homeassistant.local:8123 without -nina)")
+	flag.Var(&hass, "hass", "a Home Assistant to publish to (repeat; default http://homeassistant.local:8123 without -nina; none: the screen only)")
 	flag.Var(&nina, "nina", "Nina's panel to post presence to (repeat), e.g. http://127.0.0.1:8770")
 	flag.Parse()
 	log.SetFlags(log.Ltime)
 	cl = Clutter{StillMin: uint8(min(*stillMin, 100)), NearCM: uint16(*nearCM), MovingMin: uint8(min(*movingMin, 100))}
 	if len(hass) == 0 && len(nina) == 0 {
 		hass = list{"http://homeassistant.local:8123"}
+	}
+	if len(hass) == 1 && hass[0] == "none" { // the screen only: no Home Assistant, no token
+		hass = nil
 	}
 	var tok []byte
 	if len(hass) > 0 {
