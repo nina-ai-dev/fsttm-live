@@ -54,6 +54,17 @@ type ToolFunc = live.ToolFunc
 // or a call without an active source turn. Model-generated tool arguments do not affect it.
 func ToolTurnWords(ctx context.Context) string { return live.ToolTurnWords(ctx) }
 
+// TraceTool logs this proposal's source turn and its host verdicts alongside the tool result.
+func TraceTool(ctx context.Context) { live.TraceTool(ctx) }
+
+type ToolVerdict = live.ToolVerdict
+
+func RecordToolVerdict(ctx context.Context, verdict ToolVerdict) {
+	live.RecordToolVerdict(ctx, verdict)
+}
+
+func RecordToolTarget(ctx context.Context, target string) { live.RecordToolTarget(ctx, target) }
+
 // Tools is what SOURCES offer the voice session (declarations and their functions).
 type Tools struct {
 	Decls []*genai.Tool

@@ -305,7 +305,11 @@ func (v *Voice) receive(ctx context.Context, s *genai.Session, gen int) {
 		if tc := m.ToolCall; tc != nil {
 			for _, fc := range tc.FunctionCalls {
 				deliver(MindEvent{Kind: MindTool, Text: fc.Name})
-				go v.callTool(WithToolTurnWords(ctx, cur.personWords()), s, fc)
+				var turn int
+				if cur != nil && !cur.cancelled {
+					turn = cur.id
+				}
+				go v.callTool(withToolTrace(WithToolTurnWords(ctx, cur.personWords()), turn), s, fc)
 			}
 		}
 		if m.UsageMetadata != nil {
@@ -357,7 +361,7 @@ func (v *Voice) callTool(ctx context.Context, s *genai.Session, fc *genai.Functi
 	} else {
 		res = map[string]any{"error": "no such tool"}
 	}
-	v.Log("tool", map[string]any{"name": fc.Name, "args": fc.Args, "result": res, "ms": time.Since(t).Milliseconds()})
+	v.Log("tool", toolLogFields(ctx, map[string]any{"name": fc.Name, "args": fc.Args, "result": res, "ms": time.Since(t).Milliseconds()}))
 	// one write at a time: several calls of one message answer in their own goroutines, and a turn may be sent meanwhile
 	// (2026-12-05, the SITL: "get the flat ready for the night" called two cards at once, and Nina panicked: concurrent
 	// write to websocket connection)
