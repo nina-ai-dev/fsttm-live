@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nina-ai-dev/fsttm-live/internal/audio"
+	"github.com/nina-ai-dev/fsttm-live/internal/dialog"
 )
 
 // D (the Pixel, 2026-12-05: "mic on/off cleaned my request", "it's also impacting the state"): the app's mic button
@@ -50,5 +51,27 @@ func TestTheMicSwitchOnlySwitchesTheMicrophone(t *testing.T) {
 	n.RemoteFrame(speech)
 	if len(frames) != 0 {
 		t.Fatalf("CONTROL: heard after off: %d", len(frames))
+	}
+}
+
+// Asleep, her screen says what hears her name (the maintainer, 2026-12-05): with the wake word off, the room goes to
+// Google's transcription ("cloud"); with it on, this device ("local"); with no microphone on, nothing. CONTROL: the
+// wake word on says local.
+func TestWhatHearsHerNameAsleep(t *testing.T) {
+	n := &Dialogue{Engine: dialog.New(dialog.Config{}, nil, nil, nil, nil, func(string, map[string]any) {})}
+	if e := n.Status().Ears; e != "cloud" {
+		t.Fatalf("wake word off: %q", e)
+	}
+	n.muted.Store(true)
+	if e := n.Status().Ears; e != "" {
+		t.Fatalf("no microphone: %q", e)
+	}
+	n.remoteMic.Store(true)
+	if e := n.Status().Ears; e != "cloud" {
+		t.Fatalf("the phone's microphone on: %q", e)
+	}
+	n.wakeOn = true
+	if e := n.Status().Ears; e != "local" {
+		t.Fatalf("CONTROL: the wake word: %q", e)
 	}
 }

@@ -610,29 +610,6 @@ func TestNoFollowUpAfterTimeout(t *testing.T) {
 	}
 }
 
-// A SAY line (her explainer's narration, sent right after the tool that asked for it) that arrives while she is
-// still replying waits for the reply to end and is said then; it is not lost as busy.
-func TestASayWhileReplyingIsSaidAfter(t *testing.T) {
-	r := newRig(t, Config{})
-	r.e.send("why did the light go off?")
-	r.e.send("SAY: The night scene turned it off.")
-	if !r.has("say_queued") || r.has("busy") {
-		t.Fatalf("queued, not busy: %v", r.evs)
-	}
-	r.reply("")
-	if n := len(r.mind.turns); n != 2 || r.mind.turns[1] != sayLead+"The night scene turned it off." {
-		t.Fatalf("said after the reply: %q", r.mind.turns)
-	}
-	if r.has("silent_after_tool") {
-		t.Fatal("the narration is what follows, not a nudge")
-	}
-	r.reply("The night scene turned it off.")
-	r.e.send("hello")
-	r.e.send("not a SAY")
-	if !r.has("busy") {
-		t.Fatal("anything else while she replies is busy, as before")
-	}
-}
 
 // A paragraph cut at its pauses: the next piece starts before the last one's final comes (the
 // transcriber lags the endpointer), so its final lands while she replies to the first: it is her next
@@ -1157,33 +1134,6 @@ func TestASlowToolIsNotASilence(t *testing.T) {
 	}
 }
 
-// A (the Pixel, 2026-12-05): her narration (a SAY line) reaches her voice in a form she does not read out, and a
-// "SAY:" label she reads out anyway is neither on her screens nor in what she said (nor quoted when she is cut).
-// CONTROL: a person's turn, and her own words starting "Say:" in a reply that is not a SAY line, are kept as they are.
-func TestHerNarrationHasNoSayLabel(t *testing.T) {
-	r := newRig(t, Config{FollowUp: 10 * time.Second})
-	r.e.onTyped("/say You moved on from jazz quickly.")
-	if got := r.mind.turns[len(r.mind.turns)-1]; strings.Contains(got, "SAY:") || !strings.HasSuffix(got, "You moved on from jazz quickly.") {
-		t.Fatalf("to her voice: %q", got)
-	}
-	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: "SAY"})
-	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: ": You moved on"})
-	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: " from jazz quickly."})
-	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindAudio, PCM: make([]byte, 4800)})
-	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindDone})
-	r.e.onSpkDone(true)
-	if d := r.dones[len(r.dones)-1]; d != "You moved on from jazz quickly." {
-		t.Fatalf("what she said: %q", d)
-	}
-	if all := strings.Join(r.chunks, ""); strings.Contains(all, "SAY") {
-		t.Fatalf("on her screens: %q", r.chunks)
-	}
-	r.utter("Nina, say: hello")
-	r.reply("Say: hello.")
-	if d := r.dones[len(r.dones)-1]; d != "Say: hello." {
-		t.Fatalf("CONTROL: her own words: %q", d)
-	}
-}
 
 // B (the Pixel, 2026-12-05): asleep, her name in a sentence about her is not a call: "I told my friend that Nina is
 // sleeping …" does not wake her. CONTROL: her name first, last, or set off by a comma wakes her.
@@ -1200,5 +1150,127 @@ func TestAsleepHerNameMustAddressHer(t *testing.T) {
 		if len(r.mind.turns) != 1 {
 			t.Errorf("CONTROL: %q did not wake her", call)
 		}
+	}
+}
+
+type fakeNarrator struct {
+	texts []string
+	out   func([]byte)
+	done  func(error)
+	stops int
+}
+
+func (f *fakeNarrator) Speak(text string, out func([]byte), done func(error)) func() {
+	f.texts, f.out, f.done = append(f.texts, text), out, done
+	return func() { f.stops++ }
+}
+
+// pump hands the engine what the narrator sent (its events, as the loop would).
+func (r *rig) pump() {
+	for {
+		select {
+		case ev := <-r.e.NarrEv:
+			r.e.onNarr(ev)
+		default:
+			return
+		}
+	}
+}
+
+func (r *rig) narrRig(t *testing.T) *fakeNarrator {
+	n := &fakeNarrator{}
+	r.e.SetNarrator(n)
+	return n
+}
+
+// The maintainer, 2026-12-05: "move narration explanation to the secondary connection, make it unblocking". Her
+// explanation is read by her second connection when the floor is free, never given to her main session (no "SAY"
+// anywhere); it is on her screens at once; after it, her main session knows what she explained. CONTROL: her main
+// session answers a new turn while the narrator reads, and the reading stops for it (main first).
+func TestHerExplanationIsReadBesideHerMainSession(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	n := r.narrRig(t)
+	r.utter("Nina, why do you play the music")
+	r.e.Narrate("You moved on from jazz quickly, so I chose something calmer.") // ready while she replies
+	if len(n.texts) != 0 || !r.has("explanation") {
+		t.Fatalf("read over her reply, or not shown: %q %v", n.texts, r.evs)
+	}
+	r.reply("Let me look at what I did.")
+	r.e.tryNarrate()
+	if len(n.texts) != 1 {
+		t.Fatalf("not read once the floor is free: %q", n.texts)
+	}
+	n.out(make([]byte, 4800))
+	n.done(nil)
+	r.pump()
+	r.e.onSpkDone(true)
+	if !r.has("narrator_said") || len(r.mind.context) == 0 || !strings.Contains(r.mind.context[len(r.mind.context)-1], "You explained") {
+		t.Fatalf("her main session not told: %v %q", r.evs, r.mind.context)
+	}
+	for _, x := range append(append([]string{}, r.mind.turns...), r.turnTexts...) {
+		if strings.Contains(x, "SAY") || strings.Contains(x, "jazz") {
+			t.Fatalf("her explanation given to her main session: %q", x)
+		}
+	}
+	// CONTROL: a new turn while it reads: her main session answers it, the reading stops at once, not resumed
+	r.e.Narrate("A second explanation.")
+	n.out(make([]byte, 4800))
+	r.pump()
+	cuts := r.spk.cuts
+	r.e.onTyped("what time is it?")
+	if n.stops != 1 || r.spk.cuts != cuts+1 || !r.has("narrator_cut") || len(r.mind.turns) != 2 {
+		t.Fatalf("main first: stops %d cuts %d turns %q %v", n.stops, r.spk.cuts, r.mind.turns, r.evs)
+	}
+	r.e.onSpkDone(false) // the cut reading's player ends: not her reply's end
+	if !r.e.replying {
+		t.Fatal("her reply ended by the cut reading's player")
+	}
+	r.reply("It is ten.")
+	r.e.tryNarrate()
+	if len(n.texts) != 2 {
+		t.Fatalf("resumed: %q", n.texts)
+	}
+}
+
+// A barge-in (the person speaks) stops the reading at once; what was heard while it read is taken for its echo.
+// CONTROL: the person speaking while nothing is read cuts nothing.
+func TestABargeInCutsHerExplanation(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	n := r.narrRig(t)
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
+	if n.stops != 0 || r.has("narrator_cut") {
+		t.Fatalf("CONTROL: cut with nothing read: %v", r.evs)
+	}
+	r.e.Narrate("The night scene turned the light off.")
+	n.out(make([]byte, 4800))
+	r.pump()
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	if n.stops != 1 || r.spk.cuts != 1 || !r.has("narrator_cut") || !strings.Contains(r.mind.context[len(r.mind.context)-1], "not spoken") {
+		t.Fatalf("barge-in: stops %d cuts %d %v %q", n.stops, r.spk.cuts, r.evs, r.mind.context)
+	}
+}
+
+// No second connection (or it would not open): the explanation is on the screen, and her main session says so in a
+// few words; it is never given the explanation to say. CONTROL: with one, her main session gets no turn for it.
+func TestNoNarratorTheScreenAndAWord(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	r.e.Narrate("The night scene turned the light off.")
+	if len(r.mind.turns) != 1 || !strings.Contains(r.mind.turns[0], "It's on the screen") || strings.Contains(r.mind.turns[0], "night scene") {
+		t.Fatalf("without a narrator: %q", r.mind.turns)
+	}
+	r2 := newRig(t, Config{FollowUp: 10 * time.Second})
+	n := r2.narrRig(t)
+	r2.e.Narrate("The night scene turned the light off.")
+	n.done(errors.New("no session"))
+	r2.pump()
+	if len(r2.mind.turns) != 1 || !strings.Contains(r2.mind.turns[0], "It's on the screen") {
+		t.Fatalf("narrator failed: %q", r2.mind.turns)
+	}
+	r3 := newRig(t, Config{FollowUp: 10 * time.Second})
+	r3.narrRig(t)
+	r3.e.Narrate("The night scene turned the light off.")
+	if len(r3.mind.turns) != 0 {
+		t.Fatalf("CONTROL: a turn of her main session: %q", r3.mind.turns)
 	}
 }

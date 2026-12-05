@@ -109,8 +109,9 @@ type Dialogue struct {
 	fclosed   bool
 	rbuf      []byte
 	capt      *audio.Capture
-	wake      *oww.Stream // openWakeWord, fed every frame (wake.engine: oww)
-	wakeOn    bool        // this start's wake word is the person's choice, and it loaded (wake.pref)
+	wake      *oww.Stream    // openWakeWord, fed every frame (wake.engine: oww)
+	wakeOn    bool           // this start's wake word is the person's choice, and it loaded (wake.pref)
+	narrator  *live.Narrator // her second voice connection: her explanation, read beside her main session
 	// the noise filter as the person's choice (audio.confirm.pref): its detector loaded, and switched on
 	filterAvail, filterOn atomic.Bool
 }
@@ -166,6 +167,9 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	}
 	if voice != nil {
 		voice.Out = n.Engine.MindEv
+		// her explanation's own connection: her voice's key and name, audio out only (PROTOTYPE s-5621d2ba)
+		n.narrator = &live.Narrator{Open: open, Model: cfg.Models.Mind, VoiceName: cfg.Prefs.VoiceName, Log: log.Ev}
+		n.Engine.SetNarrator(n.narrator)
 	} else {
 		text.Out = n.Engine.MindEv
 	}
@@ -351,6 +355,9 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 	}
 	if p.VoiceName != old.VoiceName {
 		n.Mind.SetVoiceName(p.VoiceName)
+		if n.narrator != nil {
+			n.narrator.SetVoiceName(p.VoiceName)
+		}
 	}
 	tts := localVoice(p)
 	n.Engine.Ctl <- func(e *dialog.Engine) {
@@ -368,8 +375,15 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 
 func (n *Dialogue) Status() plugin.Status {
 	s := n.Engine.Status()
+	ears := "cloud"
+	switch {
+	case n.muted.Load() && !n.remoteMic.Load():
+		ears = ""
+	case n.wakeOn:
+		ears = "local"
+	}
 	return plugin.Status{Floor: s.Floor, Awake: s.Awake, Hearing: s.Hearing, Replying: s.Replying,
-		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending, Heeding: s.Heeding}
+		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending, Heeding: s.Heeding, Ears: ears}
 }
 
 func (n *Dialogue) Subscribe() (<-chan map[string]any, func()) { return n.Ev.Subscribe() }
@@ -438,8 +452,8 @@ func (n *Dialogue) Do(action, arg string) error {
 		n.Log("ui", map[string]any{"mode": arg})
 	case "type":
 		e.Do(func(e *dialog.Engine) { e.TypeLine(arg) })
-	case "say":
-		e.Do(func(e *dialog.Engine) { e.TypeLine("/say " + arg) })
+	case "say": // her explanation (the narrate tool's): read by her second connection, beside her main session
+		e.Do(func(e *dialog.Engine) { e.Narrate(arg) })
 	case "note":
 		lv, text, _ := strings.Cut(arg, " ")
 		l, ok := dialog.ParseLevel(lv)
