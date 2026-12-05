@@ -120,8 +120,10 @@ type Dialogue struct {
 	fclosed   bool
 	rbuf      []byte
 	capt      *audio.Capture
-	wake      *oww.Stream // openWakeWord, fed every frame (wake.engine: oww)
-	wakeOn    bool        // this start's wake word is the person's choice, and it loaded (wake.pref)
+	wake      *oww.Stream    // openWakeWord, fed every frame (wake.engine: oww)
+	wakeOn    bool           // this start's wake word is the person's choice, and it loaded (wake.pref)
+	narrator  *live.Narrator // her second voice connection: her explanation, read beside her main session
+	hush      hushers        // what stops while the person and she talk (OnHush)
 	// the noise filter as the person's choice (audio.confirm.pref): its detector loaded, and switched on
 	filterAvail, filterOn atomic.Bool
 }
@@ -167,7 +169,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 		return nil, fmt.Errorf("prefs.narration: %q", cfg.Prefs.Narration)
 	}
 	sp := n.prefWake(cfg, log.Ev)
-	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor,
+	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor, HushedAwakeFor: cfg.Dialog.HushedAwakeFor,
 		ReplyTimeout: 10 * time.Second, Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap,
 		Silent: !cfg.Prefs.Voice, Spoken: voice != nil, StartAsleep: cfg.Dialog.StartAsleep,
 		Outlast: cfg.Audio.Hang + 600*time.Millisecond,
@@ -175,8 +177,12 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	if t := localVoice(cfg.Prefs); t != nil {
 		n.Engine.SetLocal(t)
 	}
+	n.wireHush(n.Engine, log.Ev)
 	if voice != nil {
 		voice.Out = n.Engine.MindEv
+		// her explanation's own connection: her voice's key and name, audio out only (PROTOTYPE s-5621d2ba)
+		n.narrator = &live.Narrator{Open: open, Model: cfg.Models.Mind, VoiceName: cfg.Prefs.VoiceName, Log: log.Ev}
+		n.Engine.SetNarrator(n.narrator)
 	} else {
 		text.Out = n.Engine.MindEv
 	}
@@ -283,7 +289,11 @@ func (n *Dialogue) Run(ctx context.Context) error {
 	case margin == 0:
 		margin = 12 // scripts/calib: her echo ~22 dB under the reference, a person ~3 dB
 	}
-	ep := &audio.Endpointer{Mode: a.VADMode, On: 6, Hang: a.Hang, PreRoll: 500 * time.Millisecond, BargeMargin: margin, MinLevel: a.MinLevel, BargeLevel: a.BargeLevel,
+	pre := a.PreRoll
+	if pre <= 0 {
+		pre = 500 * time.Millisecond
+	}
+	ep := &audio.Endpointer{Mode: a.VADMode, On: 6, Hang: a.Hang, PreRoll: pre, BargeMargin: margin, MinLevel: a.MinLevel, BargeLevel: a.BargeLevel,
 		MaxUtt: a.MaxUtt, Muted: func() bool { return n.muted.Load() && !n.remoteMic.Load() }}
 	epIn := frames
 	if n.wake != nil { // the wake word hears every frame, utterance or not (not while the mic is off)
@@ -362,6 +372,9 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 	}
 	if p.VoiceName != old.VoiceName {
 		n.Mind.SetVoiceName(p.VoiceName)
+		if n.narrator != nil {
+			n.narrator.SetVoiceName(p.VoiceName)
+		}
 	}
 	tts := localVoice(p)
 	n.Engine.Ctl <- func(e *dialog.Engine) {
@@ -379,8 +392,15 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 
 func (n *Dialogue) Status() plugin.Status {
 	s := n.Engine.Status()
+	ears := "cloud"
+	switch {
+	case n.muted.Load() && !n.remoteMic.Load():
+		ears = ""
+	case n.wakeOn:
+		ears = "local"
+	}
 	return plugin.Status{Floor: s.Floor, Awake: s.Awake, Hearing: s.Hearing, Replying: s.Replying,
-		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending, Heeding: s.Heeding}
+		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending, Heeding: s.Heeding, Ears: ears}
 }
 
 func (n *Dialogue) Subscribe() (<-chan map[string]any, func()) { return n.Ev.Subscribe() }
@@ -449,8 +469,8 @@ func (n *Dialogue) Do(action, arg string) error {
 		n.Log("ui", map[string]any{"mode": arg})
 	case "type":
 		e.Do(func(e *dialog.Engine) { e.TypeLine(arg) })
-	case "say":
-		e.Do(func(e *dialog.Engine) { e.TypeLine("/say " + arg) })
+	case "say": // her explanation (the narrate tool's): read by her second connection, beside her main session
+		e.Do(func(e *dialog.Engine) { e.Narrate(arg) })
 	case "note":
 		lv, text, _ := strings.Cut(arg, " ")
 		l, ok := dialog.ParseLevel(lv)
@@ -681,19 +701,47 @@ func firstNonZero(a, b float64) float64 {
 	return b
 }
 
-// RemoteMic: a remote microphone (her screen on a phone: the user, 2026-11-25, talk from the phone
-// while the room's is off, or from the room) is what she hears while on; turned on, she wakes, as
-// at the talk button (unless this start has the wake word: then her name wakes her). Off: the room's microphone again (as its switch says).
+// RemoteMic: a remote microphone (her screen on a phone: the user, 2026-11-25, talk from the phone while the room's is
+// off, or from the room) is what she hears while on; off: the room's microphone again (as its switch says).
+// It switches the microphone only (the maintainer, 2026-12-05: "mic on/off cleaned my request", "it's also impacting
+// the state"): she is not woken or put to sleep by it, and nothing heard is dropped. Turned off, what it sent last
+// is ended as a pause would end it (MicOffTail of silence), so a request already heard, or still being said, goes on
+// to her as heard so far.
 func (n *Dialogue) RemoteMic(on bool) {
-	if n.remoteMic.Swap(on) == on {
+	if n.remoteMic.Load() == on {
 		return
 	}
-	n.fmu.Lock()
-	n.rbuf = nil
-	n.fmu.Unlock()
+	if !on {
+		n.endRemote()
+	}
+	n.remoteMic.Store(on)
 	n.Ev.Ev("remote", map[string]any{"mic": on})
-	if on && !n.wakeOn { // with the wake word (her settings' choice): the microphone on, she listens for "Nina", asleep
-		n.Engine.Do((*dialog.Engine).Wake)
+}
+
+// MicOffTail: the silence that ends the remote microphone's last utterance when it is switched off (longer than the
+// endpointer's hang).
+var MicOffTail = 1500 * time.Millisecond
+
+// endRemote: the remote microphone's last part frame and MicOffTail of silence, given to the endpointer while it is
+// still the one heard (each frame waited for a moment: the tail is not dropped as a full queue's frames are).
+func (n *Dialogue) endRemote() {
+	const fb = audio.FrameLen * 2
+	n.fmu.Lock()
+	defer n.fmu.Unlock()
+	pcm := make([]byte, len(n.rbuf)+int(MicOffTail/(20*time.Millisecond))*fb)
+	copy(pcm, n.rbuf)
+	n.rbuf = nil
+	if n.fclosed || n.frames == nil {
+		return
+	}
+	for len(pcm) >= fb {
+		f := audio.Frame{PCM: pcm[:fb:fb]}
+		pcm = pcm[fb:]
+		select {
+		case n.frames <- f:
+		case <-time.After(100 * time.Millisecond):
+			return
+		}
 	}
 }
 

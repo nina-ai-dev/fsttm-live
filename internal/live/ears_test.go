@@ -46,6 +46,10 @@ func TestCut(t *testing.T) {
 		{"Cancel the timer.", "Cancel the alarm.", "Cancel the timer.", true},                  // the same first words (pero)
 		{"Nina, what time is it? Next video.", "Nina, what time is it?", "Next video.", false}, // accumulated
 		{"Nina, what time is it.Next video.", "Nina, what time is it?", "Next video.", false},  // its end revised
+		{"Nina, why did you play jazz?", "Nina", "Nina, why did you play jazz?", true},         // anew, its first word the last one's
+		{"Nina, why did you play jazz?", "Nina,", "why did you play jazz?", false},             // CONTROL: accumulated after a comma
+		{"Nina why did you play jazz?", "Nina", "why did you play jazz?", false},               // CONTROL: accumulated after a space
+		{"Ninaaa, hello", "Nina", "Ninaaa, hello", true},                                       // a longer word: anew
 		{"", "", "", false},
 	} {
 		if s, fresh := Cut(c.full, c.base); s != c.want || fresh != c.fresh {

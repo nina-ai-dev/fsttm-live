@@ -26,6 +26,10 @@ type Status struct {
 	// down while it holds (the user, 2026-11-30: "when the wake word is detected the music/video should go down and
 	// keep down while Nina is awake").
 	Heeding bool `json:"heeding"`
+	// Ears: what hears her name while she sleeps: "local" (the wake word, on this device), "cloud" (the room's sound
+	// goes to Google's transcription to catch it: the wake word off), "" (no microphone on). Her asleep screen says
+	// which (the maintainer, 2026-12-05: the cloud listening while she sleeps was never shown).
+	Ears string `json:"ears,omitempty"`
 }
 
 // Actions a plugin may ask for (Do):

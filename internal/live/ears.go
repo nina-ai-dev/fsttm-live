@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"google.golang.org/genai"
 )
@@ -197,6 +198,14 @@ func Refusal(s string) bool {
 // time is it?": "N"), and cut there had lost the first letters ("ext video."). fresh: anew.
 func Cut(full, base string) (s string, fresh bool) {
 	if strings.HasPrefix(full, base) {
+		// base's last word continued without a space ("Nina" then "Nina, why did you play jazz?"): a fresh transcript
+		// whose first words are the last utterance's, not that text with more after it (the Pixel, 2026-12-05: heard
+		// ", why didn't you play chess?" after a bare "Nina")
+		if rest := full[len(base):]; rest != "" && base != "" && !unicode.IsSpace(rune(rest[0])) {
+			if r, _ := utf8.DecodeLastRuneInString(base); unicode.IsLetter(r) || unicode.IsDigit(r) {
+				return strings.TrimSpace(full), true
+			}
+		}
 		return strings.TrimSpace(full[len(base):]), false
 	}
 	n := 0

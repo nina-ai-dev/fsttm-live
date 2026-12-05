@@ -89,6 +89,8 @@ type rig struct {
 	told []bool // each "attention" to asleep: whether she was told
 	// each "turn" event's text (what her screens draw)
 	turnTexts []string
+	dones     []string // each reply_done's said
+	chunks    []string // each said event's text (her screens' live bubble)
 }
 
 func newRig(t *testing.T, cfg Config) *rig {
@@ -97,6 +99,12 @@ func newRig(t *testing.T, cfg Config) *rig {
 		r.evs = append(r.evs, k)
 		if k == "turn" {
 			r.turnTexts = append(r.turnTexts, f["text"].(string))
+		}
+		if k == "reply_done" {
+			r.dones = append(r.dones, f["said"].(string))
+		}
+		if k == "said" {
+			r.chunks = append(r.chunks, f["text"].(string))
 		}
 		if k == "attention" && f["awake"] == false {
 			r.told = append(r.told, f["told"] == true)
@@ -767,30 +775,6 @@ func TestNoteRetriesBackOffAtMostThirtySeconds(t *testing.T) {
 	}
 }
 
-// A SAY line (her explainer's narration, sent right after the tool that asked for it) that arrives while she is
-// still replying waits for the reply to end and is said then; it is not lost as busy.
-func TestASayWhileReplyingIsSaidAfter(t *testing.T) {
-	r := newRig(t, Config{})
-	r.e.send("why did the light go off?")
-	r.e.send("SAY: The night scene turned it off.")
-	if !r.has("say_queued") || r.has("busy") {
-		t.Fatalf("queued, not busy: %v", r.evs)
-	}
-	r.reply("")
-	if n := len(r.mind.turns); n != 2 || r.mind.turns[1] != "SAY: The night scene turned it off." {
-		t.Fatalf("said after the reply: %q", r.mind.turns)
-	}
-	if r.has("silent_after_tool") {
-		t.Fatal("the narration is what follows, not a nudge")
-	}
-	r.reply("The night scene turned it off.")
-	r.e.send("hello")
-	r.e.send("not a SAY")
-	if !r.has("busy") {
-		t.Fatal("anything else while she replies is busy, as before")
-	}
-}
-
 // A paragraph cut at its pauses: the next piece starts before the last one's final comes (the
 // transcriber lags the endpointer), so its final lands while she replies to the first: it is her next
 // turn, joined with any other, in order (it had been dropped as busy: only the first piece reached her).
@@ -1272,5 +1256,338 @@ func TestHerNameAloneHeardAfterItsEnd(t *testing.T) {
 	sp.hit = "NINA"
 	if r.e.onTick(); sp.hit == "" || r.e.Attn.Awake() {
 		t.Error("the tick took the open utterance's keyword")
+	}
+}
+
+// B (the Pixel, 2026-12-05): asleep, her name in a sentence about her is not a call: "I told my friend that Nina is
+// sleeping …" does not wake her. CONTROL: her name first, last, or set off by a comma wakes her.
+func TestAsleepHerNameMustAddressHer(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	r.utter("I told my friend that Nina is sleeping and still listening to me.")
+	if len(r.mind.turns) != 0 || r.e.Attn.Awake() {
+		t.Fatalf("woken by a sentence about her: %q", r.mind.turns)
+	}
+	for _, call := range []string{"Nina, what time is it?", "What time is it, Nina?", "Hey Nina what time is it",
+		"So, Nina, what time is it?", "Tell me, Nina, what time is it?"} {
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+		r.utter(call)
+		if len(r.mind.turns) != 1 {
+			t.Errorf("CONTROL: %q did not wake her", call)
+		}
+	}
+}
+
+type fakeNarrator struct {
+	texts []string
+	out   func([]byte)
+	done  func(error)
+	stops int
+}
+
+func (f *fakeNarrator) Speak(text string, out func([]byte), done func(error)) func() {
+	f.texts, f.out, f.done = append(f.texts, text), out, done
+	return func() { f.stops++ }
+}
+
+// pump hands the engine what the narrator sent (its events, as the loop would).
+func (r *rig) pump() {
+	for {
+		select {
+		case ev := <-r.e.NarrEv:
+			r.e.onNarr(ev)
+		default:
+			return
+		}
+	}
+}
+
+func (r *rig) narrRig(t *testing.T) *fakeNarrator {
+	n := &fakeNarrator{}
+	r.e.SetNarrator(n)
+	return n
+}
+
+// The maintainer, 2026-12-05: "move narration explanation to the secondary connection, make it unblocking". Her
+// explanation is read by her second connection when the floor is free, never given to her main session (no "SAY"
+// anywhere); it is on her screens at once; after it, her main session knows what she explained. CONTROL: her main
+// session answers a new turn while the narrator reads, and the reading stops for it (main first).
+func TestHerExplanationIsReadBesideHerMainSession(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	n := r.narrRig(t)
+	r.utter("Nina, why do you play the music")
+	r.e.Narrate("You moved on from jazz quickly, so I chose something calmer.") // ready while she replies
+	if len(n.texts) != 0 || !r.has("explanation") {
+		t.Fatalf("read over her reply, or not shown: %q %v", n.texts, r.evs)
+	}
+	r.reply("Let me look at what I did.")
+	r.e.tryNarrate()
+	if len(n.texts) != 1 {
+		t.Fatalf("not read once the floor is free: %q", n.texts)
+	}
+	n.out(make([]byte, 4800))
+	n.done(nil)
+	r.pump()
+	r.e.onSpkDone(true)
+	if !r.has("narrator_said") || len(r.mind.context) == 0 || !strings.Contains(r.mind.context[len(r.mind.context)-1], "You explained") {
+		t.Fatalf("her main session not told: %v %q", r.evs, r.mind.context)
+	}
+	for _, x := range append(append([]string{}, r.mind.turns...), r.turnTexts...) {
+		if strings.Contains(x, "SAY") || strings.Contains(x, "jazz") {
+			t.Fatalf("her explanation given to her main session: %q", x)
+		}
+	}
+	// CONTROL: a new turn while it reads: her main session answers it, the reading stops at once, not resumed
+	r.e.Narrate("A second explanation.")
+	n.out(make([]byte, 4800))
+	r.pump()
+	cuts := r.spk.cuts
+	r.e.onTyped("what time is it?")
+	if n.stops != 1 || r.spk.cuts != cuts+1 || !r.has("narrator_cut") || len(r.mind.turns) != 2 {
+		t.Fatalf("main first: stops %d cuts %d turns %q %v", n.stops, r.spk.cuts, r.mind.turns, r.evs)
+	}
+	r.e.onSpkDone(false) // the cut reading's player ends: not her reply's end
+	if !r.e.replying {
+		t.Fatal("her reply ended by the cut reading's player")
+	}
+	r.reply("It is ten.")
+	r.e.tryNarrate()
+	if len(n.texts) != 2 {
+		t.Fatalf("resumed: %q", n.texts)
+	}
+}
+
+// A barge-in (the person speaks) stops the reading at once; what was heard while it read is taken for its echo.
+// CONTROL: the person speaking while nothing is read cuts nothing.
+func TestABargeInCutsHerExplanation(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	n := r.narrRig(t)
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
+	if n.stops != 0 || r.has("narrator_cut") {
+		t.Fatalf("CONTROL: cut with nothing read: %v", r.evs)
+	}
+	r.e.Narrate("The night scene turned the light off.")
+	n.out(make([]byte, 4800))
+	r.pump()
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	if n.stops != 1 || r.spk.cuts != 1 || !r.has("narrator_cut") || !strings.Contains(r.mind.context[len(r.mind.context)-1], "not spoken") {
+		t.Fatalf("barge-in: stops %d cuts %d %v %q", n.stops, r.spk.cuts, r.evs, r.mind.context)
+	}
+}
+
+// No second connection (or it would not open): the explanation is on the screen, and her main session says so in a
+// few words; it is never given the explanation to say. CONTROL: with one, her main session gets no turn for it.
+func TestNoNarratorTheScreenAndAWord(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	r.e.Narrate("The night scene turned the light off.")
+	if len(r.mind.turns) != 1 || !strings.Contains(r.mind.turns[0], "It's on the screen") || strings.Contains(r.mind.turns[0], "night scene") {
+		t.Fatalf("without a narrator: %q", r.mind.turns)
+	}
+	r2 := newRig(t, Config{FollowUp: 10 * time.Second})
+	n := r2.narrRig(t)
+	r2.e.Narrate("The night scene turned the light off.")
+	n.done(errors.New("no session"))
+	r2.pump()
+	if len(r2.mind.turns) != 1 || !strings.Contains(r2.mind.turns[0], "It's on the screen") {
+		t.Fatalf("narrator failed: %q", r2.mind.turns)
+	}
+	r3 := newRig(t, Config{FollowUp: 10 * time.Second})
+	r3.narrRig(t)
+	r3.e.Narrate("The night scene turned the light off.")
+	if len(r3.mind.turns) != 0 {
+		t.Fatalf("CONTROL: a turn of her main session: %q", r3.mind.turns)
+	}
+}
+
+// The radio playing (the maintainer, 2026-12-05, build 60): "Nina, stop" heard in the interim words reaches her as a
+// stop for the radio even when the final transcript lost it. CONTROL: the radio off, the final is given as it is; the
+// radio on, a stop without her name while she sleeps reaches nothing.
+func TestAStopForTheRadioSurvivesAPartialTranscript(t *testing.T) {
+	say := func(r *rig, interim, final string) {
+		r.e.onVad(audio.Event{Kind: audio.Start})
+		s := r.e.seq
+		r.e.onHeard(live.Heard{Seq: s, Text: interim})
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
+		r.e.onHeard(live.Heard{Seq: s, Text: final, Final: true})
+	}
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	r.e.Program(true)
+	say(r, "Nina, stop the", "Nina.")
+	if len(r.mind.turns) != 1 || r.mind.turns[0] != stopLine || !r.has("program_stop") {
+		t.Fatalf("the stop was lost: %q", r.mind.turns)
+	}
+	c := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	say(c, "Nina, stop the", "Nina, what time")
+	if len(c.mind.turns) != 1 || c.mind.turns[0] == stopLine {
+		t.Fatalf("CONTROL: the radio off: %q", c.mind.turns)
+	}
+	c2 := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	c2.e.Program(true)
+	say(c2, "stop", "stop")
+	if len(c2.mind.turns) != 0 {
+		t.Fatalf("CONTROL: a stop without her name, asleep: %q", c2.mind.turns)
+	}
+}
+
+// The radio playing, her "Yes?" to her name opens a 15 s window (8 s was too short), and words heard but not final
+// keep it open past its end. CONTROL: with nothing heard, the window ends.
+func TestHerListeningWaitsForWordsHeard(t *testing.T) {
+	if programListen != 15*time.Second {
+		t.Fatalf("the window: %s", programListen)
+	}
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, ProgramListen: 20 * time.Millisecond})
+	r.e.Program(true)
+	r.utter("Nina")
+	r.reply("Yes?")
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	s := r.e.seq
+	r.e.onHeard(live.Heard{Seq: s, Text: "stop the"})
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
+	r.e.uttEnd = time.Now().Add(-5 * time.Second) // its end long ago: only the interim holds the window
+	(<-r.e.Ctl)(r.e)
+	if !r.e.Attn.Awake() || r.has("program_listen_over") {
+		t.Fatal("asleep with words heard and their final to come")
+	}
+	r.e.onHeard(live.Heard{Seq: s, Text: "stop the radio", Final: true})
+	if len(r.mind.turns) != 2 || r.mind.turns[1] != "stop the radio" {
+		t.Fatalf("the words: %q", r.mind.turns)
+	}
+
+	c := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, ProgramListen: 20 * time.Millisecond})
+	c.e.Program(true)
+	c.utter("Nina")
+	c.reply("Yes?")
+	(<-c.e.Ctl)(c.e)
+	if c.e.Attn.Awake() || !c.has("program_listen_over") {
+		t.Fatal("CONTROL: still awake with nothing heard")
+	}
+}
+
+type hushLog struct{ calls []bool }
+
+func (r *rig) hushRig() *hushLog {
+	h := &hushLog{}
+	r.e.SetHush(func(on bool, why string) { h.calls = append(h.calls, on) })
+	return h
+}
+
+// Her name heard (the transcript's first words, interim allowed): every other sound stops, once per exchange.
+// CONTROL: asleep, words without her name hush nothing.
+func TestHushOnHerName(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	h := r.hushRig()
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	r.e.onHeard(live.Heard{Seq: r.e.seq, Text: "Nina, what"})
+	if len(h.calls) != 1 || !h.calls[0] || !r.has("hush") {
+		t.Fatalf("no hush on her name in the interim: %v", h.calls)
+	}
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
+	r.e.onHeard(live.Heard{Seq: r.e.seq, Text: "Nina, what time is it?", Final: true})
+	if len(h.calls) != 1 {
+		t.Fatalf("hushed twice in one exchange: %v", h.calls)
+	}
+	c := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	ch := c.hushRig()
+	c.utter("the weather is nice today")
+	if len(ch.calls) != 0 {
+		t.Fatalf("CONTROL: hushed for words without her name: %v", ch.calls)
+	}
+}
+
+// Awake, words meant for her (in the follow-up window) hush; an aside (no name, the window over) does not.
+func TestNoHushForAnAside(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 50 * time.Millisecond})
+	h := r.hushRig()
+	r.e.Wake()
+	r.e.addressed = time.Time{}
+	r.e.lastSpoke = time.Now().Add(-time.Minute)
+	r.utter("I told him yesterday about it")
+	if len(h.calls) != 0 || !r.has("aside") {
+		t.Fatalf("hushed for an aside: %v %v", h.calls, r.evs)
+	}
+	r.e.lastSpoke = time.Now() // CONTROL: in the follow-up window, words meant for her
+	r.e.cfg.FollowUp = 10 * time.Second
+	r.utter("and what about tomorrow")
+	if len(h.calls) != 1 || !h.calls[0] {
+		t.Fatalf("CONTROL: no hush for words meant for her: %v", h.calls)
+	}
+}
+
+// What was hushed continues only once she sleeps (the maintainer, 2026-12-05): no timer on the floor. CONTROL: awake,
+// free well past 2 s after her reply, it stays stopped. Hushed and awake, she sleeps after HushedAwakeFor without a
+// turn, and it continues; "go to sleep" does it at once after her goodbye.
+func TestContinueOnlyOnceAsleep(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, AwakeFor: 12 * time.Hour, HushedAwakeFor: time.Minute, StartAsleep: true})
+	h := r.hushRig()
+	r.utter("Nina, what time is it?")
+	r.reply("It is ten.")
+	past := time.Now().Add(-5 * time.Second)
+	r.e.doneT, r.e.uttEnd, r.e.hushT, r.e.sentT = past, past, past, past
+	r.e.maybeContinue()
+	if len(h.calls) != 1 || !r.e.Attn.Awake() {
+		t.Fatalf("CONTROL: continued 2 s after her reply, awake: %v", h.calls)
+	}
+	past = time.Now().Add(-2 * time.Minute) // the hushed-awake limit
+	r.e.doneT, r.e.uttEnd, r.e.hushT, r.e.sentT = past, past, past, past
+	r.e.maybeContinue()
+	if r.e.Attn.Awake() || len(h.calls) != 2 || h.calls[1] || !r.has("continue") {
+		t.Fatalf("not asleep and continued after the hushed limit: %v awake %v", h.calls, r.e.Attn.Awake())
+	}
+
+	g := newRig(t, Config{FollowUp: 10 * time.Second, AwakeFor: 12 * time.Hour, StartAsleep: true})
+	gh := g.hushRig()
+	g.utter("Nina, what time is it?")
+	g.reply("It is ten.")
+	g.utter("Nina, go to sleep")
+	g.reply("Good night.")
+	g.e.maybeContinue()
+	if g.e.Attn.Awake() || len(gh.calls) != 2 || gh.calls[1] {
+		t.Fatalf("\"go to sleep\": not continued at once: %v %q", gh.calls, g.mind.turns)
+	}
+
+	s2 := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	sh := s2.hushRig()
+	s2.e.Program(true)
+	s2.utter("Nina, louder")
+	s2.reply("Louder.") // the radio playing: asleep after her reply
+	s2.e.maybeContinue()
+	if len(sh.calls) != 2 || sh.calls[1] {
+		t.Fatalf("asleep after her reply, not continued: %v", sh.calls)
+	}
+}
+
+// "Continue playing" resumes at once, is no turn of hers, and she sleeps (what plays plays only while she sleeps).
+// CONTROL: other words are a turn.
+func TestContinuePlayingIsAsked(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	h := r.hushRig()
+	r.utter("Nina, continue playing")
+	if len(r.mind.turns) != 0 || len(h.calls) != 2 || h.calls[1] {
+		t.Fatalf("continue: turns %q, hush %v", r.mind.turns, h.calls)
+	}
+	r.utter("Nina, play the news")
+	if len(r.mind.turns) != 1 {
+		t.Fatalf("CONTROL: %q", r.mind.turns)
+	}
+}
+
+// Her own voice and her narrator are never hushed: her reply plays and the reading goes on after a hush. CONTROL:
+// the hush is logged.
+func TestHerVoiceIsNeverHushed(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	n := r.narrRig(t)
+	r.hushRig()
+	r.e.Narrate("The night scene turned the light off.")
+	n.out(make([]byte, 4800))
+	r.pump()
+	w := r.spk.written
+	r.e.Hush("name")
+	if n.stops != 0 || !r.has("hush") {
+		t.Fatalf("the narrator hushed: %d", n.stops)
+	}
+	n.out(make([]byte, 4800))
+	r.pump()
+	if r.spk.written <= w {
+		t.Fatal("her narrator's voice not played after the hush")
 	}
 }
