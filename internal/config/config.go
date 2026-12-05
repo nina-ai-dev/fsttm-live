@@ -43,7 +43,10 @@ type Config struct {
 		BargeLevel float64       `yaml:"barge_level"` // dBFS: with no reference channel, a voice this loud over hers is the person's (0: off)
 		MinLevel   float64       `yaml:"min_level"`   // dBFS: quieter voiced frames are not a voice in the room (0: off; audio.Endpointer)
 		Hang       time.Duration `yaml:"hang"`
-		MaxUtt     time.Duration `yaml:"max_utterance"`
+		// PreRoll: the sound kept from before an utterance opens, given to the transcriber with it (0: 500ms). The
+		// phone's 1.5s: words before the detector opened were lost (the Pixel, 2026-12-05)
+		PreRoll time.Duration `yaml:"pre_roll"`
+		MaxUtt  time.Duration `yaml:"max_utterance"`
 		// Confirm: a neural voice detector (Silero or TEN VAD, sherpa-onnx) that must hear a voice in an utterance
 		// before it starts: a keyboard's clicks never take the floor, duck the music or reach the transcriber (the
 		// user, 2026-11-30). Model empty: off. Shadow: it only judges (vad_end's confirmed), every utterance starts.
