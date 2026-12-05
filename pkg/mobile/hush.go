@@ -1,80 +1,41 @@
 package mobile
 
 import (
-	"context"
 	"math"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/nina-ai-dev/fsttm-live/internal/plugin"
 	"github.com/nina-ai-dev/fsttm-live/pkg/dialogue"
 )
 
-// The app's radio and the person's voice (the maintainer, 2026-12-05, Pixel build 60): the radio was ducked only
-// under her voice, never under the person's, and its sound reached her microphone past the echo canceller.
+// The app's radio and the person's voice (the maintainer, 2026-12-05, Pixel builds 60 and 61): the radio stops while
+// the person and she talk (Hush, Continue), and its sound reaching her microphone past the echo canceller is measured.
 
 var (
 	radioOn    atomic.Bool  // the app's radio plays (or loads): radio.play, until radio.stop or Stopped
 	radioUsage atomic.Value // the radio's audio usage the app reports (media, voice_communication, assistant)
 )
 
-// duckFor: the radio goes down for the person: her name heard while she sleeps (heeding before she is awake), or,
-// awake, an utterance open, her reply or her voice, or the floor not free. Asleep, a sound alone (the radio's own
-// words) ducks nothing: it would pump the music.
-func duckFor(s plugin.Status) bool {
-	if !s.Awake {
-		return s.Heeding
+// appHusher: the dialogue's hush and continue, to the app's current speaker (the Activity may be made again).
+type appHusher struct{}
+
+func (appHusher) Hush() {
+	if sp := current(); sp != nil {
+		sp.Hush()
 	}
-	return s.Hearing || s.Replying || s.Speaking || !strings.HasPrefix(s.Floor, "FREE")
 }
 
-// ducker holds the duck a little after its cause ends (duckHold): the floor's gaps between her name and the words
-// do not bring the music up and down.
-type ducker struct {
-	on    bool
-	until time.Time
+func (appHusher) Continue() {
+	if sp := current(); sp != nil {
+		sp.Continue()
+	}
 }
 
-const duckHold = 700 * time.Millisecond
-
-// step: the duck now (want: its cause), and whether it changed.
-func (k *ducker) step(now time.Time, want bool) (on, changed bool) {
-	if want {
-		k.until = now.Add(duckHold)
-	}
-	on = want || now.Before(k.until)
-	changed = on != k.on
-	k.on = on
-	return on, changed
-}
-
-// ducking follows her state and tells the app's speaker to duck its radio; each edge is logged (radio_duck).
-func ducking(ctx context.Context, d *dialogue.Dialogue) {
-	var k ducker
-	t := time.NewTicker(50 * time.Millisecond)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case now := <-t.C:
-			on, changed := k.step(now, duckFor(d.Status()))
-			if !changed {
-				continue
-			}
-			mu.Lock()
-			sp := speaker
-			mu.Unlock()
-			if sp != nil {
-				sp.Duck(on)
-			}
-			if radioOn.Load() {
-				d.Log("radio_duck", map[string]any{"on": on})
-			}
-		}
-	}
+func current() Speaker {
+	mu.Lock()
+	defer mu.Unlock()
+	return speaker
 }
 
 // micLevel: the mic's loudness, a window's RMS in dBFS every levelWindow, while nobody speaks and she is silent: what of the radio reaches her past the echo canceller, the radio on or off

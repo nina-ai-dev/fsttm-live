@@ -59,12 +59,14 @@ type Config struct {
 		} `yaml:"confirm"`
 	} `yaml:"audio"`
 	Dialog struct {
-		FollowUp    time.Duration `yaml:"follow_up"`
-		AwakeFor    time.Duration `yaml:"awake_for"`
-		StartAsleep bool          `yaml:"start_asleep"`
-		NoteGap     time.Duration `yaml:"note_gap"`
-		MindLinger  time.Duration `yaml:"mind_linger"` // asleep, her session stays open this long (0: 10 min; a wake soon after needs no new one)
-		Wake        struct {
+		FollowUp time.Duration `yaml:"follow_up"`
+		AwakeFor time.Duration `yaml:"awake_for"`
+		// HushedAwakeFor: while a sound is hushed for her exchange, asleep after this long without a turn (default 30s)
+		HushedAwakeFor time.Duration `yaml:"hushed_awake_for"`
+		StartAsleep    bool          `yaml:"start_asleep"`
+		NoteGap        time.Duration `yaml:"note_gap"`
+		MindLinger     time.Duration `yaml:"mind_linger"` // asleep, her session stays open this long (0: 10 min; a wake soon after needs no new one)
+		Wake           struct {
 			Mode         string  `yaml:"mode"`   // cloud | shadow | local
 			Engine       string  `yaml:"engine"` // kws (sherpa-onnx's keyword spotter, per utterance) | oww (openWakeWord, continuous)
 			Model        string  `yaml:"model"`  // kws: the model's folder; oww: the folder of melspectrogram.onnx and embedding_model.onnx

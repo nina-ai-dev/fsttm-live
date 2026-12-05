@@ -112,6 +112,7 @@ type Dialogue struct {
 	wake      *oww.Stream    // openWakeWord, fed every frame (wake.engine: oww)
 	wakeOn    bool           // this start's wake word is the person's choice, and it loaded (wake.pref)
 	narrator  *live.Narrator // her second voice connection: her explanation, read beside her main session
+	hush      hushers        // what stops while the person and she talk (OnHush)
 	// the noise filter as the person's choice (audio.confirm.pref): its detector loaded, and switched on
 	filterAvail, filterOn atomic.Bool
 }
@@ -157,7 +158,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 		return nil, fmt.Errorf("prefs.narration: %q", cfg.Prefs.Narration)
 	}
 	sp := n.prefWake(cfg, log.Ev)
-	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor,
+	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor, HushedAwakeFor: cfg.Dialog.HushedAwakeFor,
 		ReplyTimeout: 10 * time.Second, Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap,
 		Silent: !cfg.Prefs.Voice, Spoken: voice != nil, StartAsleep: cfg.Dialog.StartAsleep,
 		Outlast: cfg.Audio.Hang + 600*time.Millisecond,
@@ -165,6 +166,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	if t := localVoice(cfg.Prefs); t != nil {
 		n.Engine.SetLocal(t)
 	}
+	n.wireHush(n.Engine, log.Ev)
 	if voice != nil {
 		voice.Out = n.Engine.MindEv
 		// her explanation's own connection: her voice's key and name, audio out only (PROTOTYPE s-5621d2ba)

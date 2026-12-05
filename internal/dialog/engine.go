@@ -110,6 +110,9 @@ type Config struct {
 	// name in it (the room's talk stays on the machine).
 	Wake    string
 	Spotter Spotter
+	// HushedAwakeFor: while something is hushed (stopped for the exchange), she goes to sleep after this long without a
+	// turn, and it continues (default 30 s; the phone's awake_for is 12 h). Nothing hushed: AwakeFor as always.
+	HushedAwakeFor time.Duration
 	// MindLinger: asleep, her session stays open this long before it is closed (a wake soon after
 	// needs no new one: a session's setup took 0.5 s, now and then 5.4 s); 0: closed at once.
 	// Only text turns go over it: nothing of the room.
@@ -225,6 +228,14 @@ type Engine struct {
 	audioOut bool
 	toolUsed bool      // this reply called a tool
 	toolT    time.Time // its last tool call: a tool's time is not a silence (ToolTimeout)
+
+	// hush: every other sound stops while the person and she talk (the maintainer, 2026-12-05, build 61: ducking did not
+	// work; "when her name is detected, ALL sound output from any source STOPS"), and continues after the exchange
+	hush      func(on bool, why string)
+	hushed    bool
+	hushT     time.Time
+	hushAwake bool // she was awake during this hush: her going to sleep ends the exchange
+	doneT     time.Time
 
 	// her explanation, read by her second voice connection (Narrator), beside her main session (the maintainer,
 	// 2026-12-05: "move narration explanation to the secondary connection, make it unblocking")
@@ -501,6 +512,9 @@ func (e *Engine) onHeard(h live.Heard) {
 		}
 		if strings.TrimSpace(h.Text) != "" {
 			e.interimAt, e.interimSeq = time.Now(), h.Seq
+			if h.Seq == e.seq && e.open && !e.tent[h.Seq] {
+				e.hushFor(h.Text)
+			}
 		}
 		if e.program && e.stopCall(h.Text) {
 			if e.stopHeard == nil {
@@ -679,6 +693,7 @@ func (e *Engine) spotted(hit string) {
 	e.kwsHit = hit
 	e.Log("kws", map[string]any{"seq": e.seq, "keyword": hit, "held": e.holding, "since_start_ms": time.Since(e.uttT).Milliseconds()})
 	e.heed() // at once: the music down before the name has ended
+	e.Hush("name")
 	if w, ok := e.mind.(interface{ Warm(context.Context) }); ok && e.holding {
 		w.Warm(e.ctx) // her session opens while the utterance ends (it had closed asleep: ~0.5 s, now and then 5.4)
 		if e.cfg.MindLinger > 0 {
@@ -870,6 +885,12 @@ func (e *Engine) dispatch(text string, typed bool) {
 			e.Log("asleep_ignored", map[string]any{"text": text, "why": "her name, not addressed"})
 			return
 		}
+		if !typed && e.continueCall(text) { // "Nina, continue playing": what was playing goes on; she sleeps on
+			e.Continue("asked")
+			return
+		}
+		e.Hush("name")
+		e.hushAwake = true // a call she takes: the exchange ends when she sleeps again
 		e.Attn.OnUtterance(text)
 		e.awakeChanged()
 		e.sendWords(text, true)
@@ -897,6 +918,18 @@ func (e *Engine) dispatch(text string, typed bool) {
 		e.Attn.OnUtterance("nina " + text)
 	} else {
 		e.Attn.OnUtterance(text)
+	}
+	if !typed && e.continueCall(text) { // "continue playing": she goes to sleep and what was playing goes on (it plays only
+		// while she sleeps: awake, she would take its words for the person's), no turn for it
+		e.mind.Context("(The person asked for what was playing to continue: it was resumed, if anything was playing, and you sleep.)")
+		if !e.replying {
+			e.hushSleep("continue_asked")
+		}
+		e.Continue("asked")
+		return
+	}
+	if !typed {
+		e.Hush("turn")
 	}
 	e.told = e.awake && !e.Attn.Awake() // a sleep phrase (her screens close what they show; a timeout leaves it)
 	e.sendWords(text, named || typed)   // first: a sleep phrase's goodbye is a reply, and her session stays for it
@@ -1087,6 +1120,7 @@ func (e *Engine) finishReply() {
 	e.Attn.Touch()
 	e.lastSpoke = time.Now()
 	total := time.Since(e.sentT)
+	e.doneT = time.Now()
 	e.Log("reply_done", map[string]any{"said": strings.TrimSpace(e.said.String()), "audio": e.audioOut, "total_s": total.Seconds()})
 	e.awakeChanged()
 	if t := e.after; t != "" {
@@ -1324,6 +1358,7 @@ func (e *Engine) onTick() {
 		e.finishReply()
 	}
 	e.awakeChanged()
+	e.maybeContinue()
 }
 
 // inTool: a tool was called in this reply and its time (ToolTimeout from the call) is not over: no audio yet is not a
@@ -1629,4 +1664,150 @@ func (e *Engine) stopCall(text string) bool {
 		}
 	}
 	return named || e.listening || e.Attn.Peek()
+}
+
+// ---- hush: every other sound stops while the person and she talk ----------------------------
+
+// SetHush gives the engine what hushes and continues the sounds of the house (the dialogue's hushers). Her own voice
+// and her narrator are never hushed.
+func (e *Engine) SetHush(f func(on bool, why string)) { e.hush = f }
+
+// Hush: her name heard (the spotter, the transcript's first words), or awake, an utterance meant for her: every other
+// sound stops. Once per exchange: hushed already, nothing.
+func (e *Engine) Hush(why string) {
+	if e.Attn.Peek() {
+		e.hushAwake = true
+	}
+	if e.hushed {
+		return
+	}
+	e.hushed, e.hushT, e.hushAwake = true, time.Now(), e.Attn.Peek()
+	e.Log("hush", map[string]any{"why": why})
+	if e.hush != nil {
+		e.hush(true, why)
+	}
+}
+
+// Continue: the exchange is over (or the person asked): what was playing goes on (each husher resumes only what it
+// stopped, and only if nothing changed it since). Not hushed: nothing.
+func (e *Engine) Continue(why string) {
+	if !e.hushed {
+		return
+	}
+	e.hushed, e.hushAwake = false, false
+	e.Log("continue", map[string]any{"why": why})
+	if e.hush != nil {
+		e.hush(false, why)
+	}
+}
+
+// hushFor: interim words of the open utterance: her name addressed in them, or awake, words meant for her (not an
+// aside: no name, out of the follow-up window), hush.
+func (e *Engine) hushFor(text string) {
+	if named, _ := e.Attn.MatchWake(text); named && e.addressesHer(text) {
+		e.Hush("name")
+		return
+	}
+	if e.Attn.Peek() && e.meantForHer() {
+		e.Hush("utterance")
+	}
+}
+
+// meantForHer: awake, an utterance without her name is hers (dispatch's follow-up rule, without its effects).
+func (e *Engine) meantForHer() bool {
+	if e.listening || e.program && e.wakeAsk {
+		return true
+	}
+	if e.program {
+		return false
+	}
+	return e.cfg.FollowUp == 0 || (!e.lastSpoke.IsZero() && time.Since(e.lastSpoke) < e.cfg.FollowUp) || time.Now().Before(e.addressed)
+}
+
+// maybeContinue (each tick): what was hushed continues only once she sleeps (the maintainer, 2026-12-05: while she
+// is awake it stays stopped; she would take its words for the person's): she went to sleep after being awake in this
+// hush, or she never woke (her name denied by its words) and its utterance is over and its words are in. No time on
+// the floor continues it. Hushed and awake, she sleeps after HushedAwakeFor without a turn (hushSleep).
+func (e *Engine) maybeContinue() {
+	if !e.hushed || e.open || e.replying || e.narrStop != nil || e.narrQ != "" {
+		return
+	}
+	if e.Attn.Peek() {
+		last := e.hushT
+		for _, t := range []time.Time{e.doneT, e.uttEnd, e.sentT} {
+			if t.After(last) {
+				last = t
+			}
+		}
+		d := e.cfg.HushedAwakeFor
+		if d <= 0 {
+			d = 30 * time.Second
+		}
+		if !e.listening && e.isFree() && time.Since(last) >= d {
+			e.hushSleep("hushed_awake")
+		} else {
+			return
+		}
+	}
+	if e.hushAwake {
+		e.Continue("asleep")
+		return
+	}
+	// never woken in this hush: her name, then words that were not a call; continued once those words are in (the
+	// final waits at most listenWords after the utterance's end)
+	if (e.interimSeq != 0 || time.Since(e.uttEnd) < listenWords) && time.Since(e.hushT) < 10*time.Second {
+		return
+	}
+	e.Continue("asleep")
+}
+
+// hushSleep: asleep (not told: no goodbye) so that what was hushed can go on.
+func (e *Engine) hushSleep(why string) {
+	if !e.Attn.Peek() {
+		return
+	}
+	e.hushAwake = true
+	e.Attn.State = attention.Asleep
+	e.addressed = time.Time{}
+	e.listening = false
+	e.listenGen++
+	e.Log("sleep", map[string]any{"why": why})
+	e.awakeChanged()
+}
+
+// continueWords: "continue", "continue playing", "play again", "resume" (with her name, or meant for her).
+var continueRest = map[string]bool{"playing": true, "the": true, "music": true, "radio": true, "it": true, "please": true,
+	"video": true, "again": true, "on": true}
+
+// continueCall: the words ask for what was playing to go on: "continue (playing)", "play again", "resume", "go on".
+func (e *Engine) continueCall(text string) bool {
+	ws := words(text)
+	var rest []string
+	k := 0
+	for i, w := range ws {
+		if ok, _ := e.Attn.MatchWake(w); ok {
+			continue
+		}
+		if i == k && (greeting[w] || opener[w]) {
+			k++
+			continue
+		}
+		rest = append(rest, w)
+	}
+	if len(rest) == 0 || len(rest) > 4 {
+		return false
+	}
+	switch {
+	case rest[0] == "continue" || rest[0] == "resume" || rest[0] == "unpause":
+	case rest[0] == "play" && len(rest) > 1 && rest[len(rest)-1] == "again":
+	case rest[0] == "go" && len(rest) > 1 && rest[1] == "on":
+	default:
+		return false
+	}
+	for _, w := range rest[1:] {
+		if !continueRest[w] {
+			return false
+		}
+	}
+	return true
 }

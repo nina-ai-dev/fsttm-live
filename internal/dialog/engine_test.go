@@ -1336,3 +1336,132 @@ func TestHerListeningWaitsForWordsHeard(t *testing.T) {
 		t.Fatal("CONTROL: still awake with nothing heard")
 	}
 }
+
+type hushLog struct{ calls []bool }
+
+func (r *rig) hushRig() *hushLog {
+	h := &hushLog{}
+	r.e.SetHush(func(on bool, why string) { h.calls = append(h.calls, on) })
+	return h
+}
+
+// Her name heard (the transcript's first words, interim allowed): every other sound stops, once per exchange.
+// CONTROL: asleep, words without her name hush nothing.
+func TestHushOnHerName(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	h := r.hushRig()
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	r.e.onHeard(live.Heard{Seq: r.e.seq, Text: "Nina, what"})
+	if len(h.calls) != 1 || !h.calls[0] || !r.has("hush") {
+		t.Fatalf("no hush on her name in the interim: %v", h.calls)
+	}
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
+	r.e.onHeard(live.Heard{Seq: r.e.seq, Text: "Nina, what time is it?", Final: true})
+	if len(h.calls) != 1 {
+		t.Fatalf("hushed twice in one exchange: %v", h.calls)
+	}
+	c := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	ch := c.hushRig()
+	c.utter("the weather is nice today")
+	if len(ch.calls) != 0 {
+		t.Fatalf("CONTROL: hushed for words without her name: %v", ch.calls)
+	}
+}
+
+// Awake, words meant for her (in the follow-up window) hush; an aside (no name, the window over) does not.
+func TestNoHushForAnAside(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 50 * time.Millisecond})
+	h := r.hushRig()
+	r.e.Wake()
+	r.e.addressed = time.Time{}
+	r.e.lastSpoke = time.Now().Add(-time.Minute)
+	r.utter("I told him yesterday about it")
+	if len(h.calls) != 0 || !r.has("aside") {
+		t.Fatalf("hushed for an aside: %v %v", h.calls, r.evs)
+	}
+	r.e.lastSpoke = time.Now() // CONTROL: in the follow-up window, words meant for her
+	r.e.cfg.FollowUp = 10 * time.Second
+	r.utter("and what about tomorrow")
+	if len(h.calls) != 1 || !h.calls[0] {
+		t.Fatalf("CONTROL: no hush for words meant for her: %v", h.calls)
+	}
+}
+
+// What was hushed continues only once she sleeps (the maintainer, 2026-12-05): no timer on the floor. CONTROL: awake,
+// free well past 2 s after her reply, it stays stopped. Hushed and awake, she sleeps after HushedAwakeFor without a
+// turn, and it continues; "go to sleep" does it at once after her goodbye.
+func TestContinueOnlyOnceAsleep(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, AwakeFor: 12 * time.Hour, HushedAwakeFor: time.Minute, StartAsleep: true})
+	h := r.hushRig()
+	r.utter("Nina, what time is it?")
+	r.reply("It is ten.")
+	past := time.Now().Add(-5 * time.Second)
+	r.e.doneT, r.e.uttEnd, r.e.hushT, r.e.sentT = past, past, past, past
+	r.e.maybeContinue()
+	if len(h.calls) != 1 || !r.e.Attn.Awake() {
+		t.Fatalf("CONTROL: continued 2 s after her reply, awake: %v", h.calls)
+	}
+	past = time.Now().Add(-2 * time.Minute) // the hushed-awake limit
+	r.e.doneT, r.e.uttEnd, r.e.hushT, r.e.sentT = past, past, past, past
+	r.e.maybeContinue()
+	if r.e.Attn.Awake() || len(h.calls) != 2 || h.calls[1] || !r.has("continue") {
+		t.Fatalf("not asleep and continued after the hushed limit: %v awake %v", h.calls, r.e.Attn.Awake())
+	}
+
+	g := newRig(t, Config{FollowUp: 10 * time.Second, AwakeFor: 12 * time.Hour, StartAsleep: true})
+	gh := g.hushRig()
+	g.utter("Nina, what time is it?")
+	g.reply("It is ten.")
+	g.utter("Nina, go to sleep")
+	g.reply("Good night.")
+	g.e.maybeContinue()
+	if g.e.Attn.Awake() || len(gh.calls) != 2 || gh.calls[1] {
+		t.Fatalf("\"go to sleep\": not continued at once: %v %q", gh.calls, g.mind.turns)
+	}
+
+	s2 := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	sh := s2.hushRig()
+	s2.e.Program(true)
+	s2.utter("Nina, louder")
+	s2.reply("Louder.") // the radio playing: asleep after her reply
+	s2.e.maybeContinue()
+	if len(sh.calls) != 2 || sh.calls[1] {
+		t.Fatalf("asleep after her reply, not continued: %v", sh.calls)
+	}
+}
+
+// "Continue playing" resumes at once, is no turn of hers, and she sleeps (what plays plays only while she sleeps).
+// CONTROL: other words are a turn.
+func TestContinuePlayingIsAsked(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	h := r.hushRig()
+	r.utter("Nina, continue playing")
+	if len(r.mind.turns) != 0 || len(h.calls) != 2 || h.calls[1] {
+		t.Fatalf("continue: turns %q, hush %v", r.mind.turns, h.calls)
+	}
+	r.utter("Nina, play the news")
+	if len(r.mind.turns) != 1 {
+		t.Fatalf("CONTROL: %q", r.mind.turns)
+	}
+}
+
+// Her own voice and her narrator are never hushed: her reply plays and the reading goes on after a hush. CONTROL:
+// the hush is logged.
+func TestHerVoiceIsNeverHushed(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	n := r.narrRig(t)
+	r.hushRig()
+	r.e.Narrate("The night scene turned the light off.")
+	n.out(make([]byte, 4800))
+	r.pump()
+	w := r.spk.written
+	r.e.Hush("name")
+	if n.stops != 0 || !r.has("hush") {
+		t.Fatalf("the narrator hushed: %d", n.stops)
+	}
+	n.out(make([]byte, 4800))
+	r.pump()
+	if r.spk.written <= w {
+		t.Fatal("her narrator's voice not played after the hush")
+	}
+}
