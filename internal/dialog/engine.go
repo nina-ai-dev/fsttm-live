@@ -843,7 +843,7 @@ func (e *Engine) send(text string) {
 	turn := note + text
 	e.cutNote = ""
 	e.beginReply()
-	id, err := e.mind.Turn(e.ctx, turn)
+	id, err := e.mind.Turn(live.WithToolTurnWords(e.ctx, text), turn)
 	if err != nil {
 		e.Log("mind_error", map[string]any{"err": err.Error()})
 		e.say("Sorry, I can't reach my voice right now.")

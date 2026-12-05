@@ -74,6 +74,7 @@ type Voice struct {
 
 type turnRec struct {
 	id        int
+	words     string
 	cancelled bool
 }
 
@@ -245,7 +246,7 @@ func (v *Voice) Turn(ctx context.Context, text string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	v.open = append(v.open, &turnRec{id: v.nextID})
+	v.open = append(v.open, &turnRec{id: v.nextID, words: ToolTurnWords(ctx)})
 	return v.nextID, nil
 }
 
@@ -304,7 +305,7 @@ func (v *Voice) receive(ctx context.Context, s *genai.Session, gen int) {
 		if tc := m.ToolCall; tc != nil {
 			for _, fc := range tc.FunctionCalls {
 				deliver(MindEvent{Kind: MindTool, Text: fc.Name})
-				go v.callTool(ctx, s, fc) // answered even for a cancelled turn: it was asked
+				go v.callTool(WithToolTurnWords(ctx, cur.personWords()), s, fc)
 			}
 		}
 		if m.UsageMetadata != nil {
@@ -339,6 +340,13 @@ func (v *Voice) receive(ctx context.Context, s *genai.Session, gen int) {
 			v.Out <- e
 		}
 	}
+}
+
+func (t *turnRec) personWords() string {
+	if t == nil || t.cancelled {
+		return ""
+	}
+	return t.words
 }
 
 func (v *Voice) callTool(ctx context.Context, s *genai.Session, fc *genai.FunctionCall) {

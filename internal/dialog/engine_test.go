@@ -24,17 +24,19 @@ func (f *fakeEars) End()          {}
 
 type fakeMind struct {
 	turns     []string
+	words     []string
 	cancelled int
 	closed    int
 	context   []string
 	err       error // her voice unreachable: every turn fails
 }
 
-func (f *fakeMind) Turn(_ context.Context, t string) (int, error) {
+func (f *fakeMind) Turn(ctx context.Context, t string) (int, error) {
 	if f.err != nil {
 		return 0, f.err
 	}
 	f.turns = append(f.turns, t)
+	f.words = append(f.words, live.ToolTurnWords(ctx))
 	return len(f.turns), nil
 }
 func (f *fakeMind) Cancel(int)       { f.cancelled++ }
@@ -84,6 +86,16 @@ func newRig(t *testing.T, cfg Config) *rig {
 	})
 	r.e.ctx = context.Background()
 	return r
+}
+
+func TestMindReceivesOriginalPersonWordsApartFromContext(t *testing.T) {
+	r := newRig(t, Config{})
+	r.e.cutNote = "(The person heard only: Good evening.)\n"
+	const words = "Get the flat ready for the night, but keep the living room bright for me."
+	r.e.onTyped(words)
+	if len(r.mind.words) != 1 || r.mind.words[0] != words || r.mind.turns[0] == words {
+		t.Fatalf("model turn %q, original words %q", r.mind.turns, r.mind.words)
+	}
 }
 
 func (r *rig) utter(text string) {

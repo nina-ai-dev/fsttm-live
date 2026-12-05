@@ -183,7 +183,13 @@ func (m *TextMind) run(ctx context.Context, id int) {
 			result := map[string]any{"status": "error", "text": "no such tool: " + name}
 			t0 := time.Now()
 			if f := m.Funcs[name]; f != nil {
-				result = f(ctx, args)
+				toolCtx := ctx
+				m.mu.Lock()
+				if m.cancelled[id] {
+					toolCtx = WithToolTurnWords(ctx, "")
+				}
+				m.mu.Unlock()
+				result = f(toolCtx, args)
 			}
 			if m.Log != nil { // as the Live voice logs it: her screens and the SITL's monitors read it
 				m.Log("tool", map[string]any{"name": name, "args": args, "result": result, "ms": time.Since(t0).Milliseconds()})

@@ -50,6 +50,10 @@ var LiveVoices = []string{"Puck", "Charon", "Kore", "Fenrir", "Aoede", "Leda", "
 // ToolFunc runs one of the voice session's tools: its arguments in, its result out.
 type ToolFunc = live.ToolFunc
 
+// ToolTurnWords returns the person's original words for a tool call. It is empty for a note
+// or a call without an active source turn. Model-generated tool arguments do not affect it.
+func ToolTurnWords(ctx context.Context) string { return live.ToolTurnWords(ctx) }
+
 // Tools is what SOURCES offer the voice session (declarations and their functions).
 type Tools struct {
 	Decls []*genai.Tool
