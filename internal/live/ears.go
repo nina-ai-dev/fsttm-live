@@ -67,6 +67,13 @@ type Ears struct {
 	Log       func(string, map[string]any)
 
 	cmds chan earsCmd
+	dial func(ctx context.Context, gen int, texts chan<- earsText) (earsSession, error) // a test's; else connect
+}
+
+// earsSession is what the ears use of a live session (genai.Session; a test's fake).
+type earsSession interface {
+	SendRealtimeInput(genai.LiveRealtimeInput) error
+	Close() error
 }
 
 type earsCmd struct {
@@ -103,7 +110,7 @@ func (e *Ears) Start(ctx context.Context) {
 	go e.loop(ctx)
 }
 
-func (e *Ears) connect(ctx context.Context, gen int, texts chan<- earsText) (*genai.Session, error) {
+func (e *Ears) connect(ctx context.Context, gen int, texts chan<- earsText) (earsSession, error) {
 	cfg := &genai.LiveConnectConfig{
 		ResponseModalities:      []genai.Modality{genai.ModalityText},
 		InputAudioTranscription: &genai.AudioTranscriptionConfig{CustomVocabulary: e.Vocab},
@@ -208,7 +215,7 @@ func (e *Ears) loop(ctx context.Context) {
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	var (
-		sess       *genai.Session
+		sess       earsSession
 		gen        int
 		born       time.Time
 		full, base string // the session's accumulated text; its length at this utterance's start
@@ -224,6 +231,7 @@ func (e *Ears) loop(ctx context.Context) {
 		freshMode  bool // this session's transcriber begins each utterance anew: its text is all of it
 		raw        []rawText
 		began      time.Time
+		carried    string // what the person said before a pause this utterance continues (begun again before its final)
 	)
 	logRaw := func(kind string) { // the utterance's transcripts as the model sent them, once
 		if len(raw) > 0 {
@@ -247,7 +255,13 @@ func (e *Ears) loop(ctx context.Context) {
 				lastEcho = s
 				e.Log(map[bool]string{true: "vocab_echo", false: "ears_refusal"}[VocabEcho(s, e.Vocab)], map[string]any{"text": s})
 			}
-			return ""
+			if carried == "" {
+				return ""
+			}
+			s = ""
+		}
+		if carried != "" {
+			s = strings.TrimSpace(carried + " " + s)
 		}
 		return s
 	}
@@ -259,7 +273,11 @@ func (e *Ears) loop(ctx context.Context) {
 			sess.Close()
 		}
 		gen++
-		s, err := e.connect(ctx, gen, texts)
+		dial := e.dial
+		if dial == nil {
+			dial = e.connect
+		}
+		s, err := dial(ctx, gen, texts)
 		if err != nil {
 			e.Log("ears_error", map[string]any{"err": err.Error()})
 			sess = nil
@@ -299,6 +317,21 @@ func (e *Ears) loop(ctx context.Context) {
 				if open && !finalSent {
 					emitFinal()
 				}
+				// speech again before the last utterance's final: the person paused between sentences (the VAD
+				// ends an utterance at a pause of 100–300 ms, the final waits for its sentence to hold still), so
+				// this one continues it and carries its words. Its own final had never been sent: of a story's
+				// five sentences only the last reached her (2026-12-05, ears_raw). Not across a new session.
+				if !open && !finalSent && seq >= 0 && sess != nil && time.Since(born) < e.MaxAge {
+					carried = seg()
+					e.Log("ears_continued", map[string]any{"from": seq, "seq": c.seq, "carried": carried})
+					seq, open, lastSeg, base, refused, freshMode = c.seq, true, "", full, false, false
+					ended, changed = time.Time{}, time.Now()
+					sess.SendRealtimeInput(genai.LiveRealtimeInput{ActivityStart: &genai.ActivityStart{}})
+					continue
+				}
+				if !open && !finalSent && seq >= 0 {
+					emitFinal() // its session is ending: what it heard is final now
+				}
 				if !ensure() {
 					seq, open, finalSent = c.seq, false, true
 					e.Out <- Heard{Seq: c.seq, Final: true} // nothing will be heard
@@ -309,7 +342,7 @@ func (e *Ears) loop(ctx context.Context) {
 				// Fire 7, 2026-11-28: "Practically nothing… | Practically nothing… Maybe tomorrow…")
 				logRaw("ears_raw_late") // the last utterance's transcripts after its final
 				seq, open, finalSent, lastSeg, base, refused, freshMode = c.seq, true, false, "", full, false, false
-				began = time.Now()
+				began, carried = time.Now(), ""
 				ended, changed = time.Time{}, time.Now()
 				sess.SendRealtimeInput(genai.LiveRealtimeInput{ActivityStart: &genai.ActivityStart{}})
 			case 1:
