@@ -23,12 +23,15 @@ func (f *fakeEars) Audio([]byte)  { f.audio++ }
 func (f *fakeEars) End()          {}
 
 type fakeMind struct {
-	turns     []string
-	words     []string
-	cancelled int
-	closed    int
-	context   []string
-	err       error // her voice unreachable: every turn fails
+	turns       []string
+	words       []string
+	cancelled   int
+	expired     []int
+	toolRunning bool
+	toolSent    time.Time
+	closed      int
+	context     []string
+	err         error // her voice unreachable: every turn fails
 }
 
 func (f *fakeMind) Turn(ctx context.Context, t string) (int, error) {
@@ -39,7 +42,18 @@ func (f *fakeMind) Turn(ctx context.Context, t string) (int, error) {
 	f.words = append(f.words, live.ToolTurnWords(ctx))
 	return len(f.turns), nil
 }
-func (f *fakeMind) Cancel(int)       { f.cancelled++ }
+func (f *fakeMind) Cancel(int) { f.cancelled++ }
+func (f *fakeMind) Expire(id int, sent time.Time, budget time.Duration) (time.Duration, bool) {
+	if f.toolSent.After(sent) {
+		sent = f.toolSent
+	}
+	waited := time.Since(sent)
+	if f.toolRunning || waited <= budget {
+		return waited, false
+	}
+	f.expired = append(f.expired, id)
+	return waited, true
+}
 func (f *fakeMind) Close()           { f.closed++ }
 func (f *fakeMind) Context(l string) { f.context = append(f.context, l) }
 func (f *fakeMind) Connected() bool  { return f.closed == 0 }
@@ -599,6 +613,121 @@ func TestNoFollowUpAfterTimeout(t *testing.T) {
 	r.e.onTick()
 	if !r.has("no_reply") || r.has("silent_after_tool") || len(r.mind.turns) != 1 {
 		t.Fatalf("after a timeout: %v %q", r.evs, r.mind.turns)
+	}
+}
+
+func TestReplyTimeoutExpiresTheTurnBeforeTheNextNote(t *testing.T) {
+	r := newRig(t, Config{Spoken: true, ReplyTimeout: time.Second})
+	r.e.onTyped("Find what time the bakery closes.")
+	old := r.e.turnID
+	r.e.onNote(Note{Level: Urgent, Text: "The tea timer is up."})
+	r.e.sentT = time.Now().Add(-2 * time.Second)
+	r.e.onTick()
+	r.e.tryNote()
+	if len(r.mind.expired) != 1 || r.mind.expired[0] != old || r.mind.cancelled != 0 {
+		t.Fatalf("timed-out turn %d was not expired: expired %v, cancelled %d", old, r.mind.expired, r.mind.cancelled)
+	}
+	if len(r.mind.turns) != 2 || r.mind.turns[1] != "NOTE (urgent): The tea timer is up." {
+		t.Fatalf("urgent turn did not follow timeout: %q", r.mind.turns)
+	}
+	r.e.onMind(live.MindEvent{Turn: old, Kind: live.MindDone})
+	if !r.e.replying || r.e.turnID == old {
+		t.Fatal("late completion ended the urgent note")
+	}
+}
+
+func TestReplyTimeoutAllowsAnInFlightTool(t *testing.T) {
+	r := newRig(t, Config{Spoken: true, ReplyTimeout: 10 * time.Second})
+	r.e.onTyped("Find what time the bakery closes.")
+	id := r.e.turnID
+	r.e.onMind(live.MindEvent{Turn: id, Kind: live.MindTool, Text: "lookup"})
+	r.e.sentT = time.Now().Add(-15 * time.Second)
+	r.mind.toolRunning = true
+	r.e.onTick()
+	if r.has("no_reply") || !r.e.replying {
+		t.Fatal("an in-flight tool consumed the reply budget")
+	}
+	r.mind.toolRunning = false
+	r.mind.toolSent = time.Now().Add(-3 * time.Second)
+	r.e.onTick()
+	r.reply("The bakery closes at six.")
+	if r.has("no_reply") || len(r.mind.expired) != 0 || r.spk.written == 0 || r.e.replying {
+		t.Fatal("the reply arrived within the budget after the tool result but did not play")
+	}
+}
+
+func TestUndeliveredUrgentNotesReturnToTheQueue(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		end  func(*rig)
+	}{
+		{"timeout", func(r *rig) {
+			r.e.sentT = time.Now().Add(-2 * time.Second)
+			r.e.onTick()
+		}},
+		{"transport closed", func(r *rig) {
+			r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindClosed})
+		}},
+		{"person interrupted", func(r *rig) { r.e.cut() }},
+		{"playback failed", func(r *rig) {
+			r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindAudio, PCM: make([]byte, 4800)})
+			r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindDone})
+			r.e.onSpkDone(false)
+		}},
+		{"connection failed", func(r *rig) {
+			r.mind.err = errors.New("test connection unavailable")
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRig(t, Config{Spoken: true, ReplyTimeout: time.Second})
+			note := Note{Level: Urgent, Text: "The tea timer is up."}
+			r.e.onNote(note)
+			if tt.name == "connection failed" {
+				tt.end(r)
+				r.e.tryNote()
+			} else {
+				r.e.tryNote()
+				tt.end(r)
+			}
+			if len(r.e.pending) != 1 || r.e.pending[0] != note {
+				t.Fatalf("undelivered note was lost: %v", r.e.pending)
+			}
+		})
+	}
+}
+
+func TestRetriedNoteClearsAfterItPlays(t *testing.T) {
+	r := newRig(t, Config{Spoken: true, ReplyTimeout: time.Second})
+	r.e.onNote(Note{Level: Urgent, Text: "The tea timer is up."})
+	r.e.tryNote()
+	first := r.e.turnID
+	r.e.sentT = time.Now().Add(-2 * time.Second)
+	r.e.onTick()
+	if r.e.noteRetryDelay != time.Second {
+		t.Fatalf("initial retry after %v, want 1s", r.e.noteRetryDelay)
+	}
+	r.e.noteRetryAt = time.Time{}
+	r.e.tryNote()
+	if r.e.turnID == first || len(r.mind.turns) != 2 || r.mind.turns[0] != r.mind.turns[1] {
+		t.Fatalf("note was not retried on a new turn: %v", r.mind.turns)
+	}
+	r.reply("The tea timer is up.")
+	r.e.tryNote()
+	if len(r.mind.turns) != 2 || len(r.e.pending) != 0 || len(r.e.notesInTurn) != 0 || r.e.noteRetryDelay != 0 {
+		t.Fatalf("delivered note was retried again: %v", r.mind.turns)
+	}
+}
+
+func TestNoteRetriesBackOffAtMostThirtySeconds(t *testing.T) {
+	r := newRig(t, Config{})
+	r.mind.err = errors.New("test connection unavailable")
+	r.e.onNote(Note{Level: Urgent, Text: "The tea timer is up."})
+	for _, seconds := range []int{1, 2, 4, 8, 16, 30, 30} {
+		r.e.noteRetryAt = time.Time{}
+		r.e.tryNote()
+		if want := time.Duration(seconds) * time.Second; r.e.noteRetryDelay != want || len(r.e.pending) != 1 {
+			t.Fatalf("retry after %v with %d notes pending, want %v with one note pending", r.e.noteRetryDelay, len(r.e.pending), want)
+		}
 	}
 }
 

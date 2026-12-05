@@ -37,6 +37,11 @@ type Mind interface {
 	Connected() bool
 }
 
+// Models with tools decide the deadline atomically with tool dispatch and result delivery.
+type expiringMind interface {
+	Expire(turn int, sent time.Time, budget time.Duration) (waited time.Duration, expired bool)
+}
+
 type Speaker interface {
 	Write(pcm []byte)
 	Finish() bool
@@ -228,7 +233,12 @@ type Engine struct {
 	lastSpoke time.Time
 	freeT     time.Time // when the floor last became free
 
-	pending   []Note
+	pending        []Note
+	notesInTurn    []Note
+	notePlayed     bool
+	noteRetryAt    time.Time
+	noteRetryDelay time.Duration
+
 	awake     bool
 	addressed time.Time // until then an utterance is meant for her without her name (a button's talk)
 	// program: program audio plays (a video with its sound, the radio): what the mic hears may be its words, not the
@@ -749,6 +759,7 @@ func (e *Engine) cut() {
 	e.duckSeq = 0
 	heard, written := e.spk.Cut()
 	e.mind.Cancel(e.turnID)
+	e.retryNotes()
 	frac := 0.0
 	if written > 0 {
 		frac = heard.Seconds() / written.Seconds()
@@ -850,6 +861,7 @@ func (e *Engine) send(text string) {
 		return
 	}
 	e.turnID = id
+	e.sentT = time.Now()
 	d := map[string]any{"turn": id, "text": text, "after_end_ms": time.Since(e.uttEnd).Milliseconds()}
 	if note != "" {
 		d["context"] = strings.TrimSpace(note)
@@ -865,6 +877,7 @@ func (e *Engine) beginReply() {
 	}
 	e.replying, e.mindDone, e.audioOut = true, false, false
 	e.whole, e.cutShort = false, false
+	e.notePlayed = false
 	e.toolUsed, e.nudged, e.nudgeNext = false, e.nudgeNext, false
 	e.sentT, e.firstT = time.Now(), time.Time{}
 	if s := strings.TrimSpace(e.said.String()); s != "" {
@@ -975,11 +988,22 @@ func (e *Engine) onSpkDone(played bool) {
 	if !e.replying || !e.mindDone {
 		return // a cut reply's player exiting
 	}
+	e.notePlayed = played
 	e.finishReply()
 }
 
 // finishReply: the reply has been played; SYSTEM releases the floor.
 func (e *Engine) finishReply() {
+	wasNote := len(e.notesInTurn) > 0
+	if wasNote {
+		visible := (e.cfg.Silent || !e.cfg.Spoken && !e.cfg.LocalVoice) && strings.TrimSpace(e.said.String()) != ""
+		if e.whole && (e.notePlayed || visible) {
+			e.notesInTurn = nil
+			e.noteRetryDelay = 0
+		} else {
+			e.retryNotes()
+		}
+	}
 	e.replying = false
 	e.speaking.Store(0)
 	_ = e.Turn.SystemAction('R')
@@ -1005,7 +1029,7 @@ func (e *Engine) finishReply() {
 	}
 	// words and no sound (the user's test, 2026-12-01: "Yes?" was shown and not heard; the mind's usage had no reply
 	// tokens): once, the mind says it again, in its own voice and language. Its tools are done already
-	if said := strings.TrimSpace(e.said.String()); e.cfg.Spoken && e.whole && said != "" && !e.audioOut && !e.cfg.Silent && !e.cfg.LocalVoice &&
+	if said := strings.TrimSpace(e.said.String()); !wasNote && e.cfg.Spoken && e.whole && said != "" && !e.audioOut && !e.cfg.Silent && !e.cfg.LocalVoice &&
 		!e.nudged && !e.open && e.Attn.Awake() {
 		e.Log("silent_reply", nil)
 		e.cutNote = fmt.Sprintf("(Your last reply had no sound, and the person did not hear it. Say it again aloud, in the same words: %q. Use no tool for it.)\n", said)
@@ -1015,7 +1039,7 @@ func (e *Engine) finishReply() {
 	}
 	// a tool called and nothing said (pero, 2026-11-26: the model closed its turn after the screen
 	// tool's result, silent): once, she says what she did; not over the person, not asleep
-	if e.toolUsed && !e.nudged && !e.audioOut && strings.TrimSpace(e.said.String()) == "" && !e.open && e.Attn.Awake() {
+	if !wasNote && e.toolUsed && !e.nudged && !e.audioOut && strings.TrimSpace(e.said.String()) == "" && !e.open && e.Attn.Awake() {
 		e.Log("silent_after_tool", nil)
 		e.cutNote = "(You did that with your tool but said nothing. Tell the person, in a few words, what you did.)\n"
 		e.nudgeNext = true
@@ -1122,7 +1146,7 @@ func (e *Engine) onNote(n Note) {
 // urgent one goes as soon as the floor is free; the others wait NoteGap, the person's chance
 // to go on.
 func (e *Engine) tryNote() {
-	if len(e.pending) == 0 || e.replying || e.open || !e.isFree() {
+	if len(e.pending) == 0 || e.replying || e.open || !e.isFree() || time.Now().Before(e.noteRetryAt) {
 		return
 	}
 	n := e.pending[0]
@@ -1140,10 +1164,10 @@ func (e *Engine) tryNote() {
 		}
 		n.Text = strings.Join(ts, "\n")
 	}
-	e.pending = nil
 	if err := e.Turn.SystemAction('G'); err != nil {
 		return
 	}
+	e.notesInTurn, e.pending = e.pending, nil
 	e.beginReply()
 	turn := fmt.Sprintf("NOTE (%s): %s", n.Level, n.Text)
 	id, err := e.mind.Turn(e.ctx, turn)
@@ -1153,8 +1177,22 @@ func (e *Engine) tryNote() {
 		return
 	}
 	e.turnID = id
-	e.uttEnd = time.Now()
+	e.sentT = time.Now()
+	e.uttEnd = e.sentT
 	e.Log("turn", map[string]any{"turn": id, "text": turn, "note": true})
+}
+
+// Keep a note until the response is delivered. A short delay keeps failed connections from
+// immediately taking the floor again and gives a person a chance to keep speaking.
+func (e *Engine) retryNotes() {
+	if len(e.notesInTurn) == 0 {
+		return
+	}
+	e.noteRetryDelay = min(30*time.Second, max(time.Second, 2*e.noteRetryDelay))
+	e.Log("note_retry", map[string]any{"count": len(e.notesInTurn), "retry_s": e.noteRetryDelay.Seconds()})
+	e.pending = append(e.notesInTurn, e.pending...)
+	e.notesInTurn = nil
+	e.noteRetryAt = time.Now().Add(e.noteRetryDelay)
 }
 
 // ---- typed lines, the clock -------------------------------------------------------------
@@ -1215,10 +1253,17 @@ func (e *Engine) lateHit() {
 func (e *Engine) onTick() {
 	e.lateHit()
 	if e.replying && !e.audioOut && e.cfg.ReplyTimeout > 0 && time.Since(e.sentT) > e.cfg.ReplyTimeout {
-		e.Log("no_reply", map[string]any{"waited_s": time.Since(e.sentT).Seconds()})
-		e.mind.Cancel(e.turnID)
-		e.toolUsed = false // no answer at all, not a silent one: no follow-up to wait for as well
-		e.finishReply()
+		waited, expired := time.Since(e.sentT), true
+		if mind, ok := e.mind.(expiringMind); ok {
+			waited, expired = mind.Expire(e.turnID, e.sentT, e.cfg.ReplyTimeout)
+		} else {
+			e.mind.Cancel(e.turnID)
+		}
+		if expired {
+			e.Log("no_reply", map[string]any{"waited_s": waited.Seconds()})
+			e.toolUsed = false // no answer at all, not a silent one: no follow-up to wait for as well
+			e.finishReply()
+		}
 	}
 	e.awakeChanged()
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"slices"
 	"sync"
+	"time"
 )
 
 type toolTurnWordsKey struct{}
@@ -88,4 +89,17 @@ func toolLogFields(ctx context.Context, event map[string]any) map[string]any {
 		t.mu.Unlock()
 	}
 	return event
+}
+
+type toolActivity struct {
+	running int
+	sent    time.Time
+}
+
+func (a toolActivity) expiry(since time.Time, budget time.Duration) (time.Duration, bool) {
+	if a.sent.After(since) {
+		since = a.sent
+	}
+	waited := time.Since(since)
+	return waited, a.running == 0 && waited > budget
 }

@@ -41,6 +41,7 @@ type TextMind struct {
 	history   []map[string]any
 	ctxq      []ctxLine
 	cancelled map[int]bool
+	activity  map[int]*toolActivity
 }
 
 // Connect reads the key (no session to open).
@@ -92,6 +93,20 @@ func (m *TextMind) ContextKey(key, line string) {
 // Cancel stops delivering a turn's output.
 func (m *TextMind) Cancel(id int) { m.mu.Lock(); m.cancelled[id] = true; m.mu.Unlock() }
 
+func (m *TextMind) Expire(id int, sent time.Time, budget time.Duration) (time.Duration, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a := m.activity[id]
+	if a == nil {
+		return time.Since(sent), false
+	}
+	waited, expired := a.expiry(sent, budget)
+	if expired {
+		m.cancelled[id] = true
+	}
+	return waited, expired
+}
+
 // Turn sends a text turn; its events come on Out.
 func (m *TextMind) Turn(ctx context.Context, text string) (int, error) {
 	m.mu.Lock()
@@ -104,6 +119,11 @@ func (m *TextMind) Turn(ctx context.Context, text string) (int, error) {
 	}
 	m.nextID++
 	id := m.nextID
+	if m.activity == nil {
+		m.activity = make(map[int]*toolActivity)
+	}
+	activity := new(toolActivity)
+	m.activity[id] = activity
 	user := "NOW (the local time, for you; say it only when it is asked for or needed): " + Now().Format("Monday, 2 January 2006, 15:04:05")
 	if len(m.ctxq) > 0 {
 		var ls []string
@@ -115,7 +135,7 @@ func (m *TextMind) Turn(ctx context.Context, text string) (int, error) {
 	}
 	m.history = append(m.history, map[string]any{"role": "user", "content": user + "\n\n" + text})
 	m.mu.Unlock()
-	go m.run(context.WithoutCancel(ctx), id)
+	go m.run(context.WithoutCancel(ctx), id, activity)
 	return id, nil
 }
 
@@ -144,10 +164,20 @@ func (m *TextMind) deliver(e MindEvent) {
 }
 
 // run: the model, its tool calls answered, until it says something (six rounds at most).
-func (m *TextMind) run(ctx context.Context, id int) {
-	defer m.deliver(MindEvent{Turn: id, Kind: MindDone})
+func (m *TextMind) run(ctx context.Context, id int, activity *toolActivity) {
+	defer func() {
+		m.deliver(MindEvent{Turn: id, Kind: MindDone})
+		m.mu.Lock()
+		delete(m.activity, id)
+		delete(m.cancelled, id)
+		m.mu.Unlock()
+	}()
 	for round := 0; round < 6; round++ {
 		m.mu.Lock()
+		if m.cancelled[id] {
+			m.mu.Unlock()
+			return
+		}
 		msgs := append([]map[string]any{{"role": "system", "content": m.System}}, m.history...)
 		m.mu.Unlock()
 		reply, err := m.chat(ctx, msgs)
@@ -159,6 +189,10 @@ func (m *TextMind) run(ctx context.Context, id int) {
 			return
 		}
 		m.mu.Lock()
+		if m.cancelled[id] {
+			m.mu.Unlock()
+			return
+		}
 		m.history = append(m.history, reply)
 		if len(m.history) > 40 {
 			m.history = m.history[len(m.history)-40:]
@@ -179,19 +213,25 @@ func (m *TextMind) run(ctx context.Context, id int) {
 			if s, ok := fn["arguments"].(string); ok {
 				_ = json.Unmarshal([]byte(s), &args)
 			}
+			m.mu.Lock()
+			if m.cancelled[id] {
+				m.mu.Unlock()
+				return
+			}
+			activity.running++
+			m.mu.Unlock()
 			m.deliver(MindEvent{Turn: id, Kind: MindTool, Text: name})
 			result := map[string]any{"status": "error", "text": "no such tool: " + name}
 			t0 := time.Now()
 			toolCtx := ctx
 			if f := m.Funcs[name]; f != nil {
-				turn := id
 				m.mu.Lock()
-				if m.cancelled[id] {
-					toolCtx = WithToolTurnWords(ctx, "")
-					turn = 0
-				}
+				cancelled := m.cancelled[id]
 				m.mu.Unlock()
-				toolCtx = withToolTrace(toolCtx, turn)
+				if cancelled {
+					return
+				}
+				toolCtx = withToolTrace(ctx, id)
 				result = f(toolCtx, args)
 			}
 			if m.Log != nil { // as the Live voice logs it: her screens and the SITL's monitors read it
@@ -200,6 +240,8 @@ func (m *TextMind) run(ctx context.Context, id int) {
 			b, _ := json.Marshal(result)
 			m.mu.Lock()
 			m.history = append(m.history, map[string]any{"role": "tool", "tool_call_id": call["id"], "content": string(b)})
+			activity.running--
+			activity.sent = time.Now()
 			m.mu.Unlock()
 		}
 	}

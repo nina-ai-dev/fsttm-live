@@ -32,6 +32,13 @@ type MindEvent struct {
 // ToolFunc answers one function call (synchronous tools: 3.1 Flash Live waits for them).
 type ToolFunc func(ctx context.Context, args map[string]any) map[string]any
 
+type voiceSession interface {
+	SendClientContent(genai.LiveClientContentInput) error
+	SendToolResponse(genai.LiveToolResponseInput) error
+	Receive() (*genai.LiveServerMessage, error)
+	Close() error
+}
+
 // Now is the clock her turns carry (a test sets it).
 var Now = time.Now
 
@@ -55,7 +62,7 @@ type Voice struct {
 
 	mu     sync.Mutex
 	wmu    sync.Mutex // one write at a time on the session's websocket: a turn and the tool answers (gorilla panics on two)
-	sess   *genai.Session
+	sess   voiceSession
 	gen    int
 	handle string
 	goAway bool
@@ -76,6 +83,7 @@ type turnRec struct {
 	id        int
 	words     string
 	cancelled bool
+	tools     toolActivity
 }
 
 func (v *Voice) config() *genai.LiveConnectConfig {
@@ -261,7 +269,28 @@ func (v *Voice) Cancel(id int) {
 	}
 }
 
-func (v *Voice) receive(ctx context.Context, s *genai.Session, gen int) {
+// Expire checks the reply deadline against the last tool result sent. If the reply timed
+// out, retire the ordered session so the next turn starts free of the outstanding request.
+func (v *Voice) Expire(id int, sent time.Time, budget time.Duration) (time.Duration, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, t := range v.open {
+		if t.id == id {
+			waited, expired := t.tools.expiry(sent, budget)
+			if expired {
+				v.Log("voice_timeout_reset", map[string]any{"turn": id, "open_turns": len(v.open), "discarded_resume_context": v.handle != ""})
+				v.handle = ""
+				v.closeLocked()
+			}
+			return waited, expired
+		}
+	}
+	// An open session that has settled this turn has already queued its completion event.
+	waited := time.Since(sent)
+	return waited, v.sess == nil && waited > budget
+}
+
+func (v *Voice) receive(ctx context.Context, s voiceSession, gen int) {
 	for {
 		m, err := s.Receive()
 		v.mu.Lock()
@@ -303,13 +332,12 @@ func (v *Voice) receive(ctx context.Context, s *genai.Session, gen int) {
 			}
 		}
 		if tc := m.ToolCall; tc != nil {
+			if cur != nil {
+				cur.tools.running += len(tc.FunctionCalls)
+			}
 			for _, fc := range tc.FunctionCalls {
 				deliver(MindEvent{Kind: MindTool, Text: fc.Name})
-				var turn int
-				if cur != nil && !cur.cancelled {
-					turn = cur.id
-				}
-				go v.callTool(withToolTrace(WithToolTurnWords(ctx, cur.personWords()), turn), s, fc)
+				go v.callTool(ctx, s, gen, cur, fc)
 			}
 		}
 		if m.UsageMetadata != nil {
@@ -353,10 +381,21 @@ func (t *turnRec) personWords() string {
 	return t.words
 }
 
-func (v *Voice) callTool(ctx context.Context, s *genai.Session, fc *genai.FunctionCall) {
+func (v *Voice) callTool(ctx context.Context, s voiceSession, gen int, turn *turnRec, fc *genai.FunctionCall) {
+	v.mu.Lock()
+	if gen != v.gen {
+		v.mu.Unlock()
+		return
+	}
+	active := turn != nil && !turn.cancelled
+	words := turn.personWords()
+	v.mu.Unlock()
 	t := time.Now()
 	var res map[string]any
-	if f := v.Funcs[fc.Name]; f != nil {
+	if !active {
+		res = map[string]any{"status": "cancelled", "text": "This turn has ended."}
+	} else if f := v.Funcs[fc.Name]; f != nil {
+		ctx = withToolTrace(WithToolTurnWords(ctx, words), turn.id)
 		res = f(ctx, fc.Args)
 	} else {
 		res = map[string]any{"error": "no such tool"}
@@ -366,15 +405,30 @@ func (v *Voice) callTool(ctx context.Context, s *genai.Session, fc *genai.Functi
 	// (2026-12-05, the SITL: "get the flat ready for the night" called two cards at once, and Nina panicked: concurrent
 	// write to websocket connection)
 	v.wmu.Lock()
-	s.SendToolResponse(genai.LiveToolResponseInput{FunctionResponses: []*genai.FunctionResponse{
+	err := s.SendToolResponse(genai.LiveToolResponseInput{FunctionResponses: []*genai.FunctionResponse{
 		{ID: fc.ID, Name: fc.Name, Response: res}}})
+	sent := time.Now()
 	v.wmu.Unlock()
+	if turn != nil {
+		v.mu.Lock()
+		if turn.tools.running > 0 {
+			turn.tools.running--
+			if err == nil && sent.After(turn.tools.sent) {
+				turn.tools.sent = sent
+			}
+		}
+		v.mu.Unlock()
+	}
 }
 
 // Close ends the session now (asleep); the next turn resumes it with the handle.
 func (v *Voice) Close() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	v.closeLocked()
+}
+
+func (v *Voice) closeLocked() {
 	if v.sess != nil {
 		v.gen++ // its receiver exits without reporting
 		v.sess.Close()
