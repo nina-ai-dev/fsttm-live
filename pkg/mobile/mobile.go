@@ -105,13 +105,19 @@ const startPage = "http://127.0.0.1:8771/?setup"
 // missing), else her panel. Called with mu held.
 func panel() string {
 	if setupMode && setupURL != "" {
-		if len(missingKeys()) > 0 {
-			return startPage
+		for _, k := range missingKeys() {
+			if !k.Optional || !startPassed { // an optional one (her place) is asked once: "Next: her setup" passes it
+				return startPage
+			}
 		}
 		return setupURL
 	}
 	return panelURL
 }
+
+// startPassed: the person went on from the start page to her setup, leaving its optional keys empty (until the app
+// restarts). Guarded by mu.
+var startPassed bool
 
 // missingKeys: the keys typed on the start page whose files are not there yet. Called with mu held.
 func missingKeys() []Key {
@@ -284,6 +290,13 @@ func Start(files, tz string, sp Speaker) (string, error) {
 		writeJSON(w, out)
 	})
 	m.HandleFunc("POST /api/keys", saveKeys)
+	m.HandleFunc("POST /api/onward", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		startPassed = true
+		p := panel()
+		mu.Unlock()
+		json.NewEncoder(w).Encode(map[string]string{"panel": p})
+	})
 	srv = &http.Server{Handler: m}
 	go srv.Serve(ln)
 	if persona != nil {

@@ -60,6 +60,15 @@ func TestHerSetupModesPage(t *testing.T) {
 	if p := Panel(); p != startPage {
 		t.Fatalf("her place missing: %q", p)
 	}
+	mu.Lock()
+	startPassed = true // "Next: her setup" with her place left empty: it is optional
+	mu.Unlock()
+	if p := Panel(); p != "http://127.0.0.1:8770/nina/setup.html" {
+		t.Fatalf("her place skipped: %q", p)
+	}
+	mu.Lock()
+	startPassed = false
+	mu.Unlock()
 	os.WriteFile(filepath.Join(d, "place"), []byte("48.85, 2.35\n"), 0o600)
 	if p := Panel(); p != "http://127.0.0.1:8770/nina/setup.html" {
 		t.Fatalf("her setup: %q", p)
