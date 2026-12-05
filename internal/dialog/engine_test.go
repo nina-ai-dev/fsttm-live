@@ -70,6 +70,8 @@ type rig struct {
 	told []bool // each "attention" to asleep: whether she was told
 	// each "turn" event's text (what her screens draw)
 	turnTexts []string
+	dones     []string // each reply_done's said
+	chunks    []string // each said event's text (her screens' live bubble)
 }
 
 func newRig(t *testing.T, cfg Config) *rig {
@@ -78,6 +80,12 @@ func newRig(t *testing.T, cfg Config) *rig {
 		r.evs = append(r.evs, k)
 		if k == "turn" {
 			r.turnTexts = append(r.turnTexts, f["text"].(string))
+		}
+		if k == "reply_done" {
+			r.dones = append(r.dones, f["said"].(string))
+		}
+		if k == "said" {
+			r.chunks = append(r.chunks, f["text"].(string))
 		}
 		if k == "attention" && f["awake"] == false {
 			r.told = append(r.told, f["told"] == true)
@@ -592,7 +600,7 @@ func TestSilentAfterTool(t *testing.T) {
 // a reply that timed out after a tool call: no follow-up (the model answered nothing; another turn
 // would only wait again)
 func TestNoFollowUpAfterTimeout(t *testing.T) {
-	r := newRig(t, Config{FollowUp: 10 * time.Second, ReplyTimeout: time.Millisecond})
+	r := newRig(t, Config{FollowUp: 10 * time.Second, ReplyTimeout: time.Millisecond, ToolTimeout: time.Millisecond})
 	r.utter("Nina, what alarms do I have")
 	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindTool, Text: "home_timers"})
 	time.Sleep(5 * time.Millisecond)
@@ -612,7 +620,7 @@ func TestASayWhileReplyingIsSaidAfter(t *testing.T) {
 		t.Fatalf("queued, not busy: %v", r.evs)
 	}
 	r.reply("")
-	if n := len(r.mind.turns); n != 2 || r.mind.turns[1] != "SAY: The night scene turned it off." {
+	if n := len(r.mind.turns); n != 2 || r.mind.turns[1] != sayLead+"The night scene turned it off." {
 		t.Fatalf("said after the reply: %q", r.mind.turns)
 	}
 	if r.has("silent_after_tool") {
@@ -1107,5 +1115,90 @@ func TestHerNameAloneHeardAfterItsEnd(t *testing.T) {
 	sp.hit = "NINA"
 	if r.e.onTick(); sp.hit == "" || r.e.Attn.Awake() {
 		t.Error("the tick took the open utterance's keyword")
+	}
+}
+
+// C (the Pixel, 2026-12-05, 21:41): a turn given up on (no_reply) resets her voice's session, its context kept: the
+// voice may never close that turn, and every later reply was taken for the one before and dropped. CONTROL: a reply
+// in time resets nothing.
+func TestNoReplyResetsHerSession(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, ReplyTimeout: time.Millisecond})
+	r.utter("Nina, what time is it")
+	r.reply("It is ten.")
+	r.e.onTick()
+	if r.mind.closed != 0 || r.has("mind_reset") {
+		t.Fatalf("CONTROL: a reply in time: closed %d %v", r.mind.closed, r.evs)
+	}
+	r.utter("Nina, go to sleep")
+	time.Sleep(3 * time.Millisecond)
+	r.e.onTick()
+	if !r.has("no_reply") || !r.has("mind_reset") || r.mind.closed != 1 {
+		t.Fatalf("no reply: closed %d %v", r.mind.closed, r.evs)
+	}
+}
+
+// A (and C's start): a slow tool's time is not a silence: no no_reply while it runs (ToolTimeout from its call);
+// CONTROL: no tool, the same wait is a no_reply.
+func TestASlowToolIsNotASilence(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, ReplyTimeout: time.Millisecond, ToolTimeout: time.Hour})
+	r.utter("Nina, why do you play the music")
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindTool, Text: "narrate"})
+	time.Sleep(3 * time.Millisecond)
+	r.e.onTick()
+	if r.has("no_reply") || !r.e.replying {
+		t.Fatalf("given up on during the tool: %v", r.evs)
+	}
+	r.reply("Let me look at what I did.")
+	r.utter("what time is it")
+	time.Sleep(3 * time.Millisecond)
+	r.e.onTick()
+	if !r.has("no_reply") {
+		t.Fatalf("CONTROL: no tool, no reply: %v", r.evs)
+	}
+}
+
+// A (the Pixel, 2026-12-05): her narration (a SAY line) reaches her voice in a form she does not read out, and a
+// "SAY:" label she reads out anyway is neither on her screens nor in what she said (nor quoted when she is cut).
+// CONTROL: a person's turn, and her own words starting "Say:" in a reply that is not a SAY line, are kept as they are.
+func TestHerNarrationHasNoSayLabel(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	r.e.onTyped("/say You moved on from jazz quickly.")
+	if got := r.mind.turns[len(r.mind.turns)-1]; strings.Contains(got, "SAY:") || !strings.HasSuffix(got, "You moved on from jazz quickly.") {
+		t.Fatalf("to her voice: %q", got)
+	}
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: "SAY"})
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: ": You moved on"})
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: " from jazz quickly."})
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindAudio, PCM: make([]byte, 4800)})
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindDone})
+	r.e.onSpkDone(true)
+	if d := r.dones[len(r.dones)-1]; d != "You moved on from jazz quickly." {
+		t.Fatalf("what she said: %q", d)
+	}
+	if all := strings.Join(r.chunks, ""); strings.Contains(all, "SAY") {
+		t.Fatalf("on her screens: %q", r.chunks)
+	}
+	r.utter("Nina, say: hello")
+	r.reply("Say: hello.")
+	if d := r.dones[len(r.dones)-1]; d != "Say: hello." {
+		t.Fatalf("CONTROL: her own words: %q", d)
+	}
+}
+
+// B (the Pixel, 2026-12-05): asleep, her name in a sentence about her is not a call: "I told my friend that Nina is
+// sleeping …" does not wake her. CONTROL: her name first, last, or set off by a comma wakes her.
+func TestAsleepHerNameMustAddressHer(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	r.utter("I told my friend that Nina is sleeping and still listening to me.")
+	if len(r.mind.turns) != 0 || r.e.Attn.Awake() {
+		t.Fatalf("woken by a sentence about her: %q", r.mind.turns)
+	}
+	for _, call := range []string{"Nina, what time is it?", "What time is it, Nina?", "Hey Nina what time is it",
+		"So, Nina, what time is it?", "Tell me, Nina, what time is it?"} {
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+		r.utter(call)
+		if len(r.mind.turns) != 1 {
+			t.Errorf("CONTROL: %q did not wake her", call)
+		}
 	}
 }

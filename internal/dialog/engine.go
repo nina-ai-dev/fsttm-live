@@ -13,6 +13,7 @@ package dialog
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -84,6 +85,9 @@ type Config struct {
 	FollowUp     time.Duration
 	AwakeFor     time.Duration // asleep again after this long without a turn
 	ReplyTimeout time.Duration // no audio this long after a turn: the floor is released
+	// ToolTimeout: after a tool call, no audio this long from it before the floor is released (0: 45 s); a slow tool's
+	// time is not a silence (her narrate tool took 13.7 to 24 s, the Pixel, 2026-12-05)
+	ToolTimeout time.Duration
 	// Fallback: a local voice for when her own cannot be reached (nil: none). Whatever voice the person chose, she
 	// says at once that she can't reach her voice (the user, 2026-11-30: a DNS failure left her name unanswered).
 	Fallback TTS
@@ -214,11 +218,14 @@ type Engine struct {
 	turnID    int  // the mind's id of that turn
 	mindDone  bool
 	audioOut  bool
-	toolUsed  bool // this reply called a tool
-	nudged    bool // this reply is the follow-up of a silent tool call: no second one
-	nudgeNext bool // send() is the follow-up's
-	whole     bool // the mind ended this reply itself: not closed, interrupted or given up on
-	cutShort  bool // the mind said this reply was interrupted
+	toolUsed  bool      // this reply called a tool
+	toolT     time.Time // its last tool call: a tool's time is not a silence (ToolTimeout)
+	sayTurn   bool      // this reply speaks a SAY line: her said text has no "SAY:" label
+	saidShown int       // the part of her said text her screens were given (a SAY label kept from them)
+	nudged    bool      // this reply is the follow-up of a silent tool call: no second one
+	nudgeNext bool      // send() is the follow-up's
+	whole     bool      // the mind ended this reply itself: not closed, interrupted or given up on
+	cutShort  bool      // the mind said this reply was interrupted
 	sentT     time.Time
 	firstT    time.Time
 	said      strings.Builder
@@ -693,6 +700,48 @@ const (
 	listenWords   = 2 * time.Second
 )
 
+// addressesHer: her name in the words is a call to her: first (after a greeting or a word such as "so" at most), last,
+// or set off by a comma or a question or exclamation mark ("…, Nina, what time is it?"). Not: "I told my friend that
+// Nina is sleeping".
+func (e *Engine) addressesHer(text string) bool {
+	ws := words(text)
+	lead := 0
+	for i, w := range ws {
+		if ok, _ := e.Attn.MatchWake(w); ok {
+			if i == lead || i == len(ws)-1 {
+				return true
+			}
+			if setOff(text, w) {
+				return true
+			}
+			continue
+		}
+		if i == lead && (greeting[w] || opener[w]) && lead < 2 {
+			lead++
+		}
+	}
+	return false
+}
+
+// opener: a word before her name that still makes it a call ("So Nina, …", "And Nina …", "Please Nina …").
+var opener = map[string]bool{"so": true, "and": true, "please": true, "well": true, "now": true, "yes": true, "no": true, "dear": true}
+
+// setOff: the word is followed by a comma, a question or an exclamation mark in the text (a vocative).
+func setOff(text, w string) bool {
+	low := strings.ToLower(text)
+	for i := 0; ; {
+		j := strings.Index(low[i:], w)
+		if j < 0 {
+			return false
+		}
+		k := i + j + len(w)
+		if k < len(low) && strings.ContainsRune(",?!", rune(low[k])) {
+			return true
+		}
+		i = k
+	}
+}
+
 // nameOnly: the words are her name, with a greeting at most ("Hey Nina.").
 func (e *Engine) nameOnly(text string) bool {
 	for _, w := range words(text) {
@@ -772,6 +821,11 @@ func (e *Engine) dispatch(text string, typed bool) {
 			e.Log("asleep_ignored", map[string]any{"text": text})
 			return
 		}
+		if !typed && !e.addressesHer(text) { // her name in a sentence about her is not a call (the Pixel, 2026-12-05: "I
+			// told my friend that Nina is sleeping" woke her)
+			e.Log("asleep_ignored", map[string]any{"text": text, "why": "her name, not addressed"})
+			return
+		}
 		e.Attn.OnUtterance(text)
 		e.awakeChanged()
 		e.sendWords(text, true)
@@ -841,8 +895,14 @@ func (e *Engine) send(text string) {
 	}
 	note := e.cutNote // for her, not the person's words: the log's "context", not its "text" (her screens draw the text)
 	turn := note + text
+	say := strings.HasPrefix(text, "SAY: ")
+	if say { // her narration, to speak as written: a form she does not read out (the Pixel, 2026-12-05: "SAY: You moved
+		// on…" was said, label and all, and kept as her words)
+		turn = note + sayLead + strings.TrimPrefix(text, "SAY: ")
+	}
 	e.cutNote = ""
 	e.beginReply()
+	e.sayTurn = say
 	id, err := e.mind.Turn(live.WithToolTurnWords(e.ctx, text), turn)
 	if err != nil {
 		e.Log("mind_error", map[string]any{"err": err.Error()})
@@ -871,8 +931,21 @@ func (e *Engine) beginReply() {
 		e.prevSaid = s
 	}
 	e.said.Reset()
+	e.saidShown = 0
 	e.localBuf.Reset()
 }
+
+// sayLead: how a SAY line reaches her voice (prompts: her narration, spoken exactly as written).
+const sayLead = "(Your narration: speak it now exactly as written below, with no label, introduction or summary.)\n"
+
+// maybeLabel: the words so far could still become a "SAY:" label ("S", "Say", "SAY ").
+func maybeLabel(s string) bool {
+	t := strings.ToLower(strings.TrimSpace(s))
+	return t == "" || strings.HasPrefix("say:", t) || t == "say"
+}
+
+// sayLabel: a "SAY:" label at the start of what she said, read out by her voice; never her words.
+var sayLabel = regexp.MustCompile(`^\s*(?i:say)\s*:\s*`)
 
 // say is a local phrase (TTS), used when the mind cannot be reached: the local voice, else the fallback.
 func (e *Engine) say(text string) {
@@ -924,13 +997,25 @@ func (e *Engine) onMind(m live.MindEvent) {
 		}
 	case live.MindSaid:
 		e.said.WriteString(m.Text)
-		e.Log("said", map[string]any{"text": m.Text})
+		if e.sayTurn { // a label she read out: not her words, on her screens or in what she said
+			if all := e.said.String(); sayLabel.MatchString(all) {
+				e.said.Reset()
+				e.said.WriteString(sayLabel.ReplaceAllString(all, ""))
+			}
+		}
 		if e.cfg.LocalVoice {
 			e.localBuf.WriteString(m.Text)
 			e.speakLocal(false)
 		}
+		// "SAY" so far in a SAY line: a label coming, maybe; shown once it is not
+		if shown := e.said.String(); !(e.sayTurn && e.saidShown == 0 && maybeLabel(shown)) {
+			if t := shown[min(e.saidShown, len(shown)):]; t != "" {
+				e.Log("said", map[string]any{"text": t})
+			}
+			e.saidShown = len(shown)
+		}
 	case live.MindTool:
-		e.toolUsed = true
+		e.toolUsed, e.toolT = true, time.Now()
 		e.Log("mind_tool", map[string]any{"name": m.Text})
 	case live.MindInterrupted:
 		e.cutShort = true
@@ -1214,13 +1299,33 @@ func (e *Engine) lateHit() {
 
 func (e *Engine) onTick() {
 	e.lateHit()
-	if e.replying && !e.audioOut && e.cfg.ReplyTimeout > 0 && time.Since(e.sentT) > e.cfg.ReplyTimeout {
+	if e.replying && !e.audioOut && e.cfg.ReplyTimeout > 0 && time.Since(e.sentT) > e.cfg.ReplyTimeout && !e.inTool() {
 		e.Log("no_reply", map[string]any{"waited_s": time.Since(e.sentT).Seconds()})
 		e.mind.Cancel(e.turnID)
+		// her session reset, its context kept (the next turn resumes it with its handle): the turn given up on may never
+		// be closed by the voice, and every later reply was then taken for the one before and dropped (the Pixel,
+		// 2026-12-05, 21:41: each turn no_reply, the session up, nothing else wrong)
+		if e.mind.Connected() {
+			e.mind.Close()
+			e.Log("mind_reset", map[string]any{"turn": e.turnID})
+		}
 		e.toolUsed = false // no answer at all, not a silent one: no follow-up to wait for as well
 		e.finishReply()
 	}
 	e.awakeChanged()
+}
+
+// inTool: a tool was called in this reply and its time (ToolTimeout from the call) is not over: no audio yet is not a
+// silence.
+func (e *Engine) inTool() bool {
+	if e.toolT.IsZero() || e.toolT.Before(e.sentT) {
+		return false
+	}
+	t := e.cfg.ToolTimeout
+	if t <= 0 {
+		t = 45 * time.Second
+	}
+	return time.Since(e.toolT) < t
 }
 
 func (e *Engine) awakeChanged() {

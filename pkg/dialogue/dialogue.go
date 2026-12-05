@@ -670,19 +670,47 @@ func firstNonZero(a, b float64) float64 {
 	return b
 }
 
-// RemoteMic: a remote microphone (her screen on a phone: the user, 2026-11-25, talk from the phone
-// while the room's is off, or from the room) is what she hears while on; turned on, she wakes, as
-// at the talk button (unless this start has the wake word: then her name wakes her). Off: the room's microphone again (as its switch says).
+// RemoteMic: a remote microphone (her screen on a phone: the user, 2026-11-25, talk from the phone while the room's is
+// off, or from the room) is what she hears while on; off: the room's microphone again (as its switch says).
+// It switches the microphone only (the maintainer, 2026-12-05: "mic on/off cleaned my request", "it's also impacting
+// the state"): she is not woken or put to sleep by it, and nothing heard is dropped. Turned off, what it sent last
+// is ended as a pause would end it (MicOffTail of silence), so a request already heard, or still being said, goes on
+// to her as heard so far.
 func (n *Dialogue) RemoteMic(on bool) {
-	if n.remoteMic.Swap(on) == on {
+	if n.remoteMic.Load() == on {
 		return
 	}
-	n.fmu.Lock()
-	n.rbuf = nil
-	n.fmu.Unlock()
+	if !on {
+		n.endRemote()
+	}
+	n.remoteMic.Store(on)
 	n.Ev.Ev("remote", map[string]any{"mic": on})
-	if on && !n.wakeOn { // with the wake word (her settings' choice): the microphone on, she listens for "Nina", asleep
-		n.Engine.Do((*dialog.Engine).Wake)
+}
+
+// MicOffTail: the silence that ends the remote microphone's last utterance when it is switched off (longer than the
+// endpointer's hang).
+var MicOffTail = 1500 * time.Millisecond
+
+// endRemote: the remote microphone's last part frame and MicOffTail of silence, given to the endpointer while it is
+// still the one heard (each frame waited for a moment: the tail is not dropped as a full queue's frames are).
+func (n *Dialogue) endRemote() {
+	const fb = audio.FrameLen * 2
+	n.fmu.Lock()
+	defer n.fmu.Unlock()
+	pcm := make([]byte, len(n.rbuf)+int(MicOffTail/(20*time.Millisecond))*fb)
+	copy(pcm, n.rbuf)
+	n.rbuf = nil
+	if n.fclosed || n.frames == nil {
+		return
+	}
+	for len(pcm) >= fb {
+		f := audio.Frame{PCM: pcm[:fb:fb]}
+		pcm = pcm[fb:]
+		select {
+		case n.frames <- f:
+		case <-time.After(100 * time.Millisecond):
+			return
+		}
 	}
 }
 
