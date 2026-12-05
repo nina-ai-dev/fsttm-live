@@ -28,6 +28,7 @@ type fakeMind struct {
 	cancelled   int
 	expired     []int
 	toolRunning bool
+	toolExpired bool
 	toolSent    time.Time
 	closed      int
 	context     []string
@@ -48,7 +49,11 @@ func (f *fakeMind) Expire(id int, sent time.Time, budget time.Duration) (time.Du
 		sent = f.toolSent
 	}
 	waited := time.Since(sent)
-	if f.toolRunning || waited <= budget {
+	if f.toolRunning && f.toolExpired {
+		f.expired = append(f.expired, id)
+		return 45 * time.Second, true
+	}
+	if f.toolRunning || budget == 0 || waited <= budget {
 		return waited, false
 	}
 	f.expired = append(f.expired, id)
@@ -636,6 +641,24 @@ func TestReplyTimeoutExpiresTheTurnBeforeTheNextNote(t *testing.T) {
 	}
 }
 
+func TestReplyTimeoutResetsAMindThatOnlySupportsCancel(t *testing.T) {
+	r := newRig(t, Config{Spoken: true, ReplyTimeout: time.Second})
+	r.e.mind = struct{ Mind }{r.mind}
+	r.e.onTyped("Find what time the bakery closes.")
+	old := r.e.turnID
+	r.e.onNote(Note{Level: Urgent, Text: "The tea timer is up."})
+	r.e.sentT = time.Now().Add(-2 * time.Second)
+	r.e.onTick()
+	if r.mind.cancelled != 1 || r.mind.closed != 1 {
+		t.Fatalf("timed-out session was not reset: cancelled %d, closed %d", r.mind.cancelled, r.mind.closed)
+	}
+	r.e.tryNote()
+	r.e.onMind(live.MindEvent{Turn: old, Kind: live.MindDone})
+	if len(r.mind.turns) != 2 || !r.e.replying || r.e.turnID == old {
+		t.Fatalf("old completion disturbed the next note: turns %q, replying %v", r.mind.turns, r.e.replying)
+	}
+}
+
 func TestReplyTimeoutAllowsAnInFlightTool(t *testing.T) {
 	r := newRig(t, Config{Spoken: true, ReplyTimeout: 10 * time.Second})
 	r.e.onTyped("Find what time the bakery closes.")
@@ -653,6 +676,19 @@ func TestReplyTimeoutAllowsAnInFlightTool(t *testing.T) {
 	r.reply("The bakery closes at six.")
 	if r.has("no_reply") || len(r.mind.expired) != 0 || r.spk.written == 0 || r.e.replying {
 		t.Fatal("the reply arrived within the budget after the tool result but did not play")
+	}
+}
+
+func TestToolDeadlineRemainsActiveAfterSpokenPrelude(t *testing.T) {
+	r := newRig(t, Config{Spoken: true, ReplyTimeout: 10 * time.Second})
+	r.e.onTyped("Find what time the bakery closes.")
+	id := r.e.turnID
+	r.e.onMind(live.MindEvent{Turn: id, Kind: live.MindAudio, PCM: make([]byte, 4800)})
+	r.e.onMind(live.MindEvent{Turn: id, Kind: live.MindTool, Text: "lookup"})
+	r.mind.toolRunning, r.mind.toolExpired = true, true
+	r.e.onTick()
+	if r.e.replying || r.spk.cuts != 1 || len(r.mind.expired) != 1 || r.mind.expired[0] != id {
+		t.Fatalf("the spoken prelude prevented timeout: replying %v cuts %d expired %v", r.e.replying, r.spk.cuts, r.mind.expired)
 	}
 }
 

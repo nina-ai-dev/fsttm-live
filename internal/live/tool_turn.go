@@ -91,15 +91,38 @@ func toolLogFields(ctx context.Context, event map[string]any) map[string]any {
 	return event
 }
 
+const toolTimeout = 45 * time.Second
+
 type toolActivity struct {
 	running int
+	started time.Time
 	sent    time.Time
 }
 
+func (a *toolActivity) start(n int) {
+	if a.running == 0 && n > 0 {
+		a.started = Now()
+	}
+	a.running += n
+}
+
+func (a *toolActivity) finish(sent time.Time) {
+	if a.running > 0 {
+		a.running--
+		if sent.After(a.sent) {
+			a.sent = sent
+		}
+	}
+}
+
 func (a toolActivity) expiry(since time.Time, budget time.Duration) (time.Duration, bool) {
+	if a.running > 0 {
+		waited := Now().Sub(a.started)
+		return waited, waited >= toolTimeout
+	}
 	if a.sent.After(since) {
 		since = a.sent
 	}
-	waited := time.Since(since)
-	return waited, a.running == 0 && waited > budget
+	waited := Now().Sub(since)
+	return waited, budget > 0 && waited >= budget
 }

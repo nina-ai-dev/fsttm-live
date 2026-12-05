@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -74,6 +76,89 @@ func TestAStageDirectionIsNotSaid(t *testing.T) {
 		"Done (the lamp).": false, "It is off (you asked) and stays off (for now).": false} {
 		if stageDirection(s) != want {
 			t.Errorf("%q: %v", s, !want)
+		}
+	}
+}
+
+func TestTextMindExpiresAToolAndDropsTheIncompleteExchange(t *testing.T) {
+	const oldQuestion = "the unfinished question"
+	const nextQuestion = "the next question"
+	const previousAnswer = "the previous answer"
+	requests := make(chan string, 3)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Messages []map[string]any }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		message, _ := body.Messages[len(body.Messages)-1]["content"].(string)
+		if strings.Contains(message, oldQuestion) {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"stalled","function":{"name":"lookup","arguments":"{}"}}]}}]}`))
+			return
+		}
+		all, _ := json.Marshal(body.Messages)
+		requests <- string(all)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"fresh answer"}}]}`))
+	}))
+	defer server.Close()
+	start := time.Now()
+	var elapsed atomic.Int64
+	clock := Now
+	Now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
+	t.Cleanup(func() { Now = clock })
+	begun := make(chan struct{})
+	cancelled := make(chan struct{})
+	out := make(chan MindEvent, 8)
+	m := &TextMind{
+		URL: server.URL, Model: "test", connected: true, key: "test", Out: out, cancelled: make(map[int]bool),
+		history: []map[string]any{{"role": "user", "content": "previous question"}, {"role": "assistant", "content": previousAnswer}},
+		Funcs: map[string]ToolFunc{"lookup": func(ctx context.Context, _ map[string]any) map[string]any {
+			close(begun)
+			<-ctx.Done()
+			close(cancelled)
+			return map[string]any{"result": "late result"}
+		}},
+	}
+	id, err := m.Turn(context.Background(), oldQuestion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-begun:
+	case <-time.After(time.Second):
+		t.Fatal("tool did not start")
+	}
+	elapsed.Store(int64(45 * time.Second))
+	if _, expired := m.Expire(id, start, 0); !expired {
+		t.Fatal("the stalled tool survived its deadline")
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("tool context was not cancelled")
+	}
+	succeeding, err := m.Turn(context.Background(), nextQuestion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case request := <-requests:
+		if strings.Contains(request, oldQuestion) || strings.Contains(request, "late result") ||
+			strings.Contains(request, "tool_calls") || !strings.Contains(request, previousAnswer) ||
+			!strings.Contains(request, nextQuestion) {
+			t.Fatalf("the next request has the wrong history: %s", request)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the next turn did not reach the model")
+	}
+	for _, kind := range []MindKind{MindTool, MindSaid, MindDone} {
+		select {
+		case e := <-out:
+			if e.Kind != kind || (kind != MindTool && e.Turn != succeeding) {
+				t.Fatalf("unexpected event after timeout: %+v", e)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("the next reply did not complete")
 		}
 	}
 }

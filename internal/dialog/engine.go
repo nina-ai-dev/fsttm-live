@@ -37,7 +37,8 @@ type Mind interface {
 	Connected() bool
 }
 
-// Models with tools decide the deadline atomically with tool dispatch and result delivery.
+// Models with tools decide deadlines atomically with dispatch and result delivery.
+// A zero reply budget leaves only the tool deadline active.
 type expiringMind interface {
 	Expire(turn int, sent time.Time, budget time.Duration) (waited time.Duration, expired bool)
 }
@@ -1252,15 +1253,24 @@ func (e *Engine) lateHit() {
 
 func (e *Engine) onTick() {
 	e.lateHit()
-	if e.replying && !e.audioOut && e.cfg.ReplyTimeout > 0 && time.Since(e.sentT) > e.cfg.ReplyTimeout {
-		waited, expired := time.Since(e.sentT), true
+	if e.replying && !e.mindDone && e.cfg.ReplyTimeout > 0 {
+		waited, expired := time.Since(e.sentT), false
 		if mind, ok := e.mind.(expiringMind); ok {
-			waited, expired = mind.Expire(e.turnID, e.sentT, e.cfg.ReplyTimeout)
-		} else {
+			budget := e.cfg.ReplyTimeout
+			if e.audioOut {
+				budget = 0
+			}
+			waited, expired = mind.Expire(e.turnID, e.sentT, budget)
+		} else if !e.audioOut && waited > e.cfg.ReplyTimeout {
 			e.mind.Cancel(e.turnID)
+			e.mind.Close()
+			expired = true
 		}
 		if expired {
 			e.Log("no_reply", map[string]any{"waited_s": waited.Seconds()})
+			if e.audioOut {
+				e.spk.Cut()
+			}
 			e.toolUsed = false // no answer at all, not a silent one: no follow-up to wait for as well
 			e.finishReply()
 		}

@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"io"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -76,6 +77,135 @@ func TestExpiredVoiceSessionCannotHoldTheNextTurn(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("next turn did not receive a reply")
+	}
+}
+
+func TestRetainingAnExpiredHandleAllowsAStaleCompletionOnTheNextSession(t *testing.T) {
+	for _, control := range []bool{true, false} {
+		ctx := context.Background()
+		out := make(chan MindEvent, 4)
+		old := &testVoiceSession{}
+		v := &Voice{sess: old, gen: 1, handle: "stalled", Out: out, Log: func(string, map[string]any) {}}
+		oldID, err := v.Turn(ctx, "question that times out")
+		if err != nil {
+			t.Fatal(err)
+		}
+		handle := v.handle
+		if _, expired := v.Expire(oldID, time.Now().Add(-11*time.Second), 10*time.Second); !expired {
+			t.Fatal("the first turn should have expired")
+		}
+		if control {
+			v.handle = handle
+		}
+		// The provider fixture can replay unfinished output on a resumed connection.
+		// Its payload has no id that the local turn FIFO can use to reject it.
+		next := &testVoiceSession{in: make(chan *genai.LiveServerMessage, 2)}
+		if v.config().SessionResumption.Handle != "" {
+			next.in <- &genai.LiveServerMessage{ServerContent: &genai.LiveServerContent{
+				OutputTranscription: &genai.Transcription{Text: "stale answer"}, TurnComplete: true,
+			}}
+		}
+		next.in <- &genai.LiveServerMessage{ServerContent: &genai.LiveServerContent{
+			OutputTranscription: &genai.Transcription{Text: "fresh answer"}, TurnComplete: true,
+		}}
+		close(next.in)
+		v.sess = next
+		id, err := v.Turn(ctx, "new question")
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.receive(ctx, next, v.gen)
+		want := "fresh answer"
+		if control {
+			want = "stale answer"
+		}
+		select {
+		case e := <-out:
+			if e.Turn != id || e.Kind != MindSaid || e.Text != want {
+				t.Fatalf("resume control=%v, got %+v, want %q", control, e, want)
+			}
+		default:
+			t.Fatal("the new session did not deliver an answer")
+		}
+	}
+}
+
+func TestVoiceExpiryDiscardsTheHandleWhenTheSessionJustClosed(t *testing.T) {
+	v := &Voice{handle: "last handle", Log: func(string, map[string]any) {}}
+	if _, expired := v.Expire(1, time.Now().Add(-11*time.Second), 10*time.Second); !expired || v.handle != "" {
+		t.Fatal("the stalled turn left a resumable handle after the session closed")
+	}
+}
+
+func TestVoiceExpiresAnOutstandingToolAtFortyFiveSeconds(t *testing.T) {
+	const replyBudget = 10 * time.Second
+	ctx := context.Background()
+	start := time.Now()
+	var elapsed atomic.Int64
+	clock := Now
+	Now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
+	t.Cleanup(func() { Now = clock })
+	s := &testVoiceSession{in: make(chan *genai.LiveServerMessage, 1), sent: make(chan *genai.FunctionResponse, 1)}
+	defer close(s.in)
+	begun := make(chan struct{})
+	cancelled := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	finished := make(chan struct{})
+	defer func() {
+		select {
+		case <-finished:
+		case <-time.After(time.Second):
+		}
+	}()
+	v := &Voice{sess: s, gen: 1, handle: "waiting", Out: make(chan MindEvent, 4),
+		Log: func(kind string, _ map[string]any) {
+			if kind == "tool" {
+				close(finished)
+			}
+		},
+		Funcs: map[string]ToolFunc{"lookup": func(ctx context.Context, _ map[string]any) map[string]any {
+			close(begun)
+			select {
+			case <-ctx.Done():
+				close(cancelled)
+			case <-release:
+			}
+			return map[string]any{"result": "late"}
+		}}}
+	id, err := v.Turn(ctx, "Look that up.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go v.receive(ctx, s, 1)
+	s.in <- &genai.LiveServerMessage{ToolCall: &genai.LiveServerToolCall{FunctionCalls: []*genai.FunctionCall{{Name: "lookup"}}}}
+	select {
+	case <-begun:
+	case <-time.After(time.Second):
+		t.Fatal("tool did not start")
+	}
+	elapsed.Store(int64(44 * time.Second))
+	if _, expired := v.Expire(id, start, replyBudget); expired {
+		t.Fatal("the reply deadline ended a tool with budget remaining")
+	}
+	elapsed.Store(int64(45 * time.Second))
+	if waited, expired := v.Expire(id, start, replyBudget); !expired || waited != 45*time.Second || v.Connected() {
+		t.Fatalf("a stalled tool left the voice busy after %v, expired=%v", waited, expired)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("the stalled tool's context was not cancelled")
+	}
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("the cancelled tool did not finish")
+	}
+	select {
+	case <-s.sent:
+		t.Fatal("a late result was sent to the retired session")
+	case <-time.After(20 * time.Millisecond):
 	}
 }
 
