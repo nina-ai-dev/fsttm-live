@@ -6,24 +6,16 @@
 //
 // The persona's dialogue (SetPersona) is fsttm-live's own: the app's mic is its remote microphone
 // (RemoteFrame, on while the app is in front: Listen), her voice its remote listener (RemoteVoice,
-// streamed to Speaker.Voice), her panel the web plugin's page on 127.0.0.1:8770. The proof page
-// (127.0.0.1:8771: a level meter, a 3 s echo, the persona's checks, the Go heap) stays for checking.
+// streamed to Speaker.Voice), her panel the web plugin's page on 127.0.0.1:8770. The app opens her own pages only
+// (the maintainer, 2026-12-05): her setup's guide in her setup mode, else her panel. The plain start page and the
+// developer page (127.0.0.1:8771: keys typed, a level meter, an echo, checks) are gone; her place for the weather is a
+// step of her own setup.
 package mobile
 
 import (
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"math"
-	"mime"
-	"net"
-	"net/http"
-	"os"
-	"path/filepath"
-	"runtime"
-	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -76,7 +68,7 @@ func SetPanel(url string) {
 }
 
 // Her setup mode (PROTOTYPE s-5621d2ba "gemini-without-paste"): a persona that starts without its keys runs its panel
-// and its guided setup only (nina-live's App.SetupOnly), and the app shows that guide instead of the bare key form.
+// and its guided setup only (nina-live's App.SetupOnly), and the app shows that guide.
 var (
 	setupURL  string // the guide's page (SetSetupPanel)
 	setupMode bool   // this start of the persona is its setup mode (SetupMode)
@@ -89,45 +81,20 @@ func SetSetupPanel(url string) {
 	setupURL = url
 }
 
+// panel is the page to open now: her setup's guide in her setup mode, else her panel. Called with mu held.
+func panel() string {
+	if setupMode && setupURL != "" {
+		return setupURL
+	}
+	return panelURL
+}
+
 // SetupMode is told by the persona as it starts: on, it runs for its guided setup only (no keys yet); its setup's
 // restart (the app's app.restart) starts it again whole.
 func SetupMode(on bool) {
 	mu.Lock()
 	defer mu.Unlock()
 	setupMode = on
-}
-
-// startPage: this page's address with the persona in its setup mode: what is still missing of the keys typed here
-// (optional ones: her place) first, then on to her setup
-const startPage = "http://127.0.0.1:8771/?setup"
-
-// panel is the page to open now: her setup's guide in her setup mode (the start page first while a key typed there is
-// missing), else her panel. Called with mu held.
-func panel() string {
-	if setupMode && setupURL != "" {
-		for _, k := range missingKeys() {
-			if !k.Optional || !startPassed { // an optional one (her place) is asked once: "Next: her setup" passes it
-				return startPage
-			}
-		}
-		return setupURL
-	}
-	return panelURL
-}
-
-// startPassed: the person went on from the start page to her setup, leaving its optional keys empty (until the app
-// restarts). Guarded by mu.
-var startPassed bool
-
-// missingKeys: the keys typed on the start page whose files are not there yet. Called with mu held.
-func missingKeys() []Key {
-	var out []Key
-	for _, k := range keys {
-		if _, err := os.Stat(filepath.Join(dir, k.Path)); err != nil {
-			out = append(out, k)
-		}
-	}
-	return out
 }
 
 // Device is implemented in Java: the device's own actions, a fixed list the app knows (radio.play
@@ -199,110 +166,35 @@ var (
 	checks  = map[string]func(dir string) string{}
 	dir     string
 	speaker Speaker
-	srv     *http.Server
-	level   struct {
-		RMS, Peak float64
-		Frames    int64
-		At        time.Time
-	}
-	rec struct {
-		want int
-		buf  []byte
-		done chan struct{}
-	}
+	started bool // Start ran in this process (a new Activity: the persona runs on)
 )
 
-// Register adds a persona's check, shown as a button on the page (called from its init).
+// Register adds a persona's check (called from its init). The page that showed them is gone; they are kept for a
+// developer item of her own settings.
 func Register(name string, fn func(dir string) string) {
 	mu.Lock()
 	defer mu.Unlock()
 	checks[name] = fn
 }
 
-// Start serves the proof page on 127.0.0.1:8771, starts the persona, and returns the page's URL;
-// files is the app's files directory, tz the device's time zone (Go on Android is in UTC unless
-// told: she said "five past six" at 20:05, 2026-11-27).
+// Start starts the persona and returns "" (the page the app opens is Panel's, once Status is running); files is the
+// app's files directory, tz the device's time zone (Go on Android is in UTC unless told: she said "five past six" at
+// 20:05, 2026-11-27). No page of its own is served.
 func Start(files, tz string, sp Speaker) (string, error) {
 	mu.Lock()
 	defer mu.Unlock()
-	if srv != nil { // a new Activity in the same process: the persona runs on; its voice goes to the new speaker
+	if started { // a new Activity in the same process: the persona runs on; its voice goes to the new speaker
 		speaker = sp
-		return "http://127.0.0.1:8771/", nil
+		return "", nil
 	}
 	if loc, err := time.LoadLocation(tz); err == nil && tz != "" {
 		time.Local = loc
 	}
-	dir, speaker = files, sp
-	ln, err := net.Listen("tcp", "127.0.0.1:8771")
-	if err != nil {
-		return "", err
-	}
-	m := http.NewServeMux()
-	m.HandleFunc("/", page)
-	m.HandleFunc("/api/level", func(w http.ResponseWriter, _ *http.Request) {
-		mu.Lock()
-		l := level
-		mu.Unlock()
-		var ms runtime.MemStats
-		runtime.ReadMemStats(&ms)
-		writeJSON(w, map[string]any{"rms": l.RMS, "peak": l.Peak, "frames": l.Frames, "live": time.Since(l.At) < time.Second,
-			"heap_mb": float64(ms.HeapAlloc) / 1e6, "sys_mb": float64(ms.Sys) / 1e6, "goroutines": runtime.NumGoroutine()})
-	})
-	m.HandleFunc("/api/echo", echo)
-	m.HandleFunc("/api/status", func(w http.ResponseWriter, _ *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		st := map[string]any{"status": status, "panel": panel(), "listening": listenOn}
-		if setupMode && setupURL != "" {
-			st["setup"] = setupURL // her guide, after the start page's keys
-		}
-		writeJSON(w, st)
-	})
-	m.HandleFunc("/api/checks", func(w http.ResponseWriter, _ *http.Request) {
-		mu.Lock()
-		var names []string
-		for n := range checks {
-			names = append(names, n)
-		}
-		mu.Unlock()
-		sort.Strings(names)
-		writeJSON(w, names)
-	})
-	m.HandleFunc("/api/check", func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		fn := checks[r.URL.Query().Get("name")]
-		d := dir
-		mu.Unlock()
-		if fn == nil {
-			http.Error(w, "no such check", 404)
-			return
-		}
-		writeJSON(w, map[string]string{"result": fn(d)})
-	})
-	m.HandleFunc("GET /api/keys", func(w http.ResponseWriter, _ *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		out := []map[string]any{}
-		for _, k := range keys {
-			_, err := os.Stat(filepath.Join(dir, k.Path))
-			out = append(out, map[string]any{"name": k.Name, "label": k.Label, "optional": k.Optional, "set": err == nil})
-		}
-		writeJSON(w, out)
-	})
-	m.HandleFunc("POST /api/keys", saveKeys)
-	m.HandleFunc("POST /api/onward", func(w http.ResponseWriter, _ *http.Request) {
-		mu.Lock()
-		startPassed = true
-		p := panel()
-		mu.Unlock()
-		json.NewEncoder(w).Encode(map[string]string{"panel": p})
-	})
-	srv = &http.Server{Handler: m}
-	go srv.Serve(ln)
+	dir, speaker, started = files, sp, true
 	if persona != nil {
 		startPersona()
 	}
-	return "http://127.0.0.1:8771/", nil
+	return "", nil
 }
 
 // startPersona runs the persona (again, after a failed start: a key just given). Called with mu held.
@@ -310,60 +202,6 @@ func startPersona() {
 	ctx, c := context.WithCancel(context.Background())
 	cancel, status, setupMode = c, "starting", false
 	go run(ctx, persona, dir, speaker)
-}
-
-// Key is a credential file the persona needs, under the app's files (the user types it on the
-// start page; it never leaves the device's private storage).
-type Key struct {
-	Name, Label, Path string
-	Optional          bool
-}
-
-var keys []Key
-
-// SetKeys registers the persona's credential files (from its package's init).
-func SetKeys(k ...Key) {
-	mu.Lock()
-	defer mu.Unlock()
-	keys = k
-}
-
-// saveKeys writes the keys given ({name: value}), 0600, then starts the persona again if it had failed.
-func saveKeys(w http.ResponseWriter, r *http.Request) {
-	// JSON only: a page elsewhere on the device (a form's or a fetch's text/plain, which needs no preflight) cannot
-	// write her keys through 127.0.0.1; application/json from another origin needs a preflight this server never answers
-	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
-		http.Error(w, "Content-Type: application/json", http.StatusUnsupportedMediaType)
-		return
-	}
-	var in map[string]string
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		http.Error(w, "a JSON object of keys", 400)
-		return
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	saved := 0
-	for _, k := range keys {
-		v := strings.TrimSpace(in[k.Name])
-		if v == "" {
-			continue
-		}
-		p := filepath.Join(dir, k.Path)
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			http.Error(w, err.Error(), 500)
-			return
-		}
-		if err := os.WriteFile(p, []byte(v+"\n"), 0o600); err != nil {
-			http.Error(w, err.Error(), 500)
-			return
-		}
-		saved++
-	}
-	if saved > 0 && strings.HasPrefix(status, "error") && persona != nil {
-		startPersona()
-	}
-	writeJSON(w, map[string]any{"saved": saved, "status": status})
 }
 
 // run starts the persona's dialogue and runs it until the app stops it.
@@ -420,95 +258,29 @@ func Listen(on bool) {
 func Status() string { mu.Lock(); defer mu.Unlock(); return status }
 
 // Panel is the page the app opens once the persona runs (SetPanel's, else the web plugin's panel; in its setup mode
-// its setup's page, SetSetupPanel's, after the start page while a key typed there is missing).
+// its setup's page, SetSetupPanel's).
 func Panel() string { mu.Lock(); defer mu.Unlock(); return panel() }
 
-// Stop ends the page's server and the persona (the process ending; an Activity's end does not call it).
+// Stop ends the persona (the process ending; an Activity's end does not call it).
 func Stop() {
 	mu.Lock()
 	defer mu.Unlock()
-	if srv != nil {
-		srv.Close()
-		srv = nil
-	}
+	started = false
 	if cancel != nil {
 		cancel()
 		cancel = nil
 	}
 }
 
-// Mic takes a chunk of the mic's PCM (s16le mono at Rate): its level, and the echo's recording.
+// Mic takes a chunk of the mic's PCM (s16le mono at Rate): the persona hears it, in order.
 func Mic(pcm []byte) {
-	n := len(pcm) / 2
-	if n == 0 {
+	if len(pcm) < 2 {
 		return
-	}
-	var sum, peak float64
-	for i := 0; i < n; i++ {
-		v := float64(int16(binary.LittleEndian.Uint16(pcm[2*i:]))) / 32768
-		sum += v * v
-		peak = math.Max(peak, math.Abs(v))
 	}
 	mu.Lock()
 	d := dlg
-	if rec.want > 0 { // not while the echo records
-		d = nil
-	}
 	mu.Unlock()
-	if d != nil { // the persona hears it, in order
+	if d != nil {
 		d.RemoteFrame(pcm)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	level.RMS, level.Peak, level.Frames, level.At = math.Sqrt(sum/float64(n)), peak, level.Frames+int64(n), time.Now()
-	if rec.want > 0 {
-		rec.buf = append(rec.buf, pcm...)
-		if len(rec.buf) >= rec.want {
-			rec.want = 0
-			close(rec.done)
-		}
-	}
-}
-
-// echo records 3 s from the mic and plays it back through the speaker.
-func echo(w http.ResponseWriter, _ *http.Request) {
-	mu.Lock()
-	if rec.want > 0 {
-		mu.Unlock()
-		http.Error(w, "already recording", 409)
-		return
-	}
-	rec.want, rec.buf, rec.done = 3*Rate*2, nil, make(chan struct{})
-	done, sp := rec.done, speaker
-	mu.Unlock()
-	select {
-	case <-done:
-	case <-time.After(6 * time.Second):
-		mu.Lock()
-		rec.want = 0
-		mu.Unlock()
-		http.Error(w, "no mic audio (is the app in front, the mic permitted?)", 504)
-		return
-	}
-	mu.Lock()
-	pcm := rec.buf
-	mu.Unlock()
-	if sp != nil {
-		sp.Play(pcm)
-	}
-	writeJSON(w, map[string]any{"played_s": float64(len(pcm)) / 2 / Rate})
-}
-
-func writeJSON(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(v)
-}
-
-func page(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprint(w, pageHTML)
 }
