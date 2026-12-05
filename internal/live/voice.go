@@ -54,6 +54,7 @@ type Voice struct {
 	Log       func(string, map[string]any)
 
 	mu     sync.Mutex
+	wmu    sync.Mutex // one write at a time on the session's websocket: a turn and the tool answers (gorilla panics on two)
 	sess   *genai.Session
 	gen    int
 	handle string
@@ -238,7 +239,10 @@ func (v *Voice) Turn(ctx context.Context, text string) (int, error) {
 		turns = append(turns, &genai.Content{Role: "user", Parts: []*genai.Part{{Text: now}}})
 	}
 	turns = append(turns, &genai.Content{Role: "user", Parts: []*genai.Part{{Text: text}}})
-	if err := v.sess.SendClientContent(genai.LiveClientContentInput{Turns: turns, TurnComplete: &tc}); err != nil {
+	v.wmu.Lock()
+	err := v.sess.SendClientContent(genai.LiveClientContentInput{Turns: turns, TurnComplete: &tc})
+	v.wmu.Unlock()
+	if err != nil {
 		return 0, err
 	}
 	v.open = append(v.open, &turnRec{id: v.nextID})
@@ -346,8 +350,13 @@ func (v *Voice) callTool(ctx context.Context, s *genai.Session, fc *genai.Functi
 		res = map[string]any{"error": "no such tool"}
 	}
 	v.Log("tool", map[string]any{"name": fc.Name, "args": fc.Args, "result": res, "ms": time.Since(t).Milliseconds()})
+	// one write at a time: several calls of one message answer in their own goroutines, and a turn may be sent meanwhile
+	// (2026-12-05, the SITL: "get the flat ready for the night" called two cards at once, and Nina panicked: concurrent
+	// write to websocket connection)
+	v.wmu.Lock()
 	s.SendToolResponse(genai.LiveToolResponseInput{FunctionResponses: []*genai.FunctionResponse{
 		{ID: fc.ID, Name: fc.Name, Response: res}}})
+	v.wmu.Unlock()
 }
 
 // Close ends the session now (asleep); the next turn resumes it with the handle.
