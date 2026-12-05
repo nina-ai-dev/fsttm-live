@@ -27,7 +27,7 @@ type TextMind struct {
 	// (HTTP 429, 5xx: Gemini's "high demand", a free tier's rate): google:gemini-3.8-flash,gemini-3.7-flash
 	// (2026-11-28, the user: the acceptance on Gemini Flash with fallbacks on other Gemini models)
 	Fallbacks []string
-	KeyFile   string // the key's file: a bare key, or KEY=… lines (OPENROUTER_API_KEY)
+	KeyFile   string // the key's file: a bare key, or KEY=… lines (OPENROUTER_API_KEY); "": none (a local model: Ollama)
 	System    string
 	Tools     []*genai.Tool
 	Funcs     map[string]ToolFunc
@@ -45,9 +45,14 @@ type TextMind struct {
 
 // Connect reads the key (no session to open).
 func (m *TextMind) Connect(ctx context.Context) error {
-	b, err := os.ReadFile(m.KeyFile)
-	if err != nil {
-		return fmt.Errorf("text mind: the key: %w", err)
+	var b []byte
+	if m.KeyFile != "" {
+		var err error
+		if b, err = os.ReadFile(m.KeyFile); err != nil {
+			return fmt.Errorf("text mind: the key: %w", err)
+		}
+	} else {
+		b = []byte("ollama") // a local endpoint takes any key
 	}
 	k := strings.TrimSpace(string(b))
 	for _, l := range strings.Split(k, "\n") {

@@ -836,8 +836,9 @@ func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) 
 func (n *Dialogue) StartPlugins(ctx context.Context) error { return plugin.Start(ctx, n.Cfg, n) }
 
 // textMind: a mind without a voice, models.mind as PROVIDER:MODEL[,FALLBACK…]: openrouter (its key
-// default ~/.config/nina/openrouter.env) or google (Gemini's OpenAI-compatible endpoint, the AI Studio key:
-// models.mind_key, else the config's key). Anything else is a Live model.
+// default ~/.config/nina/openrouter.env), google (Gemini's OpenAI-compatible endpoint, the AI Studio key:
+// models.mind_key, else the config's key) or ollama (this machine's, OLLAMA_BASE_URL or 127.0.0.1:11434; no key:
+// the SITL on a local model, 2026-12-05). Anything else is a Live model.
 func textMind(cfg *config.Config) (url, key string, models []string, ok bool) {
 	p, m, found := strings.Cut(cfg.Models.Mind, ":")
 	if !found {
@@ -848,6 +849,12 @@ func textMind(cfg *config.Config) (url, key string, models []string, ok bool) {
 		url, key = "https://openrouter.ai/api/v1/chat/completions", "~/.config/nina/openrouter.env"
 	case "google":
 		url, key = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", cfg.Key
+	case "ollama":
+		base := os.Getenv("OLLAMA_BASE_URL")
+		if base == "" {
+			base = "http://127.0.0.1:11434/v1"
+		}
+		url, key = strings.TrimRight(base, "/")+"/chat/completions", ""
 	default:
 		return "", "", nil, false
 	}
