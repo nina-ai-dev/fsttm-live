@@ -76,9 +76,19 @@ type earsCmd struct {
 }
 
 type earsText struct {
-	gen  int
-	text string
-	err  error
+	gen     int
+	text    string
+	interim bool // InterimInputTranscription (else InputTranscription)
+	err     error
+}
+
+// rawText is one transcript as the model sent it, for the ears_raw log: ms after the utterance's start, i interim
+// (else final), its text. What the ears made of an utterance can only be judged against these (the maintainer,
+// 2026-12-05: of three sentences, only the last reached her).
+type rawText struct {
+	Ms int64  `json:"ms"`
+	I  bool   `json:"i,omitempty"`
+	T  string `json:"t"`
 }
 
 func (e *Ears) Begin(seq int)    { e.cmds <- earsCmd{kind: 0, seq: seq} }
@@ -124,9 +134,9 @@ func (e *Ears) connect(ctx context.Context, gen int, texts chan<- earsText) (*ge
 			if sc == nil {
 				continue
 			}
-			for _, tr := range []*genai.Transcription{sc.InterimInputTranscription, sc.InputTranscription} {
+			for i, tr := range []*genai.Transcription{sc.InterimInputTranscription, sc.InputTranscription} {
 				if tr != nil && tr.Text != "" {
-					texts <- earsText{gen: gen, text: tr.Text}
+					texts <- earsText{gen: gen, text: tr.Text, interim: i == 0}
 				}
 			}
 		}
@@ -212,7 +222,15 @@ func (e *Ears) loop(ctx context.Context) {
 		lastEcho   string
 		refused    bool // the utterance's text so far is a refusal
 		freshMode  bool // this session's transcriber begins each utterance anew: its text is all of it
+		raw        []rawText
+		began      time.Time
 	)
+	logRaw := func(kind string) { // the utterance's transcripts as the model sent them, once
+		if len(raw) > 0 {
+			e.Log(kind, map[string]any{"seq": seq, "texts": raw, "final": final})
+			raw = nil
+		}
+	}
 	seg := func() string {
 		var s string
 		if freshMode {
@@ -265,6 +283,7 @@ func (e *Ears) loop(ctx context.Context) {
 			e.Log("final_from_interim", map[string]any{"seq": seq, "text": final,
 				"base_len": len(base), "full_len": len(full), "base_tail": tail(base), "full_tail": tail(full)})
 		}
+		logRaw("ears_raw")
 		e.Out <- h
 	}
 	for {
@@ -288,7 +307,9 @@ func (e *Ears) loop(ctx context.Context) {
 				// fresh mode is the utterance's, not the session's: once on for good, an accumulating
 				// transcriber's later utterances each carried all the session's text before them (the
 				// Fire 7, 2026-11-28: "Practically nothing… | Practically nothing… Maybe tomorrow…")
+				logRaw("ears_raw_late") // the last utterance's transcripts after its final
 				seq, open, finalSent, lastSeg, base, refused, freshMode = c.seq, true, false, "", full, false, false
+				began = time.Now()
 				ended, changed = time.Time{}, time.Now()
 				sess.SendRealtimeInput(genai.LiveRealtimeInput{ActivityStart: &genai.ActivityStart{}})
 			case 1:
@@ -324,6 +345,7 @@ func (e *Ears) loop(ctx context.Context) {
 				}
 				continue
 			}
+			raw = append(raw, rawText{Ms: time.Since(began).Milliseconds(), I: t.interim, T: t.text})
 			full = t.text
 			s := seg()
 			if s == lastSeg {
