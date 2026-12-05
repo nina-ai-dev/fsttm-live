@@ -16,7 +16,7 @@ pre{white-space:pre-wrap;background:#1a2029;padding:10px;border-radius:6px;font-
 <div>Persona: <b id="persona">…</b> <a id="panel" style="display:none;color:#7aa7ff" href="http://127.0.0.1:8770/">open her panel</a></div>
 <div id="keys" style="display:none;margin:10px 0;padding:10px;background:#1a2029;border-radius:6px">
 <div style="margin-bottom:6px">Her keys (kept on this device only):</div><div id="keyrows"></div>
-<button onclick="saveKeys()">Save</button> <span id="keymsg" class="muted"></span></div>
+<button onclick="saveKeys()">Save</button> <button id="onward" style="display:none" onclick="onward()">Next: her setup</button> <span id="keymsg" class="muted"></span></div>
 <div id="debug" style="display:none"><!-- the developer's tools: ?debug -->
 <div>Mic <span id="st" class="muted"></span></div>
 <div class="meter"><div class="bar" id="bar"></div></div>
@@ -36,9 +36,13 @@ async function echo(){$('out').textContent='Recording 3 s...';
  const r=await fetch('/api/echo');$('out').textContent=r.ok?'Played back '+(await r.json()).played_s+' s':await r.text()}
 async function check(n){$('out').textContent='Running '+n+'...';
  const r=await fetch('/api/check?name='+n);$('out').textContent=r.ok?(await r.json()).result:await r.text()}
+let setupURL='';
+function onward(){if(setupURL)location.href=setupURL}
 async function status(){try{const s=await (await fetch('/api/status')).json();$('persona').textContent=s.status;
  $('panel').style.display=s.status=='running'?'inline':'none';
- if(s.status=='running'&&!location.search.includes('stay')&&!location.search.includes('debug')){location.href=s.panel;return}}catch(e){} setTimeout(status,1000)}
+ setupURL=s.setup||''; $('onward').style.display=setupURL?'inline':'none';
+ if(s.status=='running'&&location.search.includes('setup')){if(s.panel!==location.href&&!s.panel.endsWith('/?setup')){location.href=s.panel;return}}
+ else if(s.status=='running'&&!location.search.includes('stay')&&!location.search.includes('debug')){location.href=s.panel;return}}catch(e){} setTimeout(status,1000)}
 status();
 async function keys(){try{const ks=await (await fetch('/api/keys')).json();
  const missing=ks.filter(k=>!k.set); $('keys').style.display=missing.length?'block':'none';

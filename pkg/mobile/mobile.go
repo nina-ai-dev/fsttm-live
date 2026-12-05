@@ -75,6 +75,55 @@ func SetPanel(url string) {
 	panelURL = url
 }
 
+// Her setup mode (PROTOTYPE s-5621d2ba "gemini-without-paste"): a persona that starts without its keys runs its panel
+// and its guided setup only (nina-live's App.SetupOnly), and the app shows that guide instead of the bare key form.
+var (
+	setupURL  string // the guide's page (SetSetupPanel)
+	setupMode bool   // this start of the persona is its setup mode (SetupMode)
+)
+
+// SetSetupPanel sets the page the app shows while the persona runs in its setup mode (from its package's init).
+func SetSetupPanel(url string) {
+	mu.Lock()
+	defer mu.Unlock()
+	setupURL = url
+}
+
+// SetupMode is told by the persona as it starts: on, it runs for its guided setup only (no keys yet); its setup's
+// restart (the app's app.restart) starts it again whole.
+func SetupMode(on bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	setupMode = on
+}
+
+// startPage: this page's address with the persona in its setup mode: what is still missing of the keys typed here
+// (optional ones: her place) first, then on to her setup
+const startPage = "http://127.0.0.1:8771/?setup"
+
+// panel is the page to open now: her setup's guide in her setup mode (the start page first while a key typed there is
+// missing), else her panel. Called with mu held.
+func panel() string {
+	if setupMode && setupURL != "" {
+		if len(missingKeys()) > 0 {
+			return startPage
+		}
+		return setupURL
+	}
+	return panelURL
+}
+
+// missingKeys: the keys typed on the start page whose files are not there yet. Called with mu held.
+func missingKeys() []Key {
+	var out []Key
+	for _, k := range keys {
+		if _, err := os.Stat(filepath.Join(dir, k.Path)); err != nil {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // Device is implemented in Java: the device's own actions, a fixed list the app knows (radio.play
 // {url, volume}, radio.stop, radio.volume {volume}: its own MediaPlayer, ducked under her voice;
 // alarm.set {hour, minute, label}, timer.set {seconds, label}, alarms.show: the Clock app's
@@ -197,7 +246,11 @@ func Start(files, tz string, sp Speaker) (string, error) {
 	m.HandleFunc("/api/status", func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
-		writeJSON(w, map[string]any{"status": status, "panel": panelURL, "listening": listenOn})
+		st := map[string]any{"status": status, "panel": panel(), "listening": listenOn}
+		if setupMode && setupURL != "" {
+			st["setup"] = setupURL // her guide, after the start page's keys
+		}
+		writeJSON(w, st)
 	})
 	m.HandleFunc("/api/checks", func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
@@ -242,7 +295,7 @@ func Start(files, tz string, sp Speaker) (string, error) {
 // startPersona runs the persona (again, after a failed start: a key just given). Called with mu held.
 func startPersona() {
 	ctx, c := context.WithCancel(context.Background())
-	cancel, status = c, "starting"
+	cancel, status, setupMode = c, "starting", false
 	go run(ctx, persona, dir, speaker)
 }
 
@@ -353,8 +406,9 @@ func Listen(on bool) {
 // Status is the persona's state: no persona, not started, starting, running, stopped, error: ….
 func Status() string { mu.Lock(); defer mu.Unlock(); return status }
 
-// Panel is the page the app opens once the persona runs (SetPanel's, else the web plugin's panel).
-func Panel() string { mu.Lock(); defer mu.Unlock(); return panelURL }
+// Panel is the page the app opens once the persona runs (SetPanel's, else the web plugin's panel; in its setup mode
+// its setup's page, SetSetupPanel's, after the start page while a key typed there is missing).
+func Panel() string { mu.Lock(); defer mu.Unlock(); return panel() }
 
 // Stop ends the page's server and the persona (the process ending; an Activity's end does not call it).
 func Stop() {
