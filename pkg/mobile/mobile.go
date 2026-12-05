@@ -32,6 +32,10 @@ type Speaker interface {
 	Play(pcm []byte)
 	Voice(pcm []byte)
 	Cut()
+	// Duck: the app's own sound (its radio) down deeply (on) or back (the maintainer, 2026-12-05, build 60: with the
+	// radio on, closing it by voice was "almost impossible"): from the person's voice or her name until the floor is
+	// free again, as Pascal ducks on the person's voice; her own voice ducks it too (the app's own, as before).
+	Duck(on bool)
 }
 
 // VoiceRate is her voice's rate (the Live model's audio).
@@ -132,6 +136,15 @@ func Act(kind string, args map[string]any) (map[string]any, error) {
 	if err := json.Unmarshal([]byte(d.Act(kind, string(b))), &out); err != nil {
 		return nil, fmt.Errorf("%s: the app's answer: %v", kind, err)
 	}
+	switch kind { // what plays, for the mic's level (radio leak) and the duck
+	case "radio.play":
+		radioOn.Store(out["status"] != "error")
+		if u, _ := out["usage"].(string); u != "" {
+			radioUsage.Store(u)
+		}
+	case "radio.stop":
+		radioOn.Store(false)
+	}
 	if s, _ := out["status"].(string); s == "error" {
 		msg, _ := out["error"].(string)
 		return out, fmt.Errorf("%s: %s", kind, msg)
@@ -153,6 +166,9 @@ func OnStopped(f func(kind, what, why string)) {
 // believes it still plays (the user, 2026-12-01: the radio stopped by its button, and she still slept after each
 // reply, as while it plays).
 func Stopped(kind, what, why string) {
+	if kind == "radio" {
+		radioOn.Store(false)
+	}
 	mu.Lock()
 	f := onStopped
 	mu.Unlock()
@@ -232,6 +248,7 @@ func run(ctx context.Context, p Persona, files string, sp Speaker) {
 	if on {
 		go func() { time.Sleep(time.Second); d.RemoteMic(true) }() // once its engine runs
 	}
+	go ducking(ctx, d)
 	err = d.Run(ctx)
 	mu.Lock()
 	dlg = nil
@@ -282,5 +299,6 @@ func Mic(pcm []byte) {
 	mu.Unlock()
 	if d != nil {
 		d.RemoteFrame(pcm)
+		micLevel(d, pcm)
 	}
 }

@@ -210,6 +210,13 @@ type Engine struct {
 	lone    map[int]bool   // seq → her name alone, by its sound, while she was awake (for a transcript with no words)
 	echoOf  map[int]string // seq → what Nina was saying when its barge-in was confirmed
 	interim string
+	// interimAt: when the open (or last) utterance's words last came as an interim not yet final (interimSeq): her
+	// listening window waits for its final (the maintainer, 2026-12-05)
+	interimAt  time.Time
+	interimSeq int
+	// stopHeard: utterances whose interim words were a stop for the program audio ("Nina, stop"): their final says
+	// so even when its transcript lost the words
+	stopHeard map[int]bool
 
 	// the reply
 	replying bool // a turn is out to the mind and its reply not yet played
@@ -492,6 +499,15 @@ func (e *Engine) onHeard(h live.Heard) {
 		if h.Seq == e.seq {
 			e.interim = h.Text
 		}
+		if strings.TrimSpace(h.Text) != "" {
+			e.interimAt, e.interimSeq = time.Now(), h.Seq
+		}
+		if e.program && e.stopCall(h.Text) {
+			if e.stopHeard == nil {
+				e.stopHeard = map[int]bool{}
+			}
+			e.stopHeard[h.Seq] = true
+		}
 		if !e.tent[h.Seq] {
 			e.Log("interim", map[string]any{"seq": h.Seq, "text": h.Text})
 		}
@@ -508,6 +524,18 @@ func (e *Engine) onHeard(h live.Heard) {
 		"tentative": e.tent[h.Seq], "interim": h.Interim})
 	if h.Late {
 		return // the turn was taken (or dropped) on the final; logged for the measurements
+	}
+	if h.Seq == e.interimSeq {
+		e.interimSeq = 0
+	}
+	if stop := e.stopHeard[h.Seq]; stop {
+		// a stop for the radio heard in the interim words, her name said (or awaited), that the final lost: said plainly
+		// (the maintainer, 2026-12-05: closing the radio by voice was "almost impossible")
+		delete(e.stopHeard, h.Seq)
+		if e.program && !e.stopCall(h.Text) {
+			e.Log("program_stop", map[string]any{"seq": h.Seq, "heard": h.Text})
+			h.Text = stopLine
+		}
 	}
 	lone := e.lone[h.Seq]
 	delete(e.lone, h.Seq) // the first final decides, with words or without: a second one is no second call
@@ -712,7 +740,7 @@ const bareName = "Nina"
 // programListen: how long she waits, the program audio playing, for the words after her name (Config.ProgramListen);
 // listenWords: how long an ended utterance's words may take to come.
 const (
-	programListen = 8 * time.Second
+	programListen = 15 * time.Second // 8 s was too short with the radio on (the maintainer, 2026-12-05, build 60)
 	listenWords   = 2 * time.Second
 )
 
@@ -1128,7 +1156,8 @@ func (e *Engine) listenCheck(gen int, d time.Duration) {
 			if gen != e.listenGen || !e.listening {
 				return
 			}
-			if e.open || (e.uttEnd.After(e.listenAt) && time.Since(e.uttEnd) < listenWords) {
+			if e.open || (e.uttEnd.After(e.listenAt) && time.Since(e.uttEnd) < listenWords) ||
+				(e.interimSeq != 0 && e.interimAt.After(e.listenAt) && time.Since(e.interimAt) < listenWords) { // words heard, their final to come
 				e.listenCheck(gen, 500*time.Millisecond)
 				return
 			}
@@ -1562,4 +1591,42 @@ func (e *Engine) narrFallback(text string) {
 	}
 	e.cutNote = "(Your explanation is on the person's screen; it could not be spoken. Say only, in a few words: \"It's on the screen.\")\n"
 	e.send("")
+}
+
+// stopLine: a stop for the program audio, said plainly to her voice (her music tool stops the radio).
+const stopLine = bareName + ", stop the radio."
+
+// stopWords: words that stop the program audio; stopRest: what may follow them ("stop the radio", "quiet please").
+var (
+	stopWords = map[string]bool{"stop": true, "quiet": true, "pause": true, "silence": true, "enough": true, "mute": true, "shush": true}
+	stopRest  = map[string]bool{"the": true, "radio": true, "music": true, "it": true, "this": true, "that": true, "please": true,
+		"now": true, "playing": true, "off": true, "song": true}
+)
+
+// stopCall: the words are a stop for the program audio meant for her: "stop", "stop the radio", "quiet" with her name
+// before or after, or without it while she listens for the words her name announced or is awake.
+func (e *Engine) stopCall(text string) bool {
+	ws := words(text)
+	named, k := false, 0
+	var rest []string
+	for i, w := range ws {
+		if ok, _ := e.Attn.MatchWake(w); ok {
+			named = true
+			continue
+		}
+		if i == k && (greeting[w] || opener[w]) {
+			k++
+			continue
+		}
+		rest = append(rest, w)
+	}
+	if len(rest) == 0 || len(rest) > 5 || !stopWords[rest[0]] {
+		return false
+	}
+	for _, w := range rest[1:] {
+		if !stopRest[w] && !stopWords[w] {
+			return false
+		}
+	}
+	return named || e.listening || e.Attn.Peek()
 }

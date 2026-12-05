@@ -610,7 +610,6 @@ func TestNoFollowUpAfterTimeout(t *testing.T) {
 	}
 }
 
-
 // A paragraph cut at its pauses: the next piece starts before the last one's final comes (the
 // transcriber lags the endpointer), so its final lands while she replies to the first: it is her next
 // turn, joined with any other, in order (it had been dropped as busy: only the first piece reached her).
@@ -1134,7 +1133,6 @@ func TestASlowToolIsNotASilence(t *testing.T) {
 	}
 }
 
-
 // B (the Pixel, 2026-12-05): asleep, her name in a sentence about her is not a call: "I told my friend that Nina is
 // sleeping …" does not wake her. CONTROL: her name first, last, or set off by a comma wakes her.
 func TestAsleepHerNameMustAddressHer(t *testing.T) {
@@ -1272,5 +1270,69 @@ func TestNoNarratorTheScreenAndAWord(t *testing.T) {
 	r3.e.Narrate("The night scene turned the light off.")
 	if len(r3.mind.turns) != 0 {
 		t.Fatalf("CONTROL: a turn of her main session: %q", r3.mind.turns)
+	}
+}
+
+// The radio playing (the maintainer, 2026-12-05, build 60): "Nina, stop" heard in the interim words reaches her as a
+// stop for the radio even when the final transcript lost it. CONTROL: the radio off, the final is given as it is; the
+// radio on, a stop without her name while she sleeps reaches nothing.
+func TestAStopForTheRadioSurvivesAPartialTranscript(t *testing.T) {
+	say := func(r *rig, interim, final string) {
+		r.e.onVad(audio.Event{Kind: audio.Start})
+		s := r.e.seq
+		r.e.onHeard(live.Heard{Seq: s, Text: interim})
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
+		r.e.onHeard(live.Heard{Seq: s, Text: final, Final: true})
+	}
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	r.e.Program(true)
+	say(r, "Nina, stop the", "Nina.")
+	if len(r.mind.turns) != 1 || r.mind.turns[0] != stopLine || !r.has("program_stop") {
+		t.Fatalf("the stop was lost: %q", r.mind.turns)
+	}
+	c := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	say(c, "Nina, stop the", "Nina, what time")
+	if len(c.mind.turns) != 1 || c.mind.turns[0] == stopLine {
+		t.Fatalf("CONTROL: the radio off: %q", c.mind.turns)
+	}
+	c2 := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	c2.e.Program(true)
+	say(c2, "stop", "stop")
+	if len(c2.mind.turns) != 0 {
+		t.Fatalf("CONTROL: a stop without her name, asleep: %q", c2.mind.turns)
+	}
+}
+
+// The radio playing, her "Yes?" to her name opens a 15 s window (8 s was too short), and words heard but not final
+// keep it open past its end. CONTROL: with nothing heard, the window ends.
+func TestHerListeningWaitsForWordsHeard(t *testing.T) {
+	if programListen != 15*time.Second {
+		t.Fatalf("the window: %s", programListen)
+	}
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, ProgramListen: 20 * time.Millisecond})
+	r.e.Program(true)
+	r.utter("Nina")
+	r.reply("Yes?")
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	s := r.e.seq
+	r.e.onHeard(live.Heard{Seq: s, Text: "stop the"})
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
+	r.e.uttEnd = time.Now().Add(-5 * time.Second) // its end long ago: only the interim holds the window
+	(<-r.e.Ctl)(r.e)
+	if !r.e.Attn.Awake() || r.has("program_listen_over") {
+		t.Fatal("asleep with words heard and their final to come")
+	}
+	r.e.onHeard(live.Heard{Seq: s, Text: "stop the radio", Final: true})
+	if len(r.mind.turns) != 2 || r.mind.turns[1] != "stop the radio" {
+		t.Fatalf("the words: %q", r.mind.turns)
+	}
+
+	c := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true, ProgramListen: 20 * time.Millisecond})
+	c.e.Program(true)
+	c.utter("Nina")
+	c.reply("Yes?")
+	(<-c.e.Ctl)(c.e)
+	if c.e.Attn.Awake() || !c.has("program_listen_over") {
+		t.Fatal("CONTROL: still awake with nothing heard")
 	}
 }

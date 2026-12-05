@@ -68,7 +68,7 @@ var recentKinds = map[string]bool{"tool": true, "persona": true, "presence": tru
 
 // convoKinds are the conversation's events a screen starting shows again (nina-live docs/design/screens-presenter.md):
 // the turns (the person's words, typed or said, and the notes) and her replies; 120 kept.
-var convoKinds = map[string]bool{"turn": true, "reply_done": true}
+var convoKinds = map[string]bool{"turn": true, "reply_done": true, "explanation": true}
 
 // keep records an event for /api/conversation when it is one of the conversation's.
 func (w *Web) keep(k string, e map[string]any) {
@@ -149,6 +149,7 @@ var shown = map[string]bool{"heard": true, "interim": true, "turn": true, "reply
 	"note_filtered": true, "tool": true, "prefs": true, "wake": true, "sleep": true, "stop": true, "typed": true,
 	"mind_error": true, "no_reply": true, "first_audio": true, "said": true, "plugin": true, "plugin_error": true,
 	"persona": true, "ui": true, "surprises": true, "presence": true, "settings": true,
+	"explanation": true, "narrator_start": true, "narrator_said": true, "narrator_cut": true, "narrator_open": true, "narrator_failed": true, // her explanation, read by her second voice
 	"kws": true, "bare_name": true, // her name heard (the wake's test, cmd/wake-cycle)
 	"setup_say":   true,                       // nina-live's guided setup: her narration, said by the page's browser speech
 	"photos_pick": true, "album_photos": true, // nina-live's photos: the Picker's QR, an album's photos for the slideshow
