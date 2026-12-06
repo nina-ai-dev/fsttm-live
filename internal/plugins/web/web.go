@@ -111,6 +111,7 @@ func (w *Web) setScreen(rw http.ResponseWriter, r *http.Request) {
 var sticky = map[string]bool{"persona": true, "surprises": true, "settings": true,
 	"whatsapp":  true, // nina-live's WhatsApp: the shown groups' recent messages (her card)
 	"view":      true, // nina-live's context lines (the weather, the agenda, the timers…): her screens' domain cards
+	"personas":  true, // nina-live's personas: who can be here, who is, each one's voice and temperament (her Settings)
 	"narration": true} // nina-live's narration: its last chains, for its card on a page loading now
 
 // cors lets the allowed origins' pages call the API (a preflight answered here).
@@ -156,6 +157,7 @@ var shown = map[string]bool{"heard": true, "interim": true, "turn": true, "reply
 	"photos_pick": true, "album_photos": true, // nina-live's photos: the Picker's QR, an album's photos for the slideshow
 	"narration":      true,                                                                                                  // nina-live's narration: what her domains did and why, one chain at a time (its card)
 	"view":           true,                                                                                                  // nina-live's context lines for her screens' domain cards
+	"personas":       true,                                                                                                  // nina-live's personas (her Settings: who is here today)
 	"weather_series": true,                                                                                                  // nina-live's hourly forecast for her weather card's meteogram (asked for by the card)
 	"stage":          true,                                                                                                  // nina-live's screen tool: what her stage shows (videos found, a playlist, an album)
 	"whatsapp":       true, "wa_message": true, "wa_status": true, "wa_asked": true, "wa_error": true, "wa_throttled": true, // her WhatsApp
