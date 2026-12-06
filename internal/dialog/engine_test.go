@@ -1413,12 +1413,12 @@ func TestAStopForTheRadioSurvivesAPartialTranscript(t *testing.T) {
 	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
 	r.e.Program(true)
 	say(r, "Nina, stop the", "Nina.")
-	if len(r.mind.turns) != 1 || r.mind.turns[0] != stopLine || !r.has("program_stop") {
+	if len(r.mind.turns) != 1 || r.mind.turns[0] != bareName+stopTail || !r.has("program_stop") {
 		t.Fatalf("the stop was lost: %q", r.mind.turns)
 	}
 	c := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
 	say(c, "Nina, stop the", "Nina, what time")
-	if len(c.mind.turns) != 1 || c.mind.turns[0] == stopLine {
+	if len(c.mind.turns) != 1 || c.mind.turns[0] == bareName+stopTail {
 		t.Fatalf("CONTROL: the radio off: %q", c.mind.turns)
 	}
 	c2 := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
@@ -1610,5 +1610,23 @@ func TestAnotherPersonasNamesWakeHer(t *testing.T) {
 	r.e.SetNames(nil)
 	if r.e.Attn != a {
 		t.Error("CONTROL: no name changed her names")
+	}
+}
+
+// Another persona's name alone (persona-plugin s-76e348cd; the user, 2026-12-06: "Hey Solenne" came to her as "hey
+// Nina"): what a bare name stands for is the persona's name. CONTROL: Nina's with no persona set.
+func TestABareNameIsThePersonasOwn(t *testing.T) {
+	r := newRig(t, Config{})
+	if r.e.nameWord() != "Nina" {
+		t.Fatalf("CONTROL: %q", r.e.nameWord())
+	}
+	r.e.SetNames([]string{"Solenne"})
+	if r.e.nameWord() != "Solenne" {
+		t.Fatalf("the stand-in's bare name: %q", r.e.nameWord())
+	}
+	r.e.Attn.State = attention.Asleep
+	r.e.Attn.OnUtterance(strings.ToLower(r.e.nameWord()))
+	if !r.e.Attn.Awake() {
+		t.Error("her own name as if said did not wake her")
 	}
 }

@@ -295,6 +295,7 @@ type Engine struct {
 	idle     atomic.Bool  // for the test driver: the floor free, nothing heard or said
 	speaking atomic.Int64 // unix ms when the current reply's audio started, 0 if none
 	duckSeq  int          // the utterance her voice is ducked for (Barge), 0 none
+	name     string       // the persona's name now (SetNames; "": bareName, Nina)
 }
 
 func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string, map[string]any)) *Engine {
@@ -507,7 +508,7 @@ func (e *Engine) onVad(ev audio.Event) {
 			// what it means, for her: after a "go to sleep" a bare "Nina" was taken for more of the
 			// goodbye ("Okay, call me when you need me" again; pero, 2026-11-26)
 			e.cutNote = "(You were asleep; the person has just called your name to wake you. Say in a word or two that you are listening.)\n"
-			e.dispatch(bareName, false) // the floor is free now: her turn
+			e.dispatch(e.nameWord(), false) // the floor is free now: her turn
 		}
 	}
 }
@@ -555,7 +556,7 @@ func (e *Engine) onHeard(h live.Heard) {
 		delete(e.stopHeard, h.Seq)
 		if e.program && !e.stopCall(h.Text) {
 			e.Log("program_stop", map[string]any{"seq": h.Seq, "heard": h.Text})
-			h.Text = stopLine
+			h.Text = e.nameWord() + stopTail
 		}
 	}
 	lone := e.lone[h.Seq]
@@ -631,7 +632,7 @@ func (e *Engine) onHeard(h live.Heard) {
 		// again, rather than nothing at all (2026-11-26: "Nina, show me the album Nina's gallery.")
 		if h.Refused && !e.replying && (e.Attn.Awake() || (h.Seq == e.seq && e.kwsHit != "")) {
 			if !e.Attn.Awake() {
-				e.Attn.OnUtterance("nina")
+				e.Attn.OnUtterance(strings.ToLower(e.nameWord()))
 			}
 			e.Log("unclear", map[string]any{"seq": h.Seq})
 			e.cutNote = "(The person spoke to you, but their words could not be made out. Ask them, in a few words, to say it again.)\n"
@@ -642,7 +643,7 @@ func (e *Engine) onHeard(h live.Heard) {
 			// user, 2026-12-01). By its sound as when she is asleep, and only with no words at all
 			e.Log("name_unwritten", map[string]any{"seq": h.Seq})
 			e.cutNote = "(The person has just called your name. Say in a word or two that you are listening.)\n"
-			e.dispatch(bareName, false)
+			e.dispatch(e.nameWord(), false)
 		}
 		return
 	}
@@ -657,7 +658,7 @@ func (e *Engine) onHeard(h live.Heard) {
 		return
 	}
 	if e.follows[h.Seq] && !e.Attn.Awake() { // her name came just before these words (onVad)
-		e.Attn.OnUtterance("nina " + text)
+		e.Attn.OnUtterance(strings.ToLower(e.nameWord()) + " " + text)
 		e.awakeChanged()
 		e.sendWords(text, true)
 		return
@@ -923,7 +924,7 @@ func (e *Engine) dispatch(text string, typed bool) {
 	// a sleep phrase meant for her ("go to sleep" with her name, or in the conversation) puts
 	// her to sleep after this reply; attention takes it only with the name, so it is given
 	if !named {
-		e.Attn.OnUtterance("nina " + text)
+		e.Attn.OnUtterance(strings.ToLower(e.nameWord()) + " " + text)
 	} else {
 		e.Attn.OnUtterance(text)
 	}
@@ -1373,7 +1374,7 @@ func (e *Engine) lateHit() {
 		e.nameShape = false
 		e.Log("name_late", map[string]any{"seq": e.seq, "keyword": hit, "peak": peak, "after_end_ms": since.Milliseconds(), "program": e.program})
 		e.cutNote = "(You were asleep; the person has just called your name to wake you. Say in a word or two that you are listening.)\n"
-		e.dispatch(bareName, false)
+		e.dispatch(e.nameWord(), false)
 	}
 }
 
@@ -1469,7 +1470,7 @@ func (e *Engine) Do(f func(*Engine)) {
 // Wake: awake, and the next utterance is meant for her without her name.
 func (e *Engine) Wake() {
 	if !e.Attn.Awake() {
-		e.Attn.OnUtterance("nina") // the wake word, as if said
+		e.Attn.OnUtterance(strings.ToLower(e.nameWord())) // the wake word, as if said
 	}
 	e.Attn.Touch()
 	e.addressed = time.Now().Add(max(e.cfg.FollowUp, 8*time.Second))
@@ -1659,8 +1660,8 @@ func (e *Engine) narrFallback(text string) {
 	e.send("")
 }
 
-// stopLine: a stop for the program audio, said plainly to her voice (her music tool stops the radio).
-const stopLine = bareName + ", stop the radio."
+// stopTail: after her name, a stop for the program audio, said plainly to her voice (her music tool stops the radio).
+const stopTail = ", stop the radio."
 
 // stopWords: words that stop the program audio; stopRest: what may follow them ("stop the radio", "quiet please").
 var (
@@ -1856,9 +1857,19 @@ func (e *Engine) SetNames(names []string) {
 	if len(words) == 0 {
 		return
 	}
+	e.name = strings.TrimSpace(names[0])
 	a := attention.New(true, words, nil, false)
 	if e.Attn != nil {
 		a.Enabled, a.State, a.AwakeFor, a.Now = e.Attn.Enabled, e.Attn.State, e.Attn.AwakeFor, e.Attn.Now
 	}
 	e.Attn = a
+}
+
+// nameWord: her name as a bare name stands for it (the turn sent when only her name was heard, the wake as if said):
+// the persona's now (another persona's, persona-plugin s-76e348cd: "Hey Solenne" was sent to her as "Nina"), else Nina.
+func (e *Engine) nameWord() string {
+	if e.name != "" {
+		return e.name
+	}
+	return bareName
 }
