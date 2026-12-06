@@ -894,6 +894,25 @@ func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) 
 	return k
 }
 
+// SetPersona makes her another persona (persona-plugin s-76e348cd) without a restart of the process: her system
+// prompt (the voice session opened anew at the next turn) and the names that wake her. Her voice is a pref
+// (SetPrefs: voice_name); her memory, world and log are the app's and stay.
+func (n *Dialogue) SetPersona(system string, names []string) error {
+	if strings.TrimSpace(system) == "" {
+		return fmt.Errorf("persona: an empty system prompt")
+	}
+	if m, ok := n.Mind.(interface{ SetSystem(string) }); ok {
+		m.SetSystem(system)
+	} else {
+		return fmt.Errorf("persona: this mind cannot change its system prompt")
+	}
+	done := make(chan struct{})
+	n.Engine.Ctl <- func(e *dialog.Engine) { e.SetNames(names); close(done) }
+	<-done
+	n.Ev.Ev("persona_switch", map[string]any{"names": names})
+	return nil
+}
+
 // StartPlugins starts the plugins the config enables (the web panel, the buttons), on this
 // dialogue as their host.
 func (n *Dialogue) StartPlugins(ctx context.Context) error { return plugin.Start(ctx, n.Cfg, n) }

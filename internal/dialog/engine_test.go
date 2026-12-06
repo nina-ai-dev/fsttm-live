@@ -1591,3 +1591,24 @@ func TestHerVoiceIsNeverHushed(t *testing.T) {
 		t.Fatal("her narrator's voice not played after the hush")
 	}
 }
+
+// Another persona's names wake her (persona-plugin s-76e348cd), with a greeting before them; Nina's no longer; her
+// attention as it was (asleep stays asleep). CONTROL: no name given: nothing changes.
+func TestAnotherPersonasNamesWakeHer(t *testing.T) {
+	r := newRig(t, Config{StartAsleep: true})
+	r.e.SetNames([]string{"Solenne"})
+	if r.e.Attn.Awake() {
+		t.Fatal("woken by the switch itself")
+	}
+	if ok, _ := r.e.Attn.MatchWake("hey Solenne what time is it"); !ok {
+		t.Error("her name does not wake her")
+	}
+	if ok, _ := r.e.Attn.MatchWake("Nina what time is it"); ok {
+		t.Error("Nina's name still wakes the stand-in")
+	}
+	a := r.e.Attn
+	r.e.SetNames(nil)
+	if r.e.Attn != a {
+		t.Error("CONTROL: no name changed her names")
+	}
+}

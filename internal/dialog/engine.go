@@ -1842,3 +1842,23 @@ func (e *Engine) continueCall(text string) bool {
 	}
 	return true
 }
+
+// SetNames: the names that wake her (another persona's, persona-plugin s-76e348cd): each, and with hey, hi, hello
+// before it; her attention now (awake or asleep, its time) kept. Run on the engine's loop (Ctl).
+func (e *Engine) SetNames(names []string) {
+	var words []string
+	for _, n := range names {
+		if n = strings.TrimSpace(n); n == "" {
+			continue
+		}
+		words = append(words, n, "hey "+n, "hi "+n, "hello "+n)
+	}
+	if len(words) == 0 {
+		return
+	}
+	a := attention.New(true, words, nil, false)
+	if e.Attn != nil {
+		a.Enabled, a.State, a.AwakeFor, a.Now = e.Attn.Enabled, e.Attn.State, e.Attn.AwakeFor, e.Attn.Now
+	}
+	e.Attn = a
+}

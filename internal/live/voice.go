@@ -485,6 +485,18 @@ func (v *Voice) SetVoiceName(name string) {
 	v.goAway = true
 }
 
+// SetSystem replaces her system prompt (another persona, persona-plugin s-76e348cd): the session is replaced between
+// turns and opened anew, not resumed: a resumed session keeps the instructions it began with, and the conversation
+// before was another persona's.
+func (v *Voice) SetSystem(text string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if text == v.System {
+		return
+	}
+	v.System, v.handle, v.goAway = text, "", true
+}
+
 type ctxLine struct{ key, text string }
 
 // Context queues a line SOURCES reported; it reaches the session with the next turn (a
