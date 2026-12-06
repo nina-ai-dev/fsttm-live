@@ -916,6 +916,32 @@ func (n *Dialogue) SetPersona(system string, names []string, voice string) error
 	return nil
 }
 
+// SetWakeWord: the word her own wake word listens for (another persona's openWakeWord classifier, its label and
+// threshold; model "" the config's own): the microphone's listener swapped in place. Nothing on a device that does
+// not listen for her name itself (her names in the cloud's transcript still wake her: SetPersona).
+func (n *Dialogue) SetWakeWord(model, label string, threshold float64) error {
+	if n.wake == nil {
+		return nil
+	}
+	w := n.Cfg.Dialog.Wake
+	if model == "" {
+		model, label, threshold = n.Cfg.Expand(w.Word), w.Label, float64(w.Threshold)
+	}
+	if threshold <= 0 {
+		threshold = 0.5
+	}
+	if label == "" {
+		label = "NINA"
+	}
+	d, err := oww.New(n.Cfg.Expand(w.Model), model)
+	if err != nil {
+		return fmt.Errorf("wake word %s: %w", model, err)
+	}
+	n.wake.Swap(d, label, float32(threshold))
+	n.Ev.Ev("kws_ready", map[string]any{"mode": w.Mode, "engine": "oww", "threshold": threshold, "word": filepath.Base(model)})
+	return nil
+}
+
 // SetVoiceName: her Live voice (a pref, kept), as the panel's prefs set it.
 func (n *Dialogue) SetVoiceName(voice string) error {
 	_, err := n.SetPrefs(func(p *config.Prefs) { p.VoiceName = voice })

@@ -39,9 +39,20 @@ func (s *Stream) Hear(pcm []byte) {
 	}
 }
 
+// Swap listens for another word (another persona's, persona-plugin s-76e348cd): its detector, label and threshold, at
+// once; what was heard for the word before is let go.
+func (s *Stream) Swap(d *Detector, label string, th float32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.d, s.label, s.th, s.hits, s.err = d, label, th, nil, false
+}
+
 func (s *Stream) run() {
 	for p := range s.in {
-		sc, err := s.d.Feed(p)
+		s.mu.Lock()
+		d := s.d
+		s.mu.Unlock()
+		sc, err := d.Feed(p)
 		s.mu.Lock()
 		if err != nil && !s.err {
 			s.err = true
