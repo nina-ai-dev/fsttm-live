@@ -906,9 +906,9 @@ func (n *Dialogue) SetPersona(system string, names []string, voice string) error
 	} else {
 		return fmt.Errorf("persona: this mind cannot change its system prompt")
 	}
-	done := make(chan struct{})
-	n.Engine.Ctl <- func(e *dialog.Engine) { e.SetNames(names); close(done) }
-	<-done
+	// queued, not waited for: at her start the engine's loop does not run yet (a persona kept from before her start,
+	// applied then: waiting here held her start for good, Pascal 2026-12-06); it takes it as it begins
+	n.Engine.Ctl <- func(e *dialog.Engine) { e.SetNames(names) }
 	n.Ev.Ev("persona_switch", map[string]any{"names": names, "voice": voice})
 	if voice != "" {
 		return n.SetVoiceName(voice)
