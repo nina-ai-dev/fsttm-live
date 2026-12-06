@@ -1,6 +1,9 @@
 package live
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestVocabEcho(t *testing.T) {
 	vocab := []string{"Nina", "Prana", "lab", "bedroom", "living room", "ventilation", "night mode", "boost"}
@@ -55,5 +58,18 @@ func TestCut(t *testing.T) {
 		if s, fresh := Cut(c.full, c.base); s != c.want || fresh != c.fresh {
 			t.Errorf("Cut(%q, %q) = %q %v, want %q %v", c.full, c.base, s, fresh, c.want, c.fresh)
 		}
+	}
+}
+
+// Another persona's name takes Nina's place in the ears' vocabulary (the maintainer, 2026-12-07: "hello Elio" was
+// written "Nina"); the rest of the config's vocabulary stays.
+func TestPersonaVocab(t *testing.T) {
+	got := PersonaVocab([]string{"Nina", "Prana", "lab"}, nil, []string{"Elio"})
+	if strings.Join(got, ",") != "Elio,Prana,lab" {
+		t.Fatalf("got %v", got)
+	}
+	back := PersonaVocab([]string{"Nina", "Prana", "lab"}, nil, []string{"Nina"})
+	if strings.Join(back, ",") != "Nina,Prana,lab" {
+		t.Fatalf("back to Nina: %v", back)
 	}
 }

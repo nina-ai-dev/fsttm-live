@@ -909,6 +909,9 @@ func (n *Dialogue) SetPersona(system string, names []string, voice string) error
 	// queued, not waited for: at her start the engine's loop does not run yet (a persona kept from before her start,
 	// applied then: waiting here held her start for good, Pascal 2026-12-06); it takes it as it begins
 	n.Engine.Ctl <- func(e *dialog.Engine) { e.SetNames(names) }
+	// her ears' vocabulary names who is here: with the config's "Nina" left in it, the transcriber wrote Nina for the
+	// other's name and for words near it (the maintainer, 2026-12-07, with Elio)
+	n.Ears.SetVocab(live.PersonaVocab(n.Cfg.Models.Vocab, nil, names))
 	n.Ev.Ev("persona_switch", map[string]any{"names": names, "voice": voice})
 	if voice != "" {
 		return n.SetVoiceName(voice)

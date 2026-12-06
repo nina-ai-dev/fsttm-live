@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -67,6 +68,7 @@ type Ears struct {
 	Out       chan<- Heard
 	Log       func(string, map[string]any)
 
+	vmu  sync.Mutex // Vocab, changed while she runs (SetVocab)
 	cmds chan earsCmd
 	dial func(ctx context.Context, gen int, texts chan<- earsText) (earsSession, error) // a test's; else connect
 }
@@ -106,6 +108,45 @@ func (e *Ears) End()             { e.cmds <- earsCmd{kind: 2} }
 // Close ends the session (the mic is off); the next utterance opens a new one.
 func (e *Ears) Close() { e.cmds <- earsCmd{kind: 3} }
 
+// SetVocab: the customVocabulary of her next sessions, the open one closed (the next utterance opens one with it).
+// Another persona's name in place of hers (the maintainer, 2026-12-07: with Elio there, "hello Elio" was written
+// "Nina", and other words turned into it: the vocabulary still said Nina).
+func (e *Ears) SetVocab(v []string) {
+	e.vmu.Lock()
+	e.Vocab = append([]string(nil), v...)
+	e.vmu.Unlock()
+	if e.cmds != nil {
+		e.Close()
+	}
+}
+
+func (e *Ears) vocab() []string {
+	e.vmu.Lock()
+	defer e.vmu.Unlock()
+	return e.Vocab
+}
+
+// PersonaVocab is base (the config's vocabulary) for a persona called names: the names it had for the one before
+// (was; none: Nina) taken out, the new ones first.
+func PersonaVocab(base, was, names []string) []string {
+	if len(was) == 0 {
+		was = []string{"Nina"}
+	}
+	out := append([]string(nil), names...)
+	for _, b := range base {
+		keep := true
+		for _, n := range append(append([]string(nil), was...), names...) {
+			if strings.EqualFold(strings.TrimSpace(b), strings.TrimSpace(n)) {
+				keep = false
+			}
+		}
+		if keep {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 func (e *Ears) Start(ctx context.Context) {
 	e.cmds = make(chan earsCmd, 1024)
 	go e.loop(ctx)
@@ -114,7 +155,7 @@ func (e *Ears) Start(ctx context.Context) {
 func (e *Ears) connect(ctx context.Context, gen int, texts chan<- earsText) (earsSession, error) {
 	cfg := &genai.LiveConnectConfig{
 		ResponseModalities:      []genai.Modality{genai.ModalityText},
-		InputAudioTranscription: &genai.AudioTranscriptionConfig{CustomVocabulary: e.Vocab},
+		InputAudioTranscription: &genai.AudioTranscriptionConfig{CustomVocabulary: e.vocab()},
 		RealtimeInputConfig: &genai.RealtimeInputConfig{
 			AutomaticActivityDetection: &genai.AutomaticActivityDetection{Disabled: true}},
 	}
@@ -259,10 +300,10 @@ func (e *Ears) loop(ctx context.Context) {
 			}
 		}
 		refused = Refusal(s)
-		if VocabEcho(s, e.Vocab) || refused {
+		if VocabEcho(s, e.vocab()) || refused {
 			if s != lastEcho {
 				lastEcho = s
-				e.Log(map[bool]string{true: "vocab_echo", false: "ears_refusal"}[VocabEcho(s, e.Vocab)], map[string]any{"text": s})
+				e.Log(map[bool]string{true: "vocab_echo", false: "ears_refusal"}[VocabEcho(s, e.vocab())], map[string]any{"text": s})
 			}
 			if carried == "" {
 				return ""
