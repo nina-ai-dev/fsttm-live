@@ -468,7 +468,9 @@ func (e *Engine) onVad(ev audio.Event) {
 			}
 		}
 		named := e.kwsHit != "" && e.cfg.Wake == "local" && !e.tent[e.seq] && !e.follows[e.seq] &&
-			ev.Voiced >= minNameVoiced && ev.Voiced <= maxBareName && (ev.Pitched >= minNamePitched || ev.Confirmed)
+			ev.Voiced <= maxBareName && (ev.Voiced >= minNameVoiced && ev.Pitched >= minNamePitched || ev.Confirmed)
+		// (the neural detector's "a voice" needs no length of counted voice: a quiet call on a phone's plain mic had
+		// 0.06-0.22 s of it with her wake word at 0.9, and woke her three times of eight: the Pixel, 2026-12-07)
 		if named && e.Attn.Awake() {
 			e.lone[e.seq] = true // awake, the transcript decides; if it has no words, this does (onHeard)
 		} else if named {

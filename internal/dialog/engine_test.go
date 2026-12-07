@@ -473,6 +473,25 @@ func TestNameTheWakeWordHeardIsNotAPhantom(t *testing.T) {
 	}
 }
 
+// her name alone, heard by her wake word in a sound the neural detector calls a voice, wakes her at its end, however
+// little voice the first detector counted (the Pixel, 2026-12-07); not confirmed as a voice, it waits for the words
+func TestAQuietBareNameWakesHerAtItsEnd(t *testing.T) {
+	sp := &fakeSpotter{on: map[string]bool{"nina": true}}
+	call := func(confirmed bool) *rig {
+		r := newRig(t, Config{StartAsleep: true, Wake: "local", Spotter: sp})
+		r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre")})
+		r.e.onVad(audio.Event{Kind: audio.Audio, PCM: []byte("nina")})
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: 100 * time.Millisecond, Pitched: 60 * time.Millisecond, Confirmed: confirmed})
+		return r
+	}
+	if r := call(true); !r.has("bare_name") {
+		t.Fatal("a quiet name, a voice to the neural detector, did not wake her at its end")
+	}
+	if r := call(false); r.has("bare_name") {
+		t.Fatal("a short sound nobody called a voice woke her at its end")
+	}
+}
+
 // asleep with the local wake word: only an utterance with her name reaches the transcriber,
 // from its start; awake, all of them
 func TestLocalWake(t *testing.T) {
