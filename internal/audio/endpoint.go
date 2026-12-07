@@ -33,6 +33,7 @@ type Event struct {
 	Voiced  time.Duration // End: its voiced part
 	Pitched time.Duration // End: its voiced part with a voice's pitch (Pitch): a click has none
 	Forced  bool          // End: cut at MaxUtt
+	Level   float64       // End: its voiced frames' loudness, dBFS RMS (0: none voiced): the microphone's level where she runs
 	// End (Shadow) and Start: the confirming detector heard a voice in it, ConfirmAt after WebRTC opened it
 	Confirmed bool
 	ConfirmAt time.Duration
@@ -86,6 +87,14 @@ func dbfs(rms int) float64 {
 	return 20 * math.Log10(float64(rms)/32768)
 }
 
+// level: an utterance's loudness (dBFS RMS over its n voiced frames, sum their mean squares); 0 with none.
+func level(sum float64, n int) float64 {
+	if n == 0 || sum <= 0 {
+		return 0
+	}
+	return math.Round(100*math.Log10(sum/float64(n))) / 10
+}
+
 // level: the evidence without a reference: a voiced frame at least min dBFS (8 of the last 15).
 func (b *barge) level(min float64, voiced bool, speech []byte) bool {
 	b.hist = append(b.hist, voiced && dbfs(RMS(speech)) >= min)
@@ -135,6 +144,7 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 		active  bool
 		quiet   int
 		voicedN int
+		lvlSum  float64 // the voiced frames' mean squares, summed
 		pitchN  int
 		pitch   = NewPitch()
 		frames  int
@@ -169,7 +179,7 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 			ref = refSum / frames
 		}
 		out <- Event{Kind: End, Ref: ref, Dur: time.Duration(frames) * 20 * time.Millisecond,
-			Voiced:  time.Duration(voicedN) * 20 * time.Millisecond,
+			Voiced: time.Duration(voicedN) * 20 * time.Millisecond, Level: level(lvlSum, voicedN),
 			Pitched: time.Duration(pitchN) * 20 * time.Millisecond, Forced: forced,
 			Confirmed: heardAt >= 0, ConfirmAt: time.Duration(max(heardAt, 0)) * 20 * time.Millisecond}
 		active, hist = false, nil
@@ -207,6 +217,7 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 			}
 			if n >= p.On {
 				active, quiet, voicedN, pitchN, frames, refSum = true, 0, 0, 0, len(pre), 0
+				lvlSum = 0
 				var b []byte
 				for _, x := range pre {
 					b = append(b, x...)
@@ -246,6 +257,8 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 		if voiced {
 			quiet = 0
 			voicedN++
+			r := float64(RMS(pcm)) / 32768
+			lvlSum += r * r
 			if pitched {
 				pitchN++
 			}

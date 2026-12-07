@@ -162,7 +162,10 @@ var shown = map[string]bool{"heard": true, "interim": true, "turn": true, "reply
 	"stage":          true,                                                                                                  // nina-live's screen tool: what her stage shows (videos found, a playlist, an album)
 	"whatsapp":       true, "wa_message": true, "wa_status": true, "wa_asked": true, "wa_error": true, "wa_throttled": true, // her WhatsApp
 	// the person heard as they speak (her card: progressive recognition, the utterances split)
-	"vad_start": true, "vad_end": true, "asleep_local": true, "phantom_name": true, "barge_duck": true, "echo_stripped": true}
+	"vad_start": true, "vad_end": true, "asleep_local": true, "phantom_name": true, "barge_duck": true, "echo_stripped": true,
+	// what a sound test reads where the log file cannot be reached (a phone): the wake word's score, the room's level,
+	// and what became of a voice over hers
+	"oww_peak": true, "mic_level": true, "speak_level": true, "vad_noise": true, "barge_onset_ignored": true, "barge_unduck": true, "program_barge_onset": true}
 
 // root serves the panel's files; "/" leads to Home (any visit) or Remote (a proxied one), and /panel is the panel.
 func (w *Web) root(sub fs.FS) http.HandlerFunc {

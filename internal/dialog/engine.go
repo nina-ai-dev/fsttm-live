@@ -207,6 +207,7 @@ type Engine struct {
 	voiced  map[int]time.Duration
 	pitched map[int]time.Duration
 	heardV  map[int]bool // the neural detector heard a voice in the utterance (audio.Event.Confirmed)
+	spotV   map[int]bool // her own wake word heard her name in the utterance (the spotter's keyword)
 	uttEnd  time.Time
 	tent    map[int]bool   // seq → started while Nina held the floor (echo until proven otherwise)
 	linger  int            // the asleep close armed last (a wake disarms it)
@@ -317,6 +318,7 @@ func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string
 		voiced:  map[int]time.Duration{},
 		pitched: map[int]time.Duration{},
 		heardV:  map[int]bool{},
+		spotV:   map[int]bool{},
 		freeT:   time.Now(),
 	}
 	e.Attn.AwakeFor = cfg.AwakeFor
@@ -466,7 +468,9 @@ func (e *Engine) onVad(ev audio.Event) {
 			}
 		}
 		named := e.kwsHit != "" && e.cfg.Wake == "local" && !e.tent[e.seq] && !e.follows[e.seq] &&
-			ev.Voiced >= minNameVoiced && ev.Voiced <= maxBareName && (ev.Pitched >= minNamePitched || ev.Confirmed)
+			ev.Voiced <= maxBareName && (ev.Voiced >= minNameVoiced && ev.Pitched >= minNamePitched || ev.Confirmed)
+		// (the neural detector's "a voice" needs no length of counted voice: a quiet call on a phone's plain mic had
+		// 0.06-0.22 s of it with her wake word at 0.9, and woke her three times of eight: the Pixel, 2026-12-07)
 		if named && e.Attn.Awake() {
 			e.lone[e.seq] = true // awake, the transcript decides; if it has no words, this does (onHeard)
 		} else if named {
@@ -493,6 +497,10 @@ func (e *Engine) onVad(ev audio.Event) {
 		delete(e.voiced, e.seq-20)
 		delete(e.pitched, e.seq-20)
 		delete(e.heardV, e.seq-20)
+		if e.kwsHit != "" {
+			e.spotV[e.seq] = true
+		}
+		delete(e.spotV, e.seq-20)
 		delete(e.lone, e.seq-20)
 		delete(e.follows, e.seq-20)
 		if e.tent[e.seq] && !e.replying && e.cfg.Outlast > 0 && e.lastSpoke.After(e.uttT) &&
@@ -502,7 +510,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		if !e.tent[e.seq] {
 			_ = e.Turn.UserAction('R')
 		}
-		e.Log("vad_end", map[string]any{"seq": e.seq, "dur_s": ev.Dur.Seconds(), "voiced_s": ev.Voiced.Seconds(), "pitched_s": ev.Pitched.Seconds(),
+		e.Log("vad_end", map[string]any{"seq": e.seq, "level_db": ev.Level, "dur_s": ev.Dur.Seconds(), "voiced_s": ev.Voiced.Seconds(), "pitched_s": ev.Pitched.Seconds(),
 			"forced": ev.Forced, "ref": ev.Ref, "aec_ref": ev.Ref > 0, "confirmed": ev.Confirmed, "confirm_ms": ev.ConfirmAt.Milliseconds()})
 		if e.bare[e.seq] {
 			// what it means, for her: after a "go to sleep" a bare "Nina" was taken for more of the
@@ -687,6 +695,12 @@ func (e *Engine) phantomName(seq int, text string) bool {
 	// a pitch, or the neural detector's "a voice" (through an echo canceller the pitch tracker can lose a real
 	// "Nina": the user, 2026-11-30, two of three dropped were the person calling her), and a name's length of it
 	if !ok || v >= minNameVoiced && (v <= maxNameVoiced && pv >= minNamePitched || v <= maxHeardName && heard) {
+		return false
+	}
+	// her own wake word heard the name in this sound, and the transcriber wrote it: two witnesses, whatever the
+	// detector counted of its voice (a phone's plain mic, 2026-12-07: a "Nina" scored 0.70 with 0.12 s voiced, was
+	// written "Nina", and was dropped: "not always answered but seen")
+	if e.spotV[seq] && v <= maxNameVoiced {
 		return false
 	}
 	e.Log("phantom_name", map[string]any{"seq": seq, "text": text, "voiced_s": v.Seconds(), "pitched_s": pv.Seconds(), "heard": heard})
