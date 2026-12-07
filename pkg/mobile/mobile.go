@@ -291,6 +291,23 @@ func Stop() {
 }
 
 // Mic takes a chunk of the mic's PCM (s16le mono at Rate): the persona hears it, in order.
+// WakeMic is the plain microphone's audio for her wake word alone (dialogue.WakeFrame), from a second recording
+// beside Mic's echo-cancelled one; its level is logged every two seconds (wake_mic: rms_db, max_db its loudest
+// frame, speaking, radio: what her name must be heard over).
+func WakeMic(pcm []byte) {
+	if len(pcm) < 2 {
+		return
+	}
+	mu.Lock()
+	d := dlg
+	mu.Unlock()
+	if d == nil {
+		return
+	}
+	d.WakeFrame(pcm)
+	wakeLevel(d, pcm)
+}
+
 func Mic(pcm []byte) {
 	if len(pcm) < 2 {
 		return

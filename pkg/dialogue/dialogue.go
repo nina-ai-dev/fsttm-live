@@ -115,6 +115,7 @@ type Dialogue struct {
 	muted atomic.Bool
 	// a remote microphone and voice (her screen on a phone, through /api/audio)
 	remoteMic atomic.Bool
+	wakeOwn   atomic.Int64 // when her wake word last heard its own microphone (WakeFrame), Unix ms
 	frames    chan audio.Frame
 	fmu       sync.Mutex
 	fclosed   bool
@@ -300,7 +301,9 @@ func (n *Dialogue) Run(ctx context.Context) error {
 		epIn = make(chan audio.Frame, 64)
 		go func(out chan<- audio.Frame) {
 			for f := range frames {
-				if !n.muted.Load() || n.remoteMic.Load() {
+				// her wake word hears these frames unless it has a microphone of its own (WakeFrame: a plain
+				// stream beside the echo-cancelled one), heard within the last half second
+				if (!n.muted.Load() || n.remoteMic.Load()) && time.Now().UnixMilli()-n.wakeOwn.Load() > 500 {
 					n.wake.Hear(f.PCM)
 				}
 				out <- f
@@ -746,6 +749,17 @@ func (n *Dialogue) endRemote() {
 }
 
 // RemoteFrame is the remote microphone's sound: s16le mono 16 kHz, any length.
+// WakeFrame is audio for her wake word alone (16 kHz 16-bit mono): a plain microphone stream, before any echo
+// canceller, beside the one her ears and barge-in hear (a phone: the canceller's processing hid her name over a
+// book, scores 0.0-0.14; the maintainer, 2026-12-07). While it arrives, the main stream is not her wake word's.
+func (n *Dialogue) WakeFrame(pcm []byte) {
+	if n.wake == nil {
+		return
+	}
+	n.wakeOwn.Store(time.Now().UnixMilli())
+	n.wake.Hear(append([]byte(nil), pcm...))
+}
+
 func (n *Dialogue) RemoteFrame(pcm []byte) {
 	if !n.remoteMic.Load() {
 		return

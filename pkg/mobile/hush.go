@@ -74,6 +74,40 @@ func micLevel(d *dialogue.Dialogue, pcm []byte) {
 	}
 }
 
+var wk struct {
+	mu       sync.Mutex
+	sum, max float64
+	n        int
+	start    time.Time
+}
+
+func wakeLevel(d *dialogue.Dialogue, pcm []byte) {
+	wk.mu.Lock()
+	defer wk.mu.Unlock()
+	if wk.n == 0 {
+		wk.sum, wk.max, wk.start = 0, 0, time.Now()
+	}
+	var fs float64
+	for i := 0; i+1 < len(pcm); i += 2 {
+		v := float64(int16(uint16(pcm[i])|uint16(pcm[i+1])<<8)) / 32768
+		fs += v * v
+	}
+	if n := len(pcm) / 2; n > 0 {
+		if m := fs / float64(n); m > wk.max {
+			wk.max = m
+		}
+		wk.sum += fs
+		wk.n += n
+	}
+	if time.Since(wk.start) < 2*time.Second {
+		return
+	}
+	db := func(x float64) float64 { return math.Round(100*math.Log10(x+1e-12)) / 10 }
+	st := d.Status()
+	d.Log("wake_mic", map[string]any{"rms_db": db(wk.sum / float64(wk.n)), "max_db": db(wk.max), "speaking": st.Speaking, "awake": st.Awake})
+	wk.n = 0
+}
+
 // speakLevel: the mic while her voice plays, a second at a time (speak_level: rms_db, and max_db its loudest 20 ms):
 // what of her voice is left past the echo canceller, and how far a person's voice over hers stands above it (the
 // level audio.barge_level is set by: the Pixel, 2026-12-07, where no voice over hers cut her).
