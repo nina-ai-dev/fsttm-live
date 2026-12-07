@@ -207,6 +207,7 @@ type Engine struct {
 	voiced  map[int]time.Duration
 	pitched map[int]time.Duration
 	heardV  map[int]bool // the neural detector heard a voice in the utterance (audio.Event.Confirmed)
+	spotV   map[int]bool // her own wake word heard her name in the utterance (the spotter's keyword)
 	uttEnd  time.Time
 	tent    map[int]bool   // seq → started while Nina held the floor (echo until proven otherwise)
 	linger  int            // the asleep close armed last (a wake disarms it)
@@ -317,6 +318,7 @@ func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string
 		voiced:  map[int]time.Duration{},
 		pitched: map[int]time.Duration{},
 		heardV:  map[int]bool{},
+		spotV:   map[int]bool{},
 		freeT:   time.Now(),
 	}
 	e.Attn.AwakeFor = cfg.AwakeFor
@@ -493,6 +495,10 @@ func (e *Engine) onVad(ev audio.Event) {
 		delete(e.voiced, e.seq-20)
 		delete(e.pitched, e.seq-20)
 		delete(e.heardV, e.seq-20)
+		if e.kwsHit != "" {
+			e.spotV[e.seq] = true
+		}
+		delete(e.spotV, e.seq-20)
 		delete(e.lone, e.seq-20)
 		delete(e.follows, e.seq-20)
 		if e.tent[e.seq] && !e.replying && e.cfg.Outlast > 0 && e.lastSpoke.After(e.uttT) &&
@@ -687,6 +693,12 @@ func (e *Engine) phantomName(seq int, text string) bool {
 	// a pitch, or the neural detector's "a voice" (through an echo canceller the pitch tracker can lose a real
 	// "Nina": the user, 2026-11-30, two of three dropped were the person calling her), and a name's length of it
 	if !ok || v >= minNameVoiced && (v <= maxNameVoiced && pv >= minNamePitched || v <= maxHeardName && heard) {
+		return false
+	}
+	// her own wake word heard the name in this sound, and the transcriber wrote it: two witnesses, whatever the
+	// detector counted of its voice (a phone's plain mic, 2026-12-07: a "Nina" scored 0.70 with 0.12 s voiced, was
+	// written "Nina", and was dropped: "not always answered but seen")
+	if e.spotV[seq] && v <= maxNameVoiced {
 		return false
 	}
 	e.Log("phantom_name", map[string]any{"seq": seq, "text": text, "voiced_s": v.Seconds(), "pitched_s": pv.Seconds(), "heard": heard})

@@ -455,6 +455,24 @@ func (f *fakeSpotter) Feed(p []byte) string {
 }
 func (f *fakeSpotter) End() string { return "" }
 
+// her name that her own wake word heard and the transcriber wrote is not a phantom, however little voice the
+// detector counted in it (the Pixel, 2026-12-07); without the wake word's keyword the same sound stays one
+func TestNameTheWakeWordHeardIsNotAPhantom(t *testing.T) {
+	sp := &fakeSpotter{on: map[string]bool{"nina": true}}
+	r := newRig(t, Config{StartAsleep: true, Wake: "local", Spotter: sp})
+	say := func(pcm string) {
+		r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre")})
+		seq := r.e.seq
+		r.e.onVad(audio.Event{Kind: audio.Audio, PCM: []byte(pcm)})
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: 120 * time.Millisecond, Pitched: 100 * time.Millisecond})
+		r.e.onHeard(live.Heard{Seq: seq, Text: "Nina.", Final: true})
+	}
+	say("nina")
+	if !r.e.Attn.Awake() || r.has("phantom_name") {
+		t.Fatal("her name, heard by her wake word and written, dropped as a phantom")
+	}
+}
+
 // asleep with the local wake word: only an utterance with her name reaches the transcriber,
 // from its start; awake, all of them
 func TestLocalWake(t *testing.T) {
