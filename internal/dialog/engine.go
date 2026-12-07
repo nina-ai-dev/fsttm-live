@@ -502,7 +502,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		if !e.tent[e.seq] {
 			_ = e.Turn.UserAction('R')
 		}
-		e.Log("vad_end", map[string]any{"seq": e.seq, "dur_s": ev.Dur.Seconds(), "voiced_s": ev.Voiced.Seconds(), "pitched_s": ev.Pitched.Seconds(),
+		e.Log("vad_end", map[string]any{"seq": e.seq, "level_db": ev.Level, "dur_s": ev.Dur.Seconds(), "voiced_s": ev.Voiced.Seconds(), "pitched_s": ev.Pitched.Seconds(),
 			"forced": ev.Forced, "ref": ev.Ref, "aec_ref": ev.Ref > 0, "confirmed": ev.Confirmed, "confirm_ms": ev.ConfirmAt.Milliseconds()})
 		if e.bare[e.seq] {
 			// what it means, for her: after a "go to sleep" a bare "Nina" was taken for more of the
