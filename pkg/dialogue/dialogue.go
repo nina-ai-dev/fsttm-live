@@ -250,6 +250,17 @@ func (n *Dialogue) Run(ctx context.Context) error {
 		n.fmu.Unlock()
 	}()
 	n.capt = &audio.Capture{Device: a.Device, Channels: a.Channels, Speech: a.Speech, Ref: a.Ref}
+	if a.EchoCancel != "" {
+		ec, err := n.echoSwitch(a.EchoModule, a.EchoCancel)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if ec.Loaded() {
+				ec.Unload()
+			}
+		}()
+	}
 	go func() {
 		// the microphone again whenever it goes (the ReSpeaker unplugged, the device busy at a
 		// restart): a failure is logged once per kind, retried with a backoff to 30 s

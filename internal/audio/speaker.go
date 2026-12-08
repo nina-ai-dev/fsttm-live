@@ -238,6 +238,10 @@ type reply struct {
 	cut     bool
 }
 
+// SetDevice: where her next reply plays (the echo canceller's sink while it is loaded, its master while not); a
+// reply playing goes on where it is.
+func (s *Speaker) SetDevice(device string) { s.mu.Lock(); s.Device = device; s.mu.Unlock() }
+
 func NewSpeaker(device string, rate int) *Speaker {
 	return &Speaker{Device: device, Rate: rate, Done: make(chan bool, 8)}
 }

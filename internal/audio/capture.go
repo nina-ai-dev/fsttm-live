@@ -5,11 +5,13 @@ package audio
 
 import (
 	"encoding/binary"
+	"fmt"
 	"io"
 	"math"
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -33,7 +35,35 @@ type Capture struct {
 	Channels int    // 6 for the ReSpeaker (firmware 6ch), 1 for a plain mic
 	Speech   int    // the channel to keep (0: the ReSpeaker's processed speech)
 	Ref      int    // the echo reference channel, -1 for none
+	mu       sync.Mutex
 	cmd      *exec.Cmd
+}
+
+// Move takes the running recording to another PulseAudio source without stopping it (pactl move-source-output: no
+// gap past ~26 ms on Pascal), and a restart of the capture opens that one. Only for a pulse: device.
+func (c *Capture) Move(source string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !strings.HasPrefix(c.Device, "pulse:") {
+		return fmt.Errorf("capture: %s is not a PulseAudio source", c.Device)
+	}
+	if c.Device == "pulse:"+source {
+		return nil
+	}
+	c.Device = "pulse:" + source
+	if c.cmd == nil || c.cmd.Process == nil {
+		return nil // not running: its next start opens the new one
+	}
+	list, err := pactl("list", "source-outputs")
+	if err != nil {
+		return err
+	}
+	idx := sourceOutputOf(list, c.cmd.Process.Pid)
+	if idx == "" {
+		return fmt.Errorf("capture: no recording stream of process %d", c.cmd.Process.Pid)
+	}
+	_, err = pactl("move-source-output", idx, source)
+	return err
 }
 
 func (c *Capture) Run(out chan<- Frame) error {
@@ -45,20 +75,26 @@ func (c *Capture) Run(out chan<- Frame) error {
 		}
 		return nil
 	}
+	c.mu.Lock() // Move may change the device and needs the process
+	var cmd *exec.Cmd
 	if src, ok := strings.CutPrefix(c.Device, "pulse:"); ok { // a PulseAudio source, e.g. an echo canceller's
-		c.cmd = exec.Command("parec", "-d", src, "--rate="+strconv.Itoa(Rate), "--channels="+strconv.Itoa(c.Channels),
+		cmd = exec.Command("parec", "-d", src, "--rate="+strconv.Itoa(Rate), "--channels="+strconv.Itoa(c.Channels),
 			"--format=s16le", "--latency-msec=20")
 	} else {
-		c.cmd = exec.Command("arecord", "-q", "-D", c.Device, "-c", strconv.Itoa(c.Channels), "-r", strconv.Itoa(Rate), "-f", "S16_LE", "-t", "raw")
+		cmd = exec.Command("arecord", "-q", "-D", c.Device, "-c", strconv.Itoa(c.Channels), "-r", strconv.Itoa(Rate), "-f", "S16_LE", "-t", "raw")
 	}
-	r, err := c.cmd.StdoutPipe()
+	r, err := cmd.StdoutPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err == nil {
+		c.cmd = cmd
+	}
+	c.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	if err := c.cmd.Start(); err != nil {
-		return err
-	}
-	defer c.cmd.Wait()
+	defer cmd.Wait()
 	buf := make([]byte, frameByte*c.Channels)
 	stride := 2 * c.Channels
 	for {
@@ -82,6 +118,8 @@ func (c *Capture) Run(out chan<- Frame) error {
 }
 
 func (c *Capture) Stop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.cmd != nil && c.cmd.Process != nil {
 		c.cmd.Process.Kill()
 	}
