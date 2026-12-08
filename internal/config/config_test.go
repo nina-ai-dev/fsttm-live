@@ -26,13 +26,13 @@ func TestLoadSavePrefs(t *testing.T) {
 		t.Fatal("gpio on by default")
 	}
 	pr := c.Prefs
-	pr.Mic, pr.VoiceName, pr.Narration = false, "Kore", "urgent"
+	pr.Mic, pr.VoiceName, pr.Narration, pr.Still = false, "Kore", "urgent", true
 	if err := c.SavePrefs(pr); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(p)
 	s := string(b)
-	for _, want := range []string{"voice_name: Kore", "narration: urgent", "mic: false",
+	for _, want := range []string{"voice_name: Kore", "narration: urgent", "mic: false", "still: true",
 		"# the lowest NOTE level spoken", "# the AI Studio key's file", "long_press: 1200ms"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("saved file lacks %q", want)

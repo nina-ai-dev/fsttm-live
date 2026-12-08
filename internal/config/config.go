@@ -106,8 +106,11 @@ type Prefs struct {
 	Narration string `yaml:"narration" json:"narration"`   // the lowest NOTE level spoken: info, important, urgent, off
 	WakeWord  bool   `yaml:"wake_word" json:"wake_word"`   // her name heard on this device (dialog.wake.pref): asleep until "Nina"; at her next start
 	// NoiseFilter: extraneous noises (typing, clicks) filtered before they take the floor (audio.confirm.pref); at once
-	NoiseFilter bool    `yaml:"noise_filter" json:"noise_filter"`
-	Bubble      float64 `yaml:"bubble" json:"bubble"` // the one sound knob: metres her voice (and the music) carries; 1 is audio.level
+	NoiseFilter bool `yaml:"noise_filter" json:"noise_filter"`
+	// Still: her screens' face does not move while she is asleep (no sway, no drawing; the screen saver blanks the rest):
+	// a small machine that runs hot (the user, 2026-12-08: pero's Pi 4). Her screens read it from her state's prefs
+	Still  bool    `yaml:"still,omitempty" json:"still"`
+	Bubble float64 `yaml:"bubble" json:"bubble"` // the one sound knob: metres her voice (and the music) carries; 1 is audio.level
 	// the distance calibration: comfortable points [metres, dB over the minimum] and the slope
 	// fitted to them (dB per doubling of the distance; 0: 6, the free field's)
 	BubbleSlope  float64      `yaml:"bubble_slope" json:"bubble_slope"`
