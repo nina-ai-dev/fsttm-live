@@ -91,6 +91,7 @@ type rig struct {
 	turnTexts []string
 	dones     []string // each reply_done's said
 	chunks    []string // each said event's text (her screens' live bubble)
+	ignored   []any    // each asleep_ignored's seq
 }
 
 func newRig(t *testing.T, cfg Config) *rig {
@@ -105,6 +106,9 @@ func newRig(t *testing.T, cfg Config) *rig {
 		}
 		if k == "said" {
 			r.chunks = append(r.chunks, f["text"].(string))
+		}
+		if k == "asleep_ignored" {
+			r.ignored = append(r.ignored, f["seq"])
 		}
 		if k == "attention" && f["awake"] == false {
 			r.told = append(r.told, f["told"] == true)

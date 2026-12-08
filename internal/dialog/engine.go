@@ -253,6 +253,7 @@ type Engine struct {
 	// echo: her echo canceller loaded (true) or unloaded; on is what it is now (ecSync)
 	echo        func(on bool) error
 	ecOn        bool
+	heardSeq    int  // the utterance whose words dispatch has (0: typed, or her name's own turn)
 	narrAudio   bool // its sound has started
 	narrFinish  bool // all of it given: the speaker plays it out (SpkDone)
 	swallowDone int  // speaker Done events of cut readings, not a reply's
@@ -704,7 +705,9 @@ func (e *Engine) onHeard(h live.Heard) {
 		e.sendWords(text, true)
 		return
 	}
+	e.heardSeq = h.Seq // the utterance's number for what dispatch logs (her screens drop its bubble when ignored)
 	e.dispatch(text, false)
+	e.heardSeq = 0
 }
 
 // phantomName: her name alone ("Nina.", "Hey Nina.") from a sound too short or too long to be
@@ -933,12 +936,12 @@ func (e *Engine) cut() {
 func (e *Engine) dispatch(text string, typed bool) {
 	if !e.Attn.Awake() {
 		if ok, _ := e.Attn.MatchWake(text); !ok && !typed {
-			e.Log("asleep_ignored", map[string]any{"text": text})
+			e.Log("asleep_ignored", map[string]any{"text": text, "seq": e.heardSeq})
 			return
 		}
 		if !typed && !e.addressesHer(text) { // her name in a sentence about her is not a call (the Pixel, 2026-12-05: "I
 			// told my friend that Nina is sleeping" woke her)
-			e.Log("asleep_ignored", map[string]any{"text": text, "why": "her name, not addressed"})
+			e.Log("asleep_ignored", map[string]any{"text": text, "why": "her name, not addressed", "seq": e.heardSeq})
 			return
 		}
 		if !typed && e.continueCall(text) { // "Nina, continue playing": what was playing goes on; she sleeps on

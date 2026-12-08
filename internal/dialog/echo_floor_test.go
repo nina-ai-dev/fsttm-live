@@ -36,12 +36,20 @@ func (l *echoLog) want(t *testing.T, what string, calls ...string) {
 }
 
 // The user, 2026-12-08: every voice of hers goes through the floor: her explanation takes SYSTEM while it is read and
-// releases it at its end; a person speaking over it takes the floor the way a barge-in on a reply does; her note
-// waits for it (one voice at a time). CONTROL: before, the floor stayed free while she read.
+// releases it at its end, and takes it only when it is free (after the person or after her): never from the person
+// speaking. A person speaking over it takes the floor the way a barge-in on a reply does; her note waits for it (one
+// voice at a time). CONTROL: before, the floor stayed free while she read.
 func TestHerExplanationTakesTheFloor(t *testing.T) {
 	r := newRig(t, Config{FollowUp: 10 * time.Second})
 	n := r.narrRig(t)
+	r.e.onVad(audio.Event{Kind: audio.Start}) // the person speaks: the floor is theirs
 	r.e.Narrate("The night scene turned the light off.")
+	r.e.tryNarrate()
+	if len(n.texts) != 0 || r.e.Turn.State != fsm.User {
+		t.Fatalf("her explanation took the person's floor: %q floor %s", n.texts, r.e.Turn.State)
+	}
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
+	r.e.tryNarrate() // the floor free after the person (FREEu): read now
 	if len(n.texts) != 1 || r.e.Turn.State != fsm.System {
 		t.Fatalf("read without the floor: %q floor %s", n.texts, r.e.Turn.State)
 	}
@@ -130,4 +138,14 @@ func TestEchoCancellerFailureIsTriedAgain(t *testing.T) {
 	r.reply("Yes, I'm here.") // the floor changes: tried again (awake: kept only if loaded; it was not)
 	r.utter("what time is it")
 	ec.want(t, "the next turn", "on")
+}
+
+// Words she ignores asleep carry their utterance's number: her screens drop its bubble (the user, 2026-12-08: asleep,
+// a dictation with her name in it was drawn on her screen).
+func TestAsleepIgnoredSaysItsUtterance(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	r.utter("turn on the lab ventilation")
+	if len(r.ignored) != 1 || r.ignored[0] != r.e.seq || r.e.seq == 0 {
+		t.Fatalf("asleep_ignored seq %v, the utterance %d", r.ignored, r.e.seq)
+	}
 }
