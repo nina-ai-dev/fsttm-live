@@ -242,19 +242,25 @@ type Engine struct {
 
 	// her explanation, read by her second voice connection (Narrator), beside her main session (the maintainer,
 	// 2026-12-05: "move narration explanation to the secondary connection, make it unblocking")
-	narrator    Narrator
-	NarrEv      chan NarrEvent
-	narrQ       string // the explanation waiting for a free floor
-	narrID      int
-	narrText    string // the one being read
-	narrStop    func() // set while it is read
-	narrAudio   bool   // its sound has started
-	narrFinish  bool   // all of it given: the speaker plays it out (SpkDone)
-	swallowDone int    // speaker Done events of cut readings, not a reply's
-	nudged      bool   // this reply is the follow-up of a silent tool call: no second one
-	nudgeNext   bool   // send() is the follow-up's
-	whole       bool   // the mind ended this reply itself: not closed, interrupted or given up on
-	cutShort    bool   // the mind said this reply was interrupted
+	narrator  Narrator
+	NarrEv    chan NarrEvent
+	narrQ     string // the explanation waiting for a free floor
+	narrID    int
+	narrText  string // the one being read
+	narrStop  func() // set while it is read
+	narrFloor bool   // her explanation holds the floor (SYSTEM) while it is read: every voice of hers takes the floor
+
+	// echo: her echo canceller loaded (true) or unloaded; on is what it is now (ecSync)
+	echo        func(on bool) error
+	ecOn        bool
+	heardSeq    int  // the utterance whose words dispatch has (0: typed, or her name's own turn)
+	narrAudio   bool // its sound has started
+	narrFinish  bool // all of it given: the speaker plays it out (SpkDone)
+	swallowDone int  // speaker Done events of cut readings, not a reply's
+	nudged      bool // this reply is the follow-up of a silent tool call: no second one
+	nudgeNext   bool // send() is the follow-up's
+	whole       bool // the mind ended this reply itself: not closed, interrupted or given up on
+	cutShort    bool // the mind said this reply was interrupted
 	sentT       time.Time
 	firstT      time.Time
 	said        strings.Builder
@@ -329,8 +335,36 @@ func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string
 		if dst == fsm.FreeU || dst == fsm.FreeS {
 			e.freeT = time.Now()
 		}
+		e.ecSync()
 	}
 	return e
+}
+
+// SetEcho gives the engine her echo canceller's switch (nil: none). It is loaded when she takes the floor (SYSTEM:
+// a reply, a note, her explanation; every voice of hers takes it first) and stays while she is awake; it is unloaded
+// once she is asleep and the floor is not hers (the user, 2026-12-08). Called in the engine's goroutine, in step
+// with the floor: loaded before the first sound of what took it.
+func (e *Engine) SetEcho(f func(on bool) error) { e.echo = f }
+
+// ecSync: her echo canceller as the floor and her attention say: on while the floor is hers, kept on while she is
+// awake, off once she is asleep and the floor is not hers.
+func (e *Engine) ecSync() {
+	if e.echo == nil {
+		return
+	}
+	on := e.Turn.IsSystem() || e.ecOn && e.awake
+	if on == e.ecOn {
+		return
+	}
+	t := time.Now()
+	err := e.echo(on)
+	f := map[string]any{"on": on, "floor": string(e.Turn.State), "awake": e.awake, "ms": time.Since(t).Milliseconds()}
+	if err != nil {
+		f["err"] = err.Error()
+	} else {
+		e.ecOn = on
+	}
+	e.Log("echo_cancel", f)
 }
 
 // Idle: the floor is free and nothing is being heard or said (the test driver waits on it).
@@ -671,7 +705,9 @@ func (e *Engine) onHeard(h live.Heard) {
 		e.sendWords(text, true)
 		return
 	}
+	e.heardSeq = h.Seq // the utterance's number for what dispatch logs (her screens drop its bubble when ignored)
 	e.dispatch(text, false)
+	e.heardSeq = 0
 }
 
 // phantomName: her name alone ("Nina.", "Hey Nina.") from a sound too short or too long to be
@@ -900,12 +936,12 @@ func (e *Engine) cut() {
 func (e *Engine) dispatch(text string, typed bool) {
 	if !e.Attn.Awake() {
 		if ok, _ := e.Attn.MatchWake(text); !ok && !typed {
-			e.Log("asleep_ignored", map[string]any{"text": text})
+			e.Log("asleep_ignored", map[string]any{"text": text, "seq": e.heardSeq})
 			return
 		}
 		if !typed && !e.addressesHer(text) { // her name in a sentence about her is not a call (the Pixel, 2026-12-05: "I
 			// told my friend that Nina is sleeping" woke her)
-			e.Log("asleep_ignored", map[string]any{"text": text, "why": "her name, not addressed"})
+			e.Log("asleep_ignored", map[string]any{"text": text, "why": "her name, not addressed", "seq": e.heardSeq})
 			return
 		}
 		if !typed && e.continueCall(text) { // "Nina, continue playing": what was playing goes on; she sleeps on
@@ -987,7 +1023,8 @@ func (e *Engine) send(text string) {
 		e.Log("floor_refused", map[string]any{"err": err.Error(), "text": text})
 		return
 	}
-	note := e.cutNote // for her, not the person's words: the log's "context", not its "text" (her screens draw the text)
+	e.narrFloor = false // her explanation's floor, if it held it, is the reply's now (cut below, not released)
+	note := e.cutNote   // for her, not the person's words: the log's "context", not its "text" (her screens draw the text)
 	turn := note + text
 	e.cutNote = ""
 	e.cutNarration("reply") // her main session has the floor first: her explanation's reading stops
@@ -1428,6 +1465,7 @@ func (e *Engine) awakeChanged() {
 			d["told"] = true
 		}
 		e.Log("attention", d)
+		e.ecSync() // asleep, the floor not hers: her echo canceller unloaded
 	}
 	e.told = false
 	if e.awake {
@@ -1589,6 +1627,10 @@ func (e *Engine) tryNarrate() {
 	if e.narrQ == "" || e.narrStop != nil || e.replying || e.open || !e.isFree() {
 		return
 	}
+	if err := e.Turn.SystemAction('G'); err != nil { // her explanation is her voice: it takes the floor first
+		return
+	}
+	e.narrFloor = true
 	text := e.narrQ
 	e.narrQ = ""
 	e.narrID++
@@ -1660,6 +1702,10 @@ func (e *Engine) narrClear() {
 	e.narrStop, e.narrText, e.narrAudio, e.narrFinish = nil, "", false, false
 	if !e.replying {
 		e.speaking.Store(0)
+	}
+	if e.narrFloor { // read, cut or failed: the floor it took is released (a reply that took it over keeps it)
+		e.narrFloor = false
+		_ = e.Turn.SystemAction('R')
 	}
 }
 

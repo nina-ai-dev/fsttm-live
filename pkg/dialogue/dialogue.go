@@ -120,8 +120,11 @@ type Dialogue struct {
 	fclosed   bool
 	rbuf      []byte
 	capt      *audio.Capture
-	wake      *oww.Stream    // openWakeWord, fed every frame (wake.engine: oww)
-	wakeOn    bool           // this start's wake word is the person's choice, and it loaded (wake.pref)
+	wake      *oww.Stream // openWakeWord, fed every frame (wake.engine: oww)
+	wakeOn    bool        // this start's wake word is the person's choice, and it loaded (wake.pref)
+	// earsLocal: asleep, what she hears stays on the machine until her wake word (wake.mode local, its spotter
+	// loaded), whether or not it is the person's choice: her screens say "asleep", not "through Google"
+	earsLocal bool
 	narrator  *live.Narrator // her second voice connection: her explanation, read beside her main session
 	hush      hushers        // what stops while the person and she talk (OnHush)
 	// the noise filter as the person's choice (audio.confirm.pref): its detector loaded, and switched on
@@ -169,6 +172,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 		return nil, fmt.Errorf("prefs.narration: %q", cfg.Prefs.Narration)
 	}
 	sp := n.prefWake(cfg, log.Ev)
+	n.earsLocal = sp != nil && cfg.Dialog.Wake.Mode == "local"
 	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor, HushedAwakeFor: cfg.Dialog.HushedAwakeFor,
 		ReplyTimeout: 10 * time.Second, Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap,
 		Silent: !cfg.Prefs.Voice, Spoken: voice != nil, StartAsleep: cfg.Dialog.StartAsleep,
@@ -250,6 +254,17 @@ func (n *Dialogue) Run(ctx context.Context) error {
 		n.fmu.Unlock()
 	}()
 	n.capt = &audio.Capture{Device: a.Device, Channels: a.Channels, Speech: a.Speech, Ref: a.Ref}
+	if a.EchoCancel != "" {
+		ec, err := n.echoSwitch(a.EchoModule, a.EchoCancel)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if ec.Loaded() {
+				ec.Unload()
+			}
+		}()
+	}
 	go func() {
 		// the microphone again whenever it goes (the ReSpeaker unplugged, the device busy at a
 		// restart): a failure is logged once per kind, retried with a backoff to 30 s
@@ -382,6 +397,11 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 		e.SetKnob(knob)
 		e.SetLocal(tts)
 	}
+	// her microphone or her voice turned off: she sleeps at once (the user, 2026-12-08: the person stops her; what she
+	// was saying or reading has no reason to go on)
+	if old.Mic && !p.Mic || old.Voice && !p.Voice {
+		n.Engine.Ctl <- (*dialog.Engine).Sleep
+	}
 	n.Ev.Ev("prefs", map[string]any{"prefs": p})
 	if err := n.SavePrefs(p); err != nil {
 		n.Ev.Ev("prefs_save_error", map[string]any{"err": err.Error()})
@@ -396,7 +416,7 @@ func (n *Dialogue) Status() plugin.Status {
 	switch {
 	case n.muted.Load() && !n.remoteMic.Load():
 		ears = ""
-	case n.wakeOn:
+	case n.wakeOn || n.earsLocal:
 		ears = "local"
 	}
 	return plugin.Status{Floor: s.Floor, Awake: s.Awake, Hearing: s.Hearing, Replying: s.Replying,

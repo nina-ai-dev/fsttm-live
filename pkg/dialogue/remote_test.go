@@ -74,4 +74,10 @@ func TestWhatHearsHerNameAsleep(t *testing.T) {
 	if e := n.Status().Ears; e != "local" {
 		t.Fatalf("CONTROL: the wake word: %q", e)
 	}
+	// the wake word not the person's choice but the config's (wake.mode local, its spotter loaded): asleep, nothing
+	// leaves the machine till her name: local too (the user, 2026-12-08: Pascal's bar said "through Google")
+	n.wakeOn, n.earsLocal = false, true
+	if e := n.Status().Ears; e != "local" {
+		t.Fatalf("the config's local wake word: %q", e)
+	}
 }

@@ -32,13 +32,20 @@ type Config struct {
 		Vocab   []string `yaml:"vocab"` // the ears' customVocabulary
 	} `yaml:"models"`
 	Audio struct {
-		Device     string        `yaml:"device"`   // capture: ALSA device or pulse:SOURCE
-		Channels   int           `yaml:"channels"` // 6: the ReSpeaker's firmware
-		Speech     int           `yaml:"speech"`   // the channel kept
-		Ref        int           `yaml:"ref"`      // echo reference channel, -1 none
-		Out        string        `yaml:"out"`      // playback: aplay -D, or pulse:SINK; empty: default
-		Level      float64       `yaml:"level"`    // her speech out, dBFS RMS, at a 1 m bubble (scripts/calib); 0: as recorded
-		Barge      float64       `yaml:"barge"`    // dB: a voice this close to the echo reference is the person's: she ducks at once (0: 12; -1 off)
+		Device   string `yaml:"device"`   // capture: ALSA device or pulse:SOURCE
+		Channels int    `yaml:"channels"` // 6: the ReSpeaker's firmware
+		Speech   int    `yaml:"speech"`   // the channel kept
+		Ref      int    `yaml:"ref"`      // echo reference channel, -1 none
+		Out      string `yaml:"out"`      // playback: aplay -D, or pulse:SINK; empty: default
+		// EchoCancel: her echo canceller's arguments (PulseAudio's module-echo-cancel: source_master, sink_master,
+		// source_name, sink_name, aec_*). Set, she loads it herself while she holds the floor and keeps it while
+		// awake; asleep it is unloaded and she hears source_master, raw (her wake word without echo cancellation),
+		// and plays to sink_master. Device and Out are then not used. The user, 2026-12-08 (a Pi 4's PipeWire ran
+		// its canceller all day). EchoModule: another module than module-echo-cancel
+		EchoCancel string        `yaml:"echo_cancel"`
+		EchoModule string        `yaml:"echo_module"`
+		Level      float64       `yaml:"level"` // her speech out, dBFS RMS, at a 1 m bubble (scripts/calib); 0: as recorded
+		Barge      float64       `yaml:"barge"` // dB: a voice this close to the echo reference is the person's: she ducks at once (0: 12; -1 off)
 		VADMode    int           `yaml:"vad_mode"`
 		BargeLevel float64       `yaml:"barge_level"` // dBFS: with no reference channel, a voice this loud over hers is the person's (0: off)
 		MinLevel   float64       `yaml:"min_level"`   // dBFS: quieter voiced frames are not a voice in the room (0: off; audio.Endpointer)
