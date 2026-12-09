@@ -12,12 +12,18 @@ import (
 // moment she takes the floor (any voice of hers) until she is asleep with the floor not hers (the user, 2026-12-08:
 // pero's PipeWire ran its canceller all day at ~10% of a Pi 4's core, asleep and silent). Asleep, her microphone is
 // its master, raw: the wake word hears it as it is. Loading took ~5 ms and unloading ~4 ms on Pascal (PulseAudio 15.99).
+//
+// What the speakers play is her echo too (the radio, above all). A player cannot name her canceller's sink, which is
+// there only while she is awake (Pascal, 2026-12-09: MPD named it, and played into nothing while she slept), so it
+// plays on the default sink; loaded, the canceller takes the streams playing on its master and is the default sink,
+// so a stream that starts while she is awake (the radio she was asked for) starts in it; unloaded, they go back.
 type EchoCancel struct {
 	Module string // module-echo-cancel
 	Args   string // its arguments, as for pactl load-module (source_master, sink_master, source_name, sink_name, aec_*)
 	// parsed from Args
 	Source, Sink, SourceMaster, SinkMaster string
 	idx                                    string // the loaded module's index; "" when unloaded
+	before                                 string // the default sink before it was loaded ("": not changed)
 	run                                    func(args ...string) (string, error)
 }
 
@@ -96,7 +102,47 @@ func (c *EchoCancel) Load() (time.Duration, error) {
 		return time.Since(t), err
 	}
 	c.idx = idx
+	// the default sink, and what plays on its master, are the canceller's while it is loaded
+	if def, err := c.run("get-default-sink"); err == nil && def != "" && def != c.Sink {
+		if _, err := c.run("set-default-sink", c.Sink); err == nil {
+			c.before = def
+		}
+	}
+	// a stream that will not move (one held to its sink: Pascal, 2026-12-09, "Invalid argument") stays where it is;
+	// the canceller is loaded all the same (an error here left her switch thinking it off, and it was never unloaded)
+	c.moveStreams(c.SinkMaster, c.Sink)
 	return time.Since(t), nil
+}
+
+// moveStreams: every stream playing on the sink from goes to the sink to. The first error is returned, after the
+// others are tried.
+func (c *EchoCancel) moveStreams(from, to string) error {
+	sinks, err := c.run("list", "short", "sinks")
+	if err != nil {
+		return err
+	}
+	idx := ""
+	for _, l := range strings.Split(sinks, "\n") {
+		if f := strings.Split(l, "\t"); len(f) >= 2 && f[1] == from {
+			idx = f[0]
+		}
+	}
+	if idx == "" {
+		return nil
+	}
+	ins, err := c.run("list", "short", "sink-inputs")
+	if err != nil {
+		return err
+	}
+	var first error
+	for _, l := range strings.Split(ins, "\n") {
+		if f := strings.Split(l, "\t"); len(f) >= 2 && f[1] == idx {
+			if _, err := c.run("move-sink-input", f[0], to); err != nil && first == nil {
+				first = err
+			}
+		}
+	}
+	return first
 }
 
 // Unload unloads it (nothing when not loaded).
@@ -105,6 +151,15 @@ func (c *EchoCancel) Unload() (time.Duration, error) {
 		return 0, nil
 	}
 	t := time.Now()
+	// the default sink back (unless someone chose another since), and what plays in it to its master: PulseAudio
+	// would move them to the default by itself, this keeps them on the master whatever the default is
+	if c.before != "" {
+		if def, err := c.run("get-default-sink"); err == nil && def == c.Sink {
+			c.run("set-default-sink", c.before)
+		}
+		c.before = ""
+	}
+	c.moveStreams(c.Sink, c.SinkMaster)
 	_, err := c.run("unload-module", c.idx)
 	c.idx = ""
 	return time.Since(t), err

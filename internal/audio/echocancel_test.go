@@ -1,6 +1,7 @@
 package audio
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -36,6 +37,9 @@ func TestEchoCancelLoadUnloadAdopt(t *testing.T) {
 			}
 			return "41", nil
 		case "list":
+			if args[2] != "modules" {
+				return "", nil
+			}
 			return "36\tmodule-echo-cancel\t" + pascalEC + "\n37\tmodule-echo-cancel\tsource_master=a sink_master=b source_name=other sink_name=o\n5\tmodule-switch-on-connect\t", nil
 		}
 		return "", nil
@@ -51,7 +55,7 @@ func TestEchoCancelLoadUnloadAdopt(t *testing.T) {
 	}
 	c.Unload()
 	c.Unload()
-	want := "list short|unload-module 36|load-module module-echo-cancel|unload-module 41"
+	want := "list short|unload-module 36|load-module module-echo-cancel|get-default-sink|list short|list short|unload-module 41"
 	if got := strings.Join(calls, "|"); got != want {
 		t.Fatalf("calls %s, want %s", got, want)
 	}
@@ -62,5 +66,73 @@ func TestSourceOutputOf(t *testing.T) {
 		"Source Output #345\n\tProperties:\n\t\tapplication.process.id = \"4242\"\n"
 	if sourceOutputOf(list, 4242) != "345" || sourceOutputOf(list, 999) != "12" || sourceOutputOf(list, 1) != "" {
 		t.Fatal("wrong stream")
+	}
+}
+
+// Loaded, the canceller is the default sink and takes what plays on its master (the radio: Pascal, 2026-12-09, MPD
+// named the canceller's sink and played into nothing while she slept); unloaded, both go back. A stream on another
+// sink stays where it is.
+func TestEchoCancelTakesTheStreams(t *testing.T) {
+	c, _ := NewEchoCancel("", pascalEC)
+	def := "alsa_output.pci-0000_00_1f.3.HiFi__hw_sofhdadsp__sink"
+	loaded := false
+	var moves []string
+	c.run = func(args ...string) (string, error) {
+		switch args[0] {
+		case "load-module":
+			loaded = true
+			return "41", nil
+		case "unload-module":
+			loaded = false
+		case "get-default-sink":
+			return def, nil
+		case "set-default-sink":
+			def = args[1]
+		case "move-sink-input":
+			if args[1] == "13" && loaded && len(moves) == 1 { // held to its sink: it will not move
+				return "", errors.New("pactl move-sink-input: exit status 1: Failure: Invalid argument")
+			}
+			moves = append(moves, args[1]+">"+args[2])
+		case "list":
+			switch args[2] {
+			case "sinks":
+				l := "5\talsa_output.pci-0000_00_1f.3.HiFi__hw_sofhdadsp__sink\tmodule-alsa-card.c\ts16le 2ch 48000Hz\tRUNNING\n" +
+					"7\talsa_output.pci-0000_01_00.1.hdmi-stereo\tmodule-alsa-card.c\ts16le 2ch 48000Hz\tSUSPENDED"
+				if loaded {
+					l += "\n9\tnina_ec_sink\tmodule-echo-cancel.c\tfloat32le 1ch 16000Hz\tRUNNING"
+				}
+				return l, nil
+			case "sink-inputs":
+				if loaded && len(moves) > 0 { // after the moves: MPD and the browser in the canceller
+					return "12\t9\t40\tprotocol-native.c\ts16le 2ch 44100Hz\n13\t9\t41\tprotocol-native.c\tfloat32le 2ch 48000Hz\n14\t7\t42\tprotocol-native.c\ts16le 2ch 44100Hz", nil
+				}
+				return "12\t5\t40\tprotocol-native.c\ts16le 2ch 44100Hz\n13\t5\t41\tprotocol-native.c\tfloat32le 2ch 48000Hz\n14\t7\t42\tprotocol-native.c\ts16le 2ch 44100Hz", nil
+			}
+		}
+		return "", nil
+	}
+	if _, err := c.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if def != "nina_ec_sink" {
+		t.Fatalf("loaded: the default is %s", def)
+	}
+	if got := strings.Join(moves, " "); got != "12>nina_ec_sink" {
+		t.Fatalf("loaded: moves %s", got)
+	}
+	if !c.Loaded() {
+		t.Fatal("a stream that would not move: not loaded")
+	}
+	moves = moves[:0:0]
+	moves = append(moves, "") // the fake's state: the streams are in the canceller now
+	if _, err := c.Unload(); err != nil {
+		t.Fatal(err)
+	}
+	if def != "alsa_output.pci-0000_00_1f.3.HiFi__hw_sofhdadsp__sink" {
+		t.Fatalf("unloaded: the default is %s", def)
+	}
+	master := "alsa_output.pci-0000_00_1f.3.HiFi__hw_sofhdadsp__sink"
+	if got := strings.Join(moves[1:], " "); got != "12>"+master+" 13>"+master {
+		t.Fatalf("unloaded: moves %s", got)
 	}
 }
