@@ -54,6 +54,9 @@ type Web struct {
 	// Empty: anyone who reaches the panel, the owner's choice for a home they control (2026-11-29); set it where she
 	// sits on a shared network (the roadmap's must-have, 2026-11-30).
 	Writers []string `yaml:"writers"`
+	// TokenFile: her panel's own token, in a file of the account she runs in (token.go): every request carries it.
+	// "" none (a kiosk, the app, a home of one person).
+	TokenFile string `yaml:"token_file"`
 
 	mu     sync.Mutex
 	facts  map[string]map[string]any // the last event of each sticky kind (persona), for /api/state
@@ -416,12 +419,25 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 			}
 		}
 	})
+	token := ""
+	if w.TokenFile != "" {
+		path := w.TokenFile
+		if strings.HasPrefix(path, "~/") {
+			home, _ := os.UserHomeDir()
+			path = filepath.Join(home, path[2:])
+		}
+		t, err := readToken(path)
+		if err != nil {
+			return err
+		}
+		token = t
+	}
 	ln, err := net.Listen("tcp", w.Addr)
 	if err != nil {
 		return err
 	}
-	h.Log("web", map[string]any{"addr": ln.Addr().String()})
-	srv := &http.Server{Handler: w.cors(w.writersOnly(mux))}
+	h.Log("web", map[string]any{"addr": ln.Addr().String(), "token": token != ""})
+	srv := &http.Server{Handler: w.cors(tokenOnly(token, w.writersOnly(mux)))}
 	go func() { <-ctx.Done(); srv.Close() }()
 	return srv.Serve(ln)
 }
