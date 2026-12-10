@@ -102,6 +102,9 @@ type Dialogue struct {
 	// OnAction takes the panel's actions the dialogue does not know (the application's settings);
 	// false: not one of its either
 	OnAction func(action, arg string) (bool, error)
+	// Unreachable: her words when her mind cannot be reached, from what the application knows (no key yet, and
+	// where her setup asks for it); nil or "": her default sentence. Shown when there is no voice to say them.
+	Unreachable func(err error) string
 
 	Cfg    *config.Config
 	Ev     *evlog.Log
@@ -176,8 +179,13 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor, HushedAwakeFor: cfg.Dialog.HushedAwakeFor,
 		ReplyTimeout: 10 * time.Second, Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap,
 		Silent: !cfg.Prefs.Voice, Spoken: voice != nil, StartAsleep: cfg.Dialog.StartAsleep,
-		Outlast: cfg.Audio.Hang + 600*time.Millisecond,
-		Wake:    cfg.Dialog.Wake.Mode, Spotter: sp, MindLinger: linger(cfg.Dialog.MindLinger)}, n.Ears, n.Mind, spk, nil, log.Ev)
+		Outlast: cfg.Audio.Hang + 600*time.Millisecond, Unreachable: func(err error) string {
+			if f := n.Unreachable; f != nil {
+				return f(err)
+			}
+			return ""
+		},
+		Wake: cfg.Dialog.Wake.Mode, Spotter: sp, MindLinger: linger(cfg.Dialog.MindLinger)}, n.Ears, n.Mind, spk, nil, log.Ev)
 	if t := localVoice(cfg.Prefs); t != nil {
 		n.Engine.SetLocal(t)
 	}

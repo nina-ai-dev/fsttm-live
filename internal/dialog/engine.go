@@ -105,8 +105,12 @@ type Config struct {
 	// Fallback: a local voice for when her own cannot be reached (nil: none). Whatever voice the person chose, she
 	// says at once that she can't reach her voice (the user, 2026-11-30: a DNS failure left her name unanswered).
 	Fallback TTS
-	Knob     Level         // the lowest NOTE level spoken while awake (urgent also asleep; Off: none)
-	NoteGap  time.Duration // a NOTE waits until the floor has been free this long
+	// Unreachable: her words when her mind cannot be reached, from what the host knows (no key yet, and where her
+	// setup asks for it); "" or nil: "Sorry, I can't reach my voice right now." With no voice to say them, they are
+	// shown: the reply's words all the same (nina-controller, 2026-12-10: a line typed in setup mode got an empty reply).
+	Unreachable func(err error) string
+	Knob        Level         // the lowest NOTE level spoken while awake (urgent also asleep; Off: none)
+	NoteGap     time.Duration // a NOTE waits until the floor has been free this long
 	// Spoken: the mind answers in sound (a Live model; not a text one, whose replies have none). A whole reply of its
 	// that has words and no sound is asked for once more.
 	Spoken      bool
@@ -1046,7 +1050,13 @@ func (e *Engine) send(text string) {
 	id, err := e.mind.Turn(live.WithToolTurnWords(e.ctx, text), turn)
 	if err != nil {
 		e.Log("mind_error", map[string]any{"err": err.Error()})
-		e.say("Sorry, I can't reach my voice right now.")
+		words := "Sorry, I can't reach my voice right now."
+		if f := e.cfg.Unreachable; f != nil {
+			if w := strings.TrimSpace(f(err)); w != "" {
+				words = w
+			}
+		}
+		e.say(words)
 		return
 	}
 	e.turnID = id
@@ -1084,13 +1094,13 @@ func (e *Engine) say(text string) {
 		tts = e.cfg.Fallback
 	}
 	if tts == nil {
-		e.finishReply()
+		e.shownSay(text)
 		return
 	}
 	pcm, err := tts.Say(text)
 	if err != nil {
 		e.Log("tts_error", map[string]any{"err": err.Error()})
-		e.finishReply()
+		e.shownSay(text)
 		return
 	}
 	e.said.WriteString(text)
@@ -1099,6 +1109,14 @@ func (e *Engine) say(text string) {
 	if !e.spk.Finish() {
 		e.finishReply()
 	}
+}
+
+// shownSay: her own words with no voice to say them: shown, as a reply's (her screens draw "said"; reply_done carries
+// them), and the reply ends.
+func (e *Engine) shownSay(text string) {
+	e.said.WriteString(text)
+	e.Log("said", map[string]any{"text": text})
+	e.finishReply()
 }
 
 func (e *Engine) out(pcm []byte) {

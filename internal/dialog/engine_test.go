@@ -1104,6 +1104,32 @@ func TestUnreachableVoiceIsSaid(t *testing.T) {
 	}
 }
 
+// her mind unreachable with no voice to say so (setup mode: no key yet, nina-controller 2026-12-10): a typed line's
+// reply is her words, shown (a "said" and the reply_done's said), the host's when it has them. CONTROLS: the host's
+// "" leaves her default sentence; with a voice, the words are said, not only shown.
+func TestUnreachableWithNoVoiceIsShown(t *testing.T) {
+	host := "I have no voice yet: my key is not set. My setup, on this screen, asks for it."
+	r := newRig(t, Config{Unreachable: func(error) string { return host }})
+	r.mind.err = errors.New("voice: no key")
+	r.e.onTyped("hello?")
+	if len(r.dones) != 1 || r.dones[0] != host || len(r.chunks) != 1 || r.chunks[0] != host || !r.has("mind_error") {
+		t.Fatalf("reply_done %q, said %q", r.dones, r.chunks)
+	}
+	r = newRig(t, Config{Unreachable: func(error) string { return " " }})
+	r.mind.err = errors.New("voice: no key")
+	r.e.onTyped("hello?")
+	if len(r.dones) != 1 || !strings.Contains(r.dones[0], "can't reach my voice") {
+		t.Fatalf("CONTROL: the host's empty words: %q", r.dones)
+	}
+	tts := &fakeTTS{}
+	r = newRig(t, Config{Fallback: tts, Unreachable: func(error) string { return host }})
+	r.mind.err = errors.New("voice: no key")
+	r.e.onTyped("hello?")
+	if len(tts.said) != 1 || tts.said[0] != host || r.spk.written == 0 {
+		t.Fatalf("CONTROL: with a voice, said %q, written %d", tts.said, r.spk.written)
+	}
+}
+
 // lateSpotter hears her name as the continuous detector does: a keyword waits until an utterance asks.
 type lateSpotter struct{ hit string }
 
