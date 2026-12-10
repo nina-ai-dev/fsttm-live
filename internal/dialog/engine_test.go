@@ -1791,3 +1791,78 @@ func TestANoteMarkedAsleepIsSaidWithoutWakingHer(t *testing.T) {
 		t.Fatal("the knob did not hold a marked note")
 	}
 }
+
+// A lone name in the final, with interims that never wrote it, is not her name: the Pixel, 2026-12-10 (the person
+// said "Hey Teodor" to the tablet; the phone's transcriber, hinted with "Nina", gave these). Its six bare-name finals
+// as fixtures, by their interims. CONTROLS: the real calls of the same log, each with her name in an interim, wake
+// her; a final with no interim at all is judged by its sound as before; her wake word's keyword backs a lone final.
+func TestALoneNameNeedsAnInterimThatWroteIt(t *testing.T) {
+	call := func(r *rig, interims []string, final string, voiced time.Duration) {
+		r.e.onVad(audio.Event{Kind: audio.Start})
+		seq := r.e.seq
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: voiced, Pitched: voiced * 8 / 10})
+		for _, i := range interims {
+			r.e.onHeard(live.Heard{Seq: seq, Text: i})
+		}
+		r.e.onHeard(live.Heard{Seq: seq, Text: final, Final: true})
+	}
+	for _, c := range []struct {
+		name     string
+		interims []string
+		final    string
+		voiced   time.Duration
+		wakes    bool
+	}{
+		{"seq 20: another language, then her name", []string{"Não entendi."}, "Nina", 300 * time.Millisecond, false},
+		{"seq 21: her name read back in quotes", []string{"'Nina'", "meteo d'or"}, "Nina", 520 * time.Millisecond, false},
+		{"seq 21 typographic quotes", []string{"“Nina.”"}, "Nina.", 520 * time.Millisecond, false},
+		{"real 12-09 13:32", []string{"Hey", "Hey Nina"}, "Hey Nina.", 560 * time.Millisecond, true},
+		{"real 12-10 19:15:16", []string{"Hey Nina"}, "Hey Nina.", 600 * time.Millisecond, true},
+		{"real 12-10 19:15:58", []string{"Nina"}, "Nina", 450 * time.Millisecond, true},
+		{"CONTROL: no interim at all, a name's sound", nil, "Nina.", 500 * time.Millisecond, true},
+		{"CONTROL: no interim at all, a knock", nil, "Nina.", 120 * time.Millisecond, false},
+	} {
+		r := newRig(t, Config{StartAsleep: true})
+		call(r, c.interims, c.final, c.voiced)
+		if r.e.Attn.Awake() != c.wakes {
+			t.Errorf("%s: awake %v, want %v", c.name, r.e.Attn.Awake(), c.wakes)
+		}
+	}
+	// her own wake word heard it: a second witness, whatever the interims
+	sp := &fakeSpotter{on: map[string]bool{"nina": true}}
+	r := newRig(t, Config{StartAsleep: true, Wake: "local", Spotter: sp})
+	r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre")})
+	seq := r.e.seq
+	r.e.onVad(audio.Event{Kind: audio.Audio, PCM: []byte("nina")})
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 400 * time.Millisecond, Pitched: 300 * time.Millisecond})
+	r.e.onHeard(live.Heard{Seq: seq, Text: "meteo"})
+	r.e.onHeard(live.Heard{Seq: seq, Text: "Nina.", Final: true})
+	if !r.e.Attn.Awake() {
+		t.Error("CONTROL: her wake word heard her name: not woken")
+	}
+}
+
+// A call to another persona she knows is not hers, asleep or awake, and is logged. CONTROLS: her own name in the
+// same shape wakes her; the other's name later in a sentence is a request like any other.
+func TestACallToAnotherPersonaIsNotHers(t *testing.T) {
+	r := newRig(t, Config{StartAsleep: true})
+	r.e.SetOthers([]string{"Teodor", "Elio"})
+	r.utter("Hey Teodor.")
+	if r.e.Attn.Awake() || !r.has("not_hers") {
+		t.Fatal("asleep: a call to Teodor woke her")
+	}
+	r.utter("Hey Nina.")
+	if !r.e.Attn.Awake() {
+		t.Fatal("CONTROL: her own name did not wake her")
+	}
+	r.reply("Yes?")
+	n := len(r.mind.turns)
+	r.utter("Elio, what time is it?")
+	if len(r.mind.turns) != n {
+		t.Fatalf("awake: a call to Elio was answered: %q", r.mind.turns)
+	}
+	r.utter("Tell me what Teodor said yesterday.")
+	if len(r.mind.turns) != n+1 {
+		t.Fatalf("CONTROL: a request naming Teodor later was dropped: %q", r.mind.turns)
+	}
+}

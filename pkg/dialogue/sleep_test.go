@@ -57,3 +57,18 @@ func TestHerAttentionFollowsTheMicrophoneSwitch(t *testing.T) {
 		t.Fatal("CONTROL: her microphone set to on when it was on woke her")
 	}
 }
+
+// Her transcriber gets no hint by default (the maintainer, 2026-12-10: the hint "Nina" was the bug); with
+// models.name_hints, only the running persona's names. CONTROL: the config's old vocabulary is never sent.
+func TestNoTranscriberHintsByDefault(t *testing.T) {
+	c := noiseConfig(t, "", false)
+	c.Models.Vocab = []string{"Nina", "lab"}
+	n := &Dialogue{Cfg: c}
+	if h := n.nameHints([]string{"Teodor"}); len(h) != 0 {
+		t.Fatalf("hints by default: %v", h)
+	}
+	n.Cfg.Models.NameHints = true
+	if h := n.nameHints([]string{" Teodor ", ""}); len(h) != 1 || h[0] != "Teodor" {
+		t.Fatalf("name_hints on: %v (want the running persona's names only, not the config's vocabulary)", h)
+	}
+}

@@ -224,15 +224,20 @@ type Engine struct {
 	pitched map[int]time.Duration
 	heardV  map[int]bool // the neural detector heard a voice in the utterance (audio.Event.Confirmed)
 	spotV   map[int]bool // her own wake word heard her name in the utterance (the spotter's keyword)
-	uttEnd  time.Time
-	tent    map[int]bool   // seq → started while Nina held the floor (echo until proven otherwise)
-	linger  int            // the asleep close armed last (a wake disarms it)
-	told    bool           // asleep because she was told (a sleep phrase, Sleep): the attention event says so
-	after   string         // words that came with a bare name while she answered it: her next turn
-	bare    map[int]bool   // seq → her name alone, woken to at its end (its transcript adds only the rest)
-	lone    map[int]bool   // seq → her name alone, by its sound, while she was awake (for a transcript with no words)
-	echoOf  map[int]string // seq → what Nina was saying when its barge-in was confirmed
-	interim string
+	// per utterance: its interims seen, and whether one of them wrote her name in its own words (not read back in
+	// quotes); a bare name's final with interims and none of them hers is not her name (the Pixel, 2026-12-10)
+	interims map[int]int
+	namedIn  map[int]bool
+	others   []string // the other personas' names she knows here: a call to one of them is not hers
+	uttEnd   time.Time
+	tent     map[int]bool   // seq → started while Nina held the floor (echo until proven otherwise)
+	linger   int            // the asleep close armed last (a wake disarms it)
+	told     bool           // asleep because she was told (a sleep phrase, Sleep): the attention event says so
+	after    string         // words that came with a bare name while she answered it: her next turn
+	bare     map[int]bool   // seq → her name alone, woken to at its end (its transcript adds only the rest)
+	lone     map[int]bool   // seq → her name alone, by its sound, while she was awake (for a transcript with no words)
+	echoOf   map[int]string // seq → what Nina was saying when its barge-in was confirmed
+	interim  string
 	// interimAt: when the open (or last) utterance's words last came as an interim not yet final (interimSeq): her
 	// listening window waits for its final (the maintainer, 2026-12-05)
 	interimAt  time.Time
@@ -580,7 +585,8 @@ func (e *Engine) onHeard(h live.Heard) {
 		}
 		if strings.TrimSpace(h.Text) != "" {
 			e.interimAt, e.interimSeq = time.Now(), h.Seq
-			if h.Seq == e.seq && e.open && !e.tent[h.Seq] {
+			e.noteInterim(h.Seq, h.Text)
+			if h.Seq == e.seq && e.open && !e.tent[h.Seq] && !readBack(h.Text) {
 				e.hushFor(h.Text)
 			}
 		}
@@ -707,7 +713,7 @@ func (e *Engine) onHeard(h live.Heard) {
 		}
 		return
 	}
-	if e.phantomName(h.Seq, text) {
+	if e.notHers(h.Seq, text) || e.phantomName(h.Seq, text) {
 		return
 	}
 	if !e.replying && !e.lastSpoke.IsZero() && time.Since(e.lastSpoke) < lateEcho && len(words(text)) >= 3 &&
@@ -743,6 +749,14 @@ func (e *Engine) phantomName(seq int, text string) bool {
 	}
 	if ok, _ := e.Attn.MatchWake(rest[0]); !ok {
 		return false
+	}
+	// a second witness: the transcriber's own interims, where it gave some. With interims and none of them her name
+	// in its own words, and her wake word silent, the final's lone name was not heard but supplied (the Pixel,
+	// 2026-12-10: 'Hey Teodor' -> interims 'Nao entendi.' and "'Nina'", final 'Nina', woken twice). With no interim at
+	// all the sound's shape below decides, as before.
+	if n := e.interims[seq]; n > 0 && !e.namedIn[seq] && !e.spotV[seq] {
+		e.Log("phantom_name", map[string]any{"seq": seq, "text": text, "interims": n, "why": "no interim wrote it"})
+		return true
 	}
 	v, ok := e.voiced[seq]
 	pv, heard := e.pitched[seq], e.heardV[seq]
@@ -1979,4 +1993,72 @@ func (e *Engine) nameWord() string {
 		return e.name
 	}
 	return bareName
+}
+
+// noteInterim: an interim of utterance seq; whether it wrote her name in its own words (a read-back in quotes is not).
+func (e *Engine) noteInterim(seq int, text string) {
+	if e.interims == nil {
+		e.interims, e.namedIn = map[int]int{}, map[int]bool{}
+	}
+	e.interims[seq]++
+	if readBack(text) {
+		return
+	}
+	for _, w := range words(text) {
+		if ok, _ := e.Attn.MatchWake(w); ok {
+			e.namedIn[seq] = true
+			return
+		}
+	}
+	if len(e.interims) > 40 { // old utterances' entries go (as voiced's)
+		for k := range e.interims {
+			if k < seq-20 {
+				delete(e.interims, k)
+				delete(e.namedIn, k)
+			}
+		}
+	}
+}
+
+// readBack: a transcriber's text that is wholly in quotes ("'Nina'", "“Nina.”"): its vocabulary read back, not
+// words it heard.
+func readBack(s string) bool {
+	r := []rune(strings.TrimRight(strings.TrimSpace(s), ".!?,;: "))
+	const q = "'\"‘’“”«»"
+	return len(r) >= 3 && strings.ContainsRune(q, r[0]) && strings.ContainsRune(q, r[len(r)-1])
+}
+
+// SetOthers: the names of the other personas she knows here. An utterance that begins by calling one of them (after
+// a greeting) is not hers: no wake, no reply, logged "not_hers" (the maintainer, 2026-12-10: compared here, never
+// through the transcriber).
+func (e *Engine) SetOthers(names []string) {
+	e.others = nil
+	for _, n := range names {
+		if n = strings.ToLower(strings.TrimSpace(n)); n != "" {
+			e.others = append(e.others, n)
+		}
+	}
+}
+
+// notHers: the utterance calls another persona by name, and not her.
+func (e *Engine) notHers(seq int, text string) bool {
+	if len(e.others) == 0 {
+		return false
+	}
+	for _, w := range words(text) {
+		if greeting[w] {
+			continue
+		}
+		if ok, _ := e.Attn.MatchWake(w); ok {
+			return false
+		}
+		for _, o := range e.others {
+			if w == o {
+				e.Log("not_hers", map[string]any{"seq": seq, "text": text, "name": o})
+				return true
+			}
+		}
+		return false // the first word that is not a greeting decides
+	}
+	return false
 }
