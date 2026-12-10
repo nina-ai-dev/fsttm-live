@@ -389,7 +389,7 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 	}
 	if p.Mic != old.Mic {
 		n.muted.Store(!p.Mic)
-		if !p.Mic {
+		if !p.Mic && n.Ears != nil {
 			n.Ears.Close()
 		}
 	}
@@ -405,10 +405,16 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 		e.SetKnob(knob)
 		e.SetLocal(tts)
 	}
-	// her microphone or her voice turned off: she sleeps at once (the user, 2026-12-08: the person stops her; what she
-	// was saying or reading has no reason to go on)
-	if old.Mic && !p.Mic || old.Voice && !p.Voice {
+	// her attention follows her microphone when the PERSON switches it (the user, 2026-12-10, for every host): turned
+	// off, she sleeps at once (what she was saying or reading has no reason to go on); turned on, she wakes (a touch on
+	// her bubble is the call, where no wake word runs: the 32-bit tablet). Her voice's switch only cuts her voice: she
+	// stays as she was, and answers in writing (it put her to sleep too since 2026-12-08: withdrawn). Her own closing of
+	// the microphone (her floor, a call, quiet hours) does not pass here.
+	switch {
+	case old.Mic && !p.Mic:
 		n.Engine.Ctl <- (*dialog.Engine).Sleep
+	case !old.Mic && p.Mic:
+		n.Engine.Ctl <- (*dialog.Engine).Wake
 	}
 	n.Ev.Ev("prefs", map[string]any{"prefs": p})
 	if err := n.SavePrefs(p); err != nil {
