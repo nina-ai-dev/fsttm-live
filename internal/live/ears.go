@@ -126,27 +126,6 @@ func (e *Ears) vocab() []string {
 	return e.Vocab
 }
 
-// PersonaVocab is base (the config's vocabulary) for a persona called names: the names it had for the one before
-// (was; none: Nina) taken out, the new ones first.
-func PersonaVocab(base, was, names []string) []string {
-	if len(was) == 0 {
-		was = []string{"Nina"}
-	}
-	out := append([]string(nil), names...)
-	for _, b := range base {
-		keep := true
-		for _, n := range append(append([]string(nil), was...), names...) {
-			if strings.EqualFold(strings.TrimSpace(b), strings.TrimSpace(n)) {
-				keep = false
-			}
-		}
-		if keep {
-			out = append(out, b)
-		}
-	}
-	return out
-}
-
 func (e *Ears) Start(ctx context.Context) {
 	e.cmds = make(chan earsCmd, 1024)
 	go e.loop(ctx)
@@ -195,8 +174,12 @@ func (e *Ears) connect(ctx context.Context, gen int, texts chan<- earsText) (ear
 
 // VocabEcho tells a transcript that is only the custom vocabulary read back ("Nina, Prana, lab,
 // bedroom, …"): the model's answer to noise or speech it can't make out. Three or more entries
-// and nothing else but "and" and punctuation.
+// and nothing else but "and" and punctuation; or vocabulary in quotes, one entry is enough ("'Nina'": the hint read
+// back, the Pixel 2026-12-10, an interim before a false wake).
 func VocabEcho(s string, vocab []string) bool {
+	if quotedVocab(s, vocab) {
+		return true
+	}
 	rest := " " + strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '\'' {
 			return unicode.ToLower(r)
@@ -212,6 +195,33 @@ func VocabEcho(s string, vocab []string) bool {
 		}
 	}
 	return n >= 3 && strings.Trim(strings.ReplaceAll(rest, " and ", " "), " ") == ""
+}
+
+// quotes: the marks a transcriber puts around words it reads back
+const quotes = "'\"‘’“”«»"
+
+// quotedVocab: the whole text in quotes, and inside them vocabulary entries only ("'Nina'", "“Nina.”")
+func quotedVocab(s string, vocab []string) bool {
+	t := strings.TrimRight(strings.TrimSpace(s), ".!?,;: ")
+	r := []rune(t)
+	if len(r) < 3 || !strings.ContainsRune(quotes, r[0]) || !strings.ContainsRune(quotes, r[len(r)-1]) {
+		return false
+	}
+	in := " " + strings.Map(func(c rune) rune {
+		if unicode.IsLetter(c) || unicode.IsDigit(c) {
+			return unicode.ToLower(c)
+		}
+		return ' '
+	}, string(r[1:len(r)-1])) + " "
+	n := 0
+	for _, v := range vocab {
+		w := " " + strings.ToLower(strings.TrimSpace(v)) + " "
+		for w != "  " && strings.Contains(in, w) {
+			in = strings.Replace(in, w, " ", 1)
+			n++
+		}
+	}
+	return n >= 1 && strings.TrimSpace(in) == ""
 }
 
 // Refusal tells a transcript that is the transcriber answering instead of transcribing ("I'm just a
