@@ -79,9 +79,21 @@ func ParseLevel(s string) (Level, bool) {
 	return Info, false
 }
 
+// ParseNote is a note's level as hosts send it: LEVEL, or LEVEL+asleep (Note.Asleep).
+func ParseNote(s string) (Level, bool, bool) {
+	lv, asleep := strings.CutSuffix(strings.ToLower(strings.TrimSpace(s)), "+asleep")
+	l, ok := ParseLevel(lv)
+	return l, asleep, ok
+}
+
 type Note struct {
 	Level Level
 	Text  string
+	// Asleep: said while she sleeps (the host's mark for what her rules say is to be said now: an office greeting).
+	// It passes the filter asleep, is spoken with the microphone as it is (closed: nothing goes upstream unless her
+	// name or the radar wakes her) and leaves her asleep; the narration knob still holds it. Unmarked notes below
+	// urgent are filtered asleep, as always.
+	Asleep bool
 }
 
 type Config struct {
@@ -1321,13 +1333,13 @@ func (e *Engine) programRest() {
 // ---- notes from SOURCES ----------------------------------------------------------------
 
 func (e *Engine) onNote(n Note) {
-	if e.cfg.Knob == Off || (n.Level < Urgent && (n.Level < e.cfg.Knob || !e.Attn.Awake())) {
-		e.Log("note_filtered", map[string]any{"level": n.Level.String(), "text": n.Text, "awake": e.Attn.Awake()})
+	if e.cfg.Knob == Off || (n.Level < Urgent && (n.Level < e.cfg.Knob || !e.Attn.Awake() && !n.Asleep)) {
+		e.Log("note_filtered", map[string]any{"level": n.Level.String(), "text": n.Text, "awake": e.Attn.Awake(), "asleep_mark": n.Asleep})
 		e.mind.Context(n.Text) // not spoken, still known
 		return
 	}
 	e.pending = append(e.pending, n)
-	e.Log("note_queued", map[string]any{"level": n.Level.String(), "text": n.Text})
+	e.Log("note_queued", map[string]any{"level": n.Level.String(), "text": n.Text, "asleep_mark": n.Asleep, "awake": e.Attn.Awake()})
 }
 
 // tryNote: a NOTE takes a free floor (transition 5, G from FREE), never the person's. An

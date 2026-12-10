@@ -1724,3 +1724,44 @@ func TestAPlayedNoteCutWithTextOnlyIsRetried(t *testing.T) {
 		t.Fatalf("a played note cut before any sound was not kept for a retry: %v", r.e.pending)
 	}
 }
+
+// A note marked "said asleep" (her rules' say_now: an office greeting) is spoken while she sleeps, opens nothing (the
+// transcriber gets no audio for it) and leaves her asleep; unmarked, the same note is filtered asleep as always, and
+// the narration knob holds a marked one too.
+func TestANoteMarkedAsleepIsSaidWithoutWakingHer(t *testing.T) {
+	if l, asleep, ok := ParseNote("important+asleep"); !ok || !asleep || l != Important {
+		t.Fatalf("ParseNote: %v %v %v", l, asleep, ok)
+	}
+	if _, asleep, ok := ParseNote("important"); !ok || asleep {
+		t.Fatal("ParseNote: an unmarked level")
+	}
+	r := newRig(t, Config{Knob: Important, StartAsleep: true})
+	if r.e.Attn.Awake() {
+		t.Fatal("the rig starts awake")
+	}
+	r.e.onNote(Note{Level: Important, Text: "somebody came in (unmarked)"}) // the control
+	if len(r.e.pending) != 0 {
+		t.Fatal("an unmarked note queued while she sleeps")
+	}
+	r.e.onNote(Note{Level: Important, Text: "somebody came in: greet them", Asleep: true})
+	r.e.tryNote()
+	if len(r.mind.turns) != 1 || r.mind.turns[0] != "NOTE (important): somebody came in: greet them" {
+		t.Fatalf("the marked note was not said: %v", r.mind.turns)
+	}
+	begun, heard := len(r.ears.begun), r.ears.audio
+	r.reply("Good morning!")
+	if r.spk.written == 0 {
+		t.Fatal("nothing played")
+	}
+	if r.e.Attn.Awake() || r.e.listening {
+		t.Fatalf("awake after the note: awake %v listening %v", r.e.Attn.Awake(), r.e.listening)
+	}
+	if len(r.ears.begun) != begun || r.ears.audio != heard {
+		t.Fatalf("the note opened the transcriber: begun %v audio %d", r.ears.begun, r.ears.audio)
+	}
+	r.e.SetKnob(Urgent) // the person asked for urgent things only
+	r.e.onNote(Note{Level: Important, Text: "somebody came in again", Asleep: true})
+	if len(r.e.pending) != 0 {
+		t.Fatal("the knob did not hold a marked note")
+	}
+}
