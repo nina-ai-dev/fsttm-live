@@ -55,6 +55,7 @@ func main() {
 	var hass, nina list
 	flag.Var(&hass, "hass", "a Home Assistant to publish to (repeat; default http://homeassistant.local:8123 without -nina; none: the screen only)")
 	flag.Var(&nina, "nina", "Nina's panel to post presence to (repeat), e.g. http://127.0.0.1:8770")
+	ninaToken := flag.String("nina-token", "~/.config/nina/panel.token", "her panel's token file (nina-core: every request carries it; none there: posted without)")
 	flag.Parse()
 	log.SetFlags(log.Ltime)
 	cl = Clutter{StillMin: uint8(min(*stillMin, 100)), NearCM: uint16(*nearCM), MovingMin: uint8(min(*movingMin, 100))}
@@ -66,14 +67,15 @@ func main() {
 	}
 	var tok []byte
 	if len(hass) > 0 {
-		tf := *token
-		if strings.HasPrefix(tf, "~/") {
-			h, _ := os.UserHomeDir()
-			tf = filepath.Join(h, tf[2:])
-		}
 		var err error
-		if tok, err = os.ReadFile(tf); err != nil {
+		if tok, err = os.ReadFile(home(*token)); err != nil {
 			log.Fatal(err)
+		}
+	}
+	var ninaTok string // her panel's token (nina-core's panel answers 401 without it), read once
+	if len(nina) > 0 {
+		if b, err := os.ReadFile(home(*ninaToken)); err == nil {
+			ninaTok = strings.TrimSpace(string(b))
 		}
 	}
 	port, err := ld2410.Open(*dev, *baud)
@@ -101,7 +103,12 @@ func main() {
 			body, _ := json.Marshal(map[string]any{"action": "presence", "arg": string(arg)})
 			for _, n := range nina {
 				c := &http.Client{Timeout: 3 * time.Second}
-				resp, err := c.Post(strings.TrimRight(n, "/")+"/api/do", "application/json", bytes.NewReader(body))
+				req, _ := http.NewRequest("POST", strings.TrimRight(n, "/")+"/api/do", bytes.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				if ninaTok != "" {
+					req.Header.Set("Authorization", "Bearer "+ninaTok)
+				}
+				resp, err := c.Do(req)
 				if err != nil {
 					log.Printf("%s: %v", n, err)
 					continue
@@ -191,4 +198,13 @@ func main() {
 		}
 	}
 	fmt.Println()
+}
+
+// home: a path with ~/ as the account's home.
+func home(p string) string {
+	if strings.HasPrefix(p, "~/") {
+		h, _ := os.UserHomeDir()
+		return filepath.Join(h, p[2:])
+	}
+	return p
 }
