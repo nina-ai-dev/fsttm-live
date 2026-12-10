@@ -1671,3 +1671,56 @@ func TestABareNameIsThePersonasOwn(t *testing.T) {
 		t.Error("her own name as if said did not wake her")
 	}
 }
+
+// 2026-12-10: her sound off, a note's long reply was shown whole, but the voice's turn had not ended at the 10 s
+// reply timeout: the note was given up and said again, 7 times. A shown reply's text still coming keeps it under
+// way, and one the timeout ends after its text was shown is delivered: said once.
+func TestAShownNoteCutByTheTimeoutIsSaidOnce(t *testing.T) {
+	r := newRig(t, Config{Silent: true, Spoken: true, ReplyTimeout: time.Second})
+	r.e.onNote(Note{Level: Urgent, Text: "Transitous says the RE 5 is cancelled."})
+	r.e.tryNote()
+	r.e.sentT = time.Now().Add(-2 * time.Second) // a long reply: past the budget since its turn was sent
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: "Transitous says the RE 5 is cancelled. "})
+	r.e.onTick()
+	if r.has("no_reply") || !r.e.replying {
+		t.Fatal("a shown reply whose text is still coming was given up")
+	}
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: "You could reserve another journey."})
+	r.e.shownT = time.Now().Add(-2 * time.Second) // its text stopped; the voice's turn never ends
+	r.e.onTick()
+	if !r.has("no_reply") || r.e.replying {
+		t.Fatal("the timeout did not end the reply once its text stopped")
+	}
+	r.e.noteRetryAt = time.Time{}
+	r.e.tryNote()
+	if len(r.mind.turns) != 1 || len(r.e.pending) != 0 || len(r.e.notesInTurn) != 0 || r.e.noteRetryDelay != 0 {
+		t.Fatalf("a note shown whole was said again: turns %q pending %v", r.mind.turns, r.e.pending)
+	}
+}
+
+// control: her sound off, a note whose reply showed nothing before the timeout is retried
+func TestAShownNoteWithNothingShownIsRetried(t *testing.T) {
+	r := newRig(t, Config{Silent: true, Spoken: true, ReplyTimeout: time.Second})
+	note := Note{Level: Urgent, Text: "Transitous says the RE 5 is cancelled."}
+	r.e.onNote(note)
+	r.e.tryNote()
+	r.e.sentT = time.Now().Add(-2 * time.Second)
+	r.e.onTick()
+	if !r.has("no_reply") || len(r.e.pending) != 1 || r.e.pending[0] != note {
+		t.Fatalf("a note with nothing shown was not kept for a retry: %v", r.e.pending)
+	}
+}
+
+// control: played aloud (sound on), text alone is not delivery: a reply cut with no audio played is retried
+func TestAPlayedNoteCutWithTextOnlyIsRetried(t *testing.T) {
+	r := newRig(t, Config{Spoken: true, ReplyTimeout: time.Second})
+	note := Note{Level: Urgent, Text: "Transitous says the RE 5 is cancelled."}
+	r.e.onNote(note)
+	r.e.tryNote()
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: "Transitous says"})
+	r.e.sentT = time.Now().Add(-2 * time.Second)
+	r.e.onTick()
+	if !r.has("no_reply") || len(r.e.pending) != 1 {
+		t.Fatalf("a played note cut before any sound was not kept for a retry: %v", r.e.pending)
+	}
+}

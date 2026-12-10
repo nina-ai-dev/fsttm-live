@@ -262,6 +262,8 @@ type Engine struct {
 	whole       bool // the mind ended this reply itself: not closed, interrupted or given up on
 	cutShort    bool // the mind said this reply was interrupted
 	sentT       time.Time
+	shownT      time.Time // the last piece of a shown reply's text (shown): its reply is under way
+	timedOut    bool      // the reply timeout ended this reply (no_reply)
 	firstT      time.Time
 	said        strings.Builder
 	prevSaid    string          // the reply before: a cut reply's tail may still be in the room
@@ -1051,7 +1053,8 @@ func (e *Engine) beginReply() {
 		e.echoOf[e.seq] = ""
 	}
 	e.replying, e.mindDone, e.audioOut = true, false, false
-	e.whole, e.cutShort = false, false
+	e.whole, e.cutShort, e.timedOut = false, false, false
+	e.shownT = time.Time{}
 	e.notePlayed = false
 	e.toolUsed, e.nudged, e.nudgeNext = false, e.nudgeNext, false
 	e.sentT, e.firstT = time.Now(), time.Time{}
@@ -1112,6 +1115,9 @@ func (e *Engine) onMind(m live.MindEvent) {
 		}
 	case live.MindSaid:
 		e.said.WriteString(m.Text)
+		if e.shown() {
+			e.shownT = time.Now()
+		}
 		e.Log("said", map[string]any{"text": m.Text})
 		if e.cfg.LocalVoice {
 			e.localBuf.WriteString(m.Text)
@@ -1179,8 +1185,11 @@ func (e *Engine) onSpkDone(played bool) {
 func (e *Engine) finishReply() {
 	wasNote := len(e.notesInTurn) > 0
 	if wasNote {
-		visible := (e.cfg.Silent || !e.cfg.Spoken && !e.cfg.LocalVoice) && strings.TrimSpace(e.said.String()) != ""
-		if e.whole && (e.notePlayed || visible) {
+		visible := e.shown() && strings.TrimSpace(e.said.String()) != ""
+		// a shown reply's text is its delivery: one the timeout ended after its text stopped coming was
+		// read, and is not said again (2026-12-10: a silent note's long reply, shown whole, was given up at
+		// 10 s and said 7 times); a reply with nothing shown is retried
+		if e.whole && (e.notePlayed || visible) || e.timedOut && visible {
 			e.notesInTurn = nil
 			e.noteRetryDelay = 0
 		} else {
@@ -1429,22 +1438,30 @@ func (e *Engine) lateHit() {
 	}
 }
 
+// shown: her replies are shown, not played (her sound off, or a mind without a voice): their text is the reply
+func (e *Engine) shown() bool { return e.cfg.Silent || !e.cfg.Spoken && !e.cfg.LocalVoice }
+
 func (e *Engine) onTick() {
 	e.lateHit()
 	if e.replying && !e.mindDone && e.cfg.ReplyTimeout > 0 {
-		waited, expired := time.Since(e.sentT), false
+		since := e.sentT // a shown reply's text still coming is its reply under way, as audio is a played one's
+		if e.shownT.After(since) {
+			since = e.shownT
+		}
+		waited, expired := time.Since(since), false
 		if mind, ok := e.mind.(expiringMind); ok {
 			budget := e.cfg.ReplyTimeout
 			if e.audioOut {
 				budget = 0
 			}
-			waited, expired = mind.Expire(e.turnID, e.sentT, budget)
+			waited, expired = mind.Expire(e.turnID, since, budget)
 		} else if !e.audioOut && waited > e.cfg.ReplyTimeout {
 			e.mind.Cancel(e.turnID)
 			e.mind.Close()
 			expired = true
 		}
 		if expired {
+			e.timedOut = true
 			e.Log("no_reply", map[string]any{"waited_s": waited.Seconds()})
 			if e.audioOut {
 				e.spk.Cut()
