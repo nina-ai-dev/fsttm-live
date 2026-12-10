@@ -29,7 +29,13 @@ type Config struct {
 		Mind string `yaml:"mind"` // a Live model, or a text mind (no voice, the SITL): openrouter:MODEL, google:MODEL[,FALLBACK…]
 		// MindKey: the text mind's key file (openrouter: KEY or OPENROUTER_API_KEY=…; default ~/.config/nina/openrouter.env)
 		MindKey string   `yaml:"mind_key"`
-		Vocab   []string `yaml:"vocab"` // the ears' customVocabulary
+		// Vocab: no longer sent (the maintainer, 2026-12-10: the transcriber's hint was the bug: a phone woke to "Hey
+		// Teodor", written "Nina", its one hint word). Read only to say at her start that it is not used
+		Vocab []string `yaml:"vocab"`
+		// NameHints: the transcriber hinted with the names of the persona running at that moment, nothing else (off:
+		// no customVocabulary at all, the default); a fallback, only where her entry test shows a persona's own name
+		// is not written without it
+		NameHints bool `yaml:"name_hints"`
 	} `yaml:"models"`
 	Audio struct {
 		Device   string `yaml:"device"`   // capture: ALSA device or pulse:SOURCE

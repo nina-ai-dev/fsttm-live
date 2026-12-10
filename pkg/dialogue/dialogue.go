@@ -153,7 +153,10 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 			Tools: tools.Decls, Funcs: tools.Funcs, Compress: 24000, Log: log.Ev}
 		n.Mind = voice
 	}
-	n.Ears = &live.Ears{Open: open, Model: cfg.Models.Ears, Vocab: cfg.Models.Vocab,
+	if len(cfg.Models.Vocab) > 0 {
+		log.Ev("ears_vocab_unused", map[string]any{"vocab": cfg.Models.Vocab}) // models.vocab: no longer sent (config.go)
+	}
+	n.Ears = &live.Ears{Open: open, Model: cfg.Models.Ears, Vocab: n.nameHints([]string{"Nina"}),
 		Settle: 200 * time.Millisecond, FinalWait: 1500 * time.Millisecond, MaxAge: 8 * time.Minute, Log: log.Ev}
 	spk := audio.NewSpeaker(cfg.Audio.Out, 24000)
 	spk.Level = cfg.Audio.Level
@@ -937,9 +940,8 @@ func (n *Dialogue) SetPersona(system string, names []string, voice string) error
 	// queued, not waited for: at her start the engine's loop does not run yet (a persona kept from before her start,
 	// applied then: waiting here held her start for good, Pascal 2026-12-06); it takes it as it begins
 	n.Engine.Ctl <- func(e *dialog.Engine) { e.SetNames(names) }
-	// her ears' vocabulary names who is here: with the config's "Nina" left in it, the transcriber wrote Nina for the
-	// other's name and for words near it (the maintainer, 2026-12-07, with Elio)
-	n.Ears.SetVocab(live.PersonaVocab(n.Cfg.Models.Vocab, nil, names))
+	// her ears' hints: none (models.name_hints off), or this persona's names only (config.go)
+	n.Ears.SetVocab(n.nameHints(names))
 	n.Ev.Ev("persona_switch", map[string]any{"names": names, "voice": voice})
 	if voice != "" {
 		return n.SetVoiceName(voice)
@@ -1008,4 +1010,25 @@ func textMind(cfg *config.Config) (url, key string, models []string, ok bool) {
 		}
 	}
 	return url, key, models, len(models) > 0
+}
+
+// nameHints: the transcriber's customVocabulary for the persona running now, called names: its names where
+// models.name_hints is on, else none (the default: no hint at all; the maintainer, 2026-12-10)
+func (n *Dialogue) nameHints(names []string) []string {
+	if !n.Cfg.Models.NameHints {
+		return nil
+	}
+	var out []string
+	for _, v := range names {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// SetOthers: the names of the other personas she knows (installed here): a call to one of them is not hers (no
+// wake, no reply; logged "not_hers"), compared here, never through the transcriber
+func (n *Dialogue) SetOthers(names []string) {
+	n.Engine.Ctl <- func(e *dialog.Engine) { e.SetOthers(names) }
 }
