@@ -158,7 +158,9 @@ var shown = map[string]bool{"heard": true, "interim": true, "turn": true, "reply
 	"kws": true, "bare_name": true, // her name heard (the wake's test, cmd/wake-cycle)
 	"setup_say":   true,                       // nina-live's guided setup: her narration, said by the page's browser speech
 	"photos_pick": true, "album_photos": true, // nina-live's photos: the Picker's QR, an album's photos for the slideshow
-	"narration":      true,                                                                                                  // nina-live's narration: what her domains did and why, one chain at a time (its card)
+	"narration": true,                  // nina-live's narration: what her domains did and why, one chain at a time (its card)
+	"choices":   true,                  // nina-live's which-one card (core/which.go): several a tool found, the person's touch or words choose
+	"contacts":  true, "contact": true, // nina-live's People card: a find's entries, one entry read again by its id
 	"view":           true,                                                                                                  // nina-live's context lines for her screens' domain cards
 	"personas":       true,                                                                                                  // nina-live's personas (her Settings: who is here today)
 	"weather_series": true,                                                                                                  // nina-live's hourly forecast for her weather card's meteogram (asked for by the card)
