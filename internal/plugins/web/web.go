@@ -162,6 +162,7 @@ var shown = map[string]bool{"heard": true, "interim": true, "turn": true, "reply
 	"confirm":   true,                  // nina-live's yes-or-no card before a held call (core/confirm.go): a tap is the person's answer
 	"choices":   true,                  // nina-live's which-one card (core/which.go): several a tool found, the person's touch or words choose
 	"contacts":  true, "contact": true, // nina-live's People card: a find's entries, one entry read again by its id
+	"tasks": true, "notes": true, // nina-live's Agenda card's panels (docs/design/google-panels.md): her Tasks, her Keep
 	"view":           true,                                                                                                  // nina-live's context lines for her screens' domain cards
 	"personas":       true,                                                                                                  // nina-live's personas (her Settings: who is here today)
 	"weather_series": true,                                                                                                  // nina-live's hourly forecast for her weather card's meteogram (asked for by the card)
