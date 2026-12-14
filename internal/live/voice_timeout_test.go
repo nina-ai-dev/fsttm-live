@@ -2,7 +2,9 @@ package live
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -307,5 +309,46 @@ func TestCancelledVoiceTurnDoesNotDispatchItsTool(t *testing.T) {
 	v.callTool(context.Background(), s, 1, &turnRec{}, call)
 	if called || len(s.replies) != 1 || s.replies[0].Response["status"] != "cancelled" {
 		t.Fatalf("stale tool execution %v, responses %v", called, s.replies)
+	}
+}
+
+// The user, 2026-12-14: her voice called home_media (the TV) where it was given none; the result said only "no such
+// tool", her narration showed "TV: play" as done, and she was told to say what she did. A tool she was not given is
+// no tool used: its result is an error, nothing was done, and no MindTool is delivered.
+func TestAToolSheWasNotGivenIsNoToolUsed(t *testing.T) {
+	ctx := context.Background()
+	s := &testVoiceSession{in: make(chan *genai.LiveServerMessage, 2), sent: make(chan *genai.FunctionResponse, 2)}
+	out := make(chan MindEvent, 5)
+	v := &Voice{sess: s, gen: 1, Out: out, Log: func(string, map[string]any) {}, Funcs: map[string]ToolFunc{
+		"lookup": func(context.Context, map[string]any) map[string]any { return map[string]any{"status": "done"} },
+	}}
+	id, err := v.Turn(ctx, "Give some love hanging.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer close(s.in)
+	go v.receive(ctx, s, 1)
+	s.in <- &genai.LiveServerMessage{ToolCall: &genai.LiveServerToolCall{FunctionCalls: []*genai.FunctionCall{{Name: "home_media", ID: "tv"}}}}
+	select {
+	case answer := <-s.sent:
+		if answer.Response["status"] != "error" || !strings.Contains(fmt.Sprint(answer.Response["text"]), "nothing was done") {
+			t.Fatalf("a tool she was not given answered %v", answer.Response)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no answer to a tool she was not given")
+	}
+	s.in <- &genai.LiveServerMessage{ToolCall: &genai.LiveServerToolCall{FunctionCalls: []*genai.FunctionCall{{Name: "lookup", ID: "real"}}}}
+	select {
+	case <-s.sent:
+	case <-time.After(time.Second):
+		t.Fatal("CONTROL: a tool she was given did not answer")
+	}
+	select {
+	case e := <-out:
+		if e.Turn != id || e.Kind != MindTool || e.Text != "lookup" {
+			t.Fatalf("the first event is %+v: a tool she was not given was delivered as used", e)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("CONTROL: the tool she was given was not delivered as used")
 	}
 }

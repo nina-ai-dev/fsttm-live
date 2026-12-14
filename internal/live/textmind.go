@@ -252,8 +252,10 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 			}
 			activity.start(1)
 			m.mu.Unlock()
-			m.deliver(MindEvent{Turn: id, Kind: MindTool, Text: name})
-			result := map[string]any{"status": "error", "text": "no such tool: " + name}
+			if m.Funcs[name] != nil { // a tool she was not given is no tool used (as the voice's)
+				m.deliver(MindEvent{Turn: id, Kind: MindTool, Text: name})
+			}
+			result := map[string]any{"status": "error", "text": "no such tool here: " + name + ": nothing was done"}
 			t0 := time.Now()
 			toolCtx := ctx
 			if f := m.Funcs[name]; f != nil {

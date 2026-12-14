@@ -354,7 +354,11 @@ func (v *Voice) receive(ctx context.Context, s voiceSession, gen int) {
 				cur.tools.start(len(tc.FunctionCalls))
 			}
 			for _, fc := range tc.FunctionCalls {
-				deliver(MindEvent{Kind: MindTool, Text: fc.Name})
+				// a tool she was not given is no tool used: nothing was done, and nothing is hers to tell (the user,
+				// 2026-12-14: "TV: play" in her narration, then "tell the person what you did", where there is no TV)
+				if v.Funcs[fc.Name] != nil {
+					deliver(MindEvent{Kind: MindTool, Text: fc.Name})
+				}
 				go v.callTool(ctx, s, gen, cur, fc)
 			}
 		}
@@ -421,7 +425,7 @@ func (v *Voice) callTool(ctx context.Context, s voiceSession, gen int, turn *tur
 		ctx = withToolTrace(WithToolTurnWords(ctx, words), turn.id)
 		res = f(ctx, fc.Args)
 	} else {
-		res = map[string]any{"error": "no such tool"}
+		res = map[string]any{"status": "error", "text": "no such tool here: " + fc.Name + ": nothing was done"} // as the text mind's
 	}
 	v.Log("tool", toolLogFields(ctx, map[string]any{"name": fc.Name, "args": fc.Args, "result": res, "ms": time.Since(t).Milliseconds()}))
 	v.mu.Lock()
