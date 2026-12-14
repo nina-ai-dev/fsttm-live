@@ -72,7 +72,8 @@ type Voice struct {
 	// warming: a session being opened by Warm (closed when it is in place or failed); the lock is
 	// not held while it dials (the dialog must not wait on the network: pero, 2026-11-26, 5.4 s)
 	warming chan struct{}
-	warmErr error // the last Warm's failure (nil once a session is in place)
+	warmErr error  // the last Warm's failure (nil once a session is in place)
+	setup   string // the setup logged last (voice_setup: what it costs, setup_sizes.go)
 	// ConnectWait: how long a turn waits for its session to open (0: 8 s). The dial has no deadline of its own (genai's
 	// Connect ignores its context): a turn that waits longer is an error, and the dial goes on in the background
 	// (the user, 2026-11-30: a DNS failure left her name 25 s unanswered).
@@ -135,6 +136,7 @@ func (v *Voice) connect(ctx context.Context) error {
 	v.gen++
 	v.sess, v.goAway, v.open = s, false, nil
 	v.Log("voice_connected", map[string]any{"ms": time.Since(t).Milliseconds(), "model": v.Model, "resumed": v.handle != ""})
+	logSetup(v.Log, &v.setup, v.System, v.Tools)
 	go v.receive(ctx, s, v.gen)
 	return nil
 }
@@ -184,6 +186,7 @@ func (v *Voice) Warm(ctx context.Context) {
 		v.gen++
 		v.sess, v.goAway, v.open = s, false, nil
 		v.Log("voice_connected", map[string]any{"ms": time.Since(t).Milliseconds(), "model": v.Model, "resumed": resumed, "warm": true})
+		logSetup(v.Log, &v.setup, v.System, v.Tools)
 		go v.receive(ctx, s, v.gen)
 	}()
 }

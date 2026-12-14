@@ -42,6 +42,7 @@ type TextMind struct {
 	ctxq      []ctxLine
 	cancelled map[int]bool
 	activity  map[int]*textTurn
+	setup     string // the setup logged last (voice_setup, setup_sizes.go)
 }
 
 type textTurn struct {
@@ -70,6 +71,7 @@ func (m *TextMind) Connect(ctx context.Context) error {
 	m.mu.Unlock()
 	if m.Log != nil {
 		m.Log("voice_connected", map[string]any{"model": m.Model, "text_mind": true})
+		logSetup(m.Log, &m.setup, m.System, m.Tools)
 	}
 	return nil
 }
