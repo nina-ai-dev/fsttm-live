@@ -1,0 +1,234 @@
+# Lines that still name a product in fsttm-live (TestNoProductWords): a ratchet that only shrinks, empty at
+# fsttm-live-generic's phase C. One "path: the line" each. Do not add to it: make the word a parameter, or move it.
+.github/workflows/radar.yml: --notes "The LD2410C radar for a Nina machine (cmd/radar), linux amd64 and arm64. Install: curl -fsSL https://github.com/nina-ai-dev/fsttm-live/releases/download/$GITHUB_REF_NAME/radar-install.sh | bash -s $GITHUB_REF_NAME" \
+cmd/calib-vad/main.go: // calib-vad: Nina's endpointer (internal/audio, as pkg/dialogue builds it) over a raw recording:
+cmd/livespike/main.go: // utterance's activityEnd. -play sends Nina's audio to the speaker; -save keeps it as WAV.
+cmd/livespike/main.go: vocab    = flag.String("vocab", "Nina,Prana,lab,bedroom,ventilation,night mode,boost", "customVocabulary, comma-separated")
+cmd/livespike/main.go: play     = flag.Bool("play", false, "play Nina's audio")
+cmd/livespike/main.go: save     = flag.String("save", "", "directory for Nina's audio per turn")
+cmd/livespike/main.go: Description: "The home's ventilation units (Prana recuperators): one in the lab, one in the bedroom. Switch them or change their mode.",
+cmd/nina-live: (its name)
+cmd/nina-live/home.go: (its name)
+cmd/nina-live/home.go: Description: "The home's ventilation units (Prana recuperators): one in the lab, one in the bedroom. Switch them, change their mode, or ask their state.",
+cmd/nina-live/main.go: (its name)
+cmd/nina-live/main.go: // nina-live: Nina's dialog runtime on the Gemini Live API. The ReSpeaker (or any mic) feeds
+cmd/nina-live/main.go: nina "github.com/nina-ai-dev/fsttm-live/pkg/dialogue"
+cmd/nina-live/main.go: cfgPath    = flag.String("config", nina.DefaultConfigPath(), "the config file")
+cmd/nina-live/main.go: var tools nina.Tools
+cmd/nina-live/main.go: tools = nina.Tools{Decls: home.tools(), Funcs: home.funcs()}
+cmd/nina-live/main.go: n, err := nina.New(ctx, cfg, L, tools)
+cmd/nina-live/main.go: func routeSources(ctx context.Context, n *nina.Dialogue, lines <-chan sources.Line) {
+cmd/nina-live/script.go: (its name)
+cmd/nina-live/script.go: //	barge SECONDS FILE   wait until Nina speaks, SECONDS later play FILE over her
+cmd/nina-live/script.go: return fmt.Errorf("barge: Nina never spoke")
+cmd/nina-live/script.go: if *personSink != "" { // not the echo canceller's sink: the person is not Nina's echo
+cmd/oww-check/main.go: //	oww-check -models DIR -word nina.onnx [-threshold 0.5] FILE
+cmd/oww-check/main.go: var _ = sherpa.NewKeywordSpotter // links sherpa-onnx, and with it the ONNX runtime, as nina does
+cmd/oww-check/main.go: word := flag.String("word", os.ExpandEnv("$HOME/models/oww/nina.onnx"), "the wake word's model")
+cmd/radar/install.sh: # is built here. Separate from Nina's persona (her Docker image) and from the kiosk (acasa ha-ui/kiosk): the radar is
+cmd/radar/install.sh: # It puts the binary for this machine at ~/bin/radar and a user unit, nina-radar.service, that runs it at boot with
+cmd/radar/install.sh: # ~/.config/systemd/user/nina-radar.service and `systemctl --user restart nina-radar`. Again to update.
+cmd/radar/install.sh: UNIT=$HOME/.config/systemd/user/nina-radar.service
+cmd/radar/install.sh: systemctl --user disable nina-radar >/dev/null 2>&1 || true   # an older unit linked from a checkout: not written through
+cmd/radar/install.sh: # nina-radar: the LD2410C mmWave radar on this machine's UART (fsttm-live cmd/radar, $TAG): who is in front of the
+cmd/radar/install.sh: Description=Nina's radar: presence in front of the screen (LD2410C)
+cmd/radar/install.sh: systemctl --user enable nina-radar >/dev/null 2>&1 || true
+cmd/radar/install.sh: systemctl --user restart nina-radar
+cmd/radar/install.sh: echo "nina-radar: $(systemctl --user is-active nina-radar)"
+cmd/radar/main.go: // in front of Nina's screen (the user, 2026-11-24): it publishes sensor.nina_viewer to Home Assistant
+cmd/radar/main.go: // or posts it to Nina's panel (-nina: her persona's "presence" action; no Home Assistant, the user, 2026-12-03),
+cmd/radar/main.go: //	radar -nina http://127.0.0.1:8770      (Nina's persona alone: her panel; -hass as well to publish to both)
+cmd/radar/main.go: // Later the same pieces (internal/ld2410, internal/presence) become a plugin of Nina's own process.
+cmd/radar/main.go: entity := flag.String("entity", "sensor.nina_viewer", "the entity published")
+cmd/radar/main.go: var hass, nina list
+cmd/radar/main.go: flag.Var(&hass, "hass", "a Home Assistant to publish to (repeat; default http://homeassistant.local:8123 without -nina; none: the screen only)")
+cmd/radar/main.go: flag.Var(&nina, "nina", "Nina's panel to post presence to (repeat), e.g. http://127.0.0.1:8770")
+cmd/radar/main.go: ninaToken := flag.String("nina-token", "~/.config/nina/panel.token", "her panel's token file (nina-core: every request carries it; none there: posted without)")
+cmd/radar/main.go: if len(hass) == 0 && len(nina) == 0 {
+cmd/radar/main.go: var ninaTok string // her panel's token (nina-core's panel answers 401 without it), read once
+cmd/radar/main.go: if len(nina) > 0 {
+cmd/radar/main.go: if b, err := os.ReadFile(home(*ninaToken)); err == nil {
+cmd/radar/main.go: ninaTok = strings.TrimSpace(string(b))
+cmd/radar/main.go: attrs := map[string]any{"friendly_name": "Nina's viewer", "icon": "mdi:account-eye", "distance": s.Distance,
+cmd/radar/main.go: if len(nina) > 0 {
+cmd/radar/main.go: for _, n := range nina {
+cmd/radar/main.go: if ninaTok != "" {
+cmd/radar/main.go: req.Header.Set("Authorization", "Bearer "+ninaTok)
+cmd/radar/main.go: // the screen, and a heartbeat for Home Assistant (its states are lost on a restart) and for Nina (a restart of hers)
+cmd/remote-probe/main.go: // remote-probe: a phone for Nina's remote audio (/api/audio), from the command line: the
+cmd/vad-bench/main.go: // 2026-11-30: "Nina reacting strongly on keyboard typing ... TEN or Silero: experiment with those models offline".
+cmd/wake-cycle/main.go: all = append(all, phrase("Nina.", true), phrase("Go to sleep.", false))
+cmd/wake-cycle/main.go: all = append(all, phrase("Hey Nina.", true), phrase("Go to sleep.", false),
+cmd/wake-cycle/main.go: phrase("Nina, what time is it?", true), phrase("Thank you, go to sleep.", false))
+cmd/wake-cycle/main.go: if r.ToVoice != nil && (strings.HasPrefix(r.Said, "Nina") || strings.HasPrefix(r.Said, "Hey")) {
+internal/audio/endpoint.go: // "Nina reacting strongly on keyboard typing"). nil: WebRTC's alone, as before.
+internal/config/config.go: // Package config is nina-live's one file: the machine's settings (sound, models, dialog), the
+internal/config/config.go: // MindKey: the text mind's key file (openrouter: KEY or OPENROUTER_API_KEY=…; default ~/.config/nina/openrouter.env)
+internal/config/config.go: // Teodor", written "Nina", its one hint word). Read only to say at her start that it is not used
+internal/config/config.go: Label        string  `yaml:"label"` // oww: its keyword's name in the log (NINA)
+internal/config/config.go: // Prefs are what the person changes while Nina runs, from any plugin.
+internal/config/config.go: Mic       bool   `yaml:"mic" json:"mic"`               // Nina listens
+internal/config/config.go: Voice     bool   `yaml:"voice" json:"voice"`           // Nina's sound (off: replies only shown)
+internal/config/config.go: WakeWord  bool   `yaml:"wake_word" json:"wake_word"`   // her name heard on this device (dialog.wake.pref): asleep until "Nina"; at her next start
+internal/config/default.yaml: # nina-live: the machine's settings, the person's preferences, the plugins.
+internal/config/default.yaml: vocab: [Nina, Prana, lab, bedroom, living room, ventilation, night mode, boost]
+internal/config/default.yaml: # SOURCES: the systems Nina draws on. Metis (metis-home): its tools, and its REASONING through the
+internal/dialog/echo.go: // Without a working echo canceller (Nina on a speaker the array has no reference for) the
+internal/dialog/echo.go: // microphone hears Nina at the level of a person. The ears transcribe her, so what they hear
+internal/dialog/echo.go: // puts a phantom "Nina" into her own echo.
+internal/dialog/echo.go: // both in her echo ("for Nina").
+internal/dialog/echo.go: var filler = map[string]bool{"nina": true, "a": true, "an": true, "the": true, "for": true, "to": true,
+internal/dialog/engine.go: // the floor, whether an utterance was meant for Nina, and when a NOTE from SOURCES may be
+internal/dialog/engine.go: //	VAD start ─▶ user G      FREE → USER          (or, while Nina holds the floor: tentative)
+internal/dialog/engine.go: // FollowUp: while awake, an utterance without Nina's name is meant for her only this long
+internal/dialog/engine.go: // shown: the reply's words all the same (nina-controller, 2026-12-10: a line typed in setup mode got an empty reply).
+internal/dialog/engine.go: // ProgramListen: while program audio plays, after a reply to her name alone ("Nina" → "Yes?") she listens this
+internal/dialog/engine.go: // spotter her name before a sentence: 2026-11-26, pero, "Nina, what time is it?" 0.02 to the first).
+internal/dialog/engine.go: tent     map[int]bool   // seq → started while Nina held the floor (echo until proven otherwise)
+internal/dialog/engine.go: echoOf   map[int]string // seq → what Nina was saying when its barge-in was confirmed
+internal/dialog/engine.go: // stopHeard: utterances whose interim words were a stop for the program audio ("Nina, stop"): their final says
+internal/dialog/engine.go: // SpeakingSince: when the current reply's audio started (zero if Nina is silent).
+internal/dialog/engine.go: e.tent[e.seq] = true // Nina holds the floor: her own voice until words say otherwise
+internal/dialog/engine.go: // 2026-12-01, the radio on: "Nina", then "What is the weather tomorrow?", dropped as having no name in
+internal/dialog/engine.go: // not when the transcriber has written it (a bare "Nina" it finalises ~1.5 s after the
+internal/dialog/engine.go: // what it means, for her: after a "go to sleep" a bare "Nina" was taken for more of the
+internal/dialog/engine.go: // phone, 2026-12-01: "Hey Nina" as "嘿, 你呢?"), not a request to answer after her "Yes?"
+internal/dialog/engine.go: // again, rather than nothing at all (2026-11-26: "Nina, show me the album Nina's gallery.")
+internal/dialog/engine.go: // phantomName: her name alone ("Nina.", "Hey Nina.") from a sound too short or too long to be
+internal/dialog/engine.go: // someone saying it. The transcriber's vocabulary bias writes "Nina" for a knock, a cough or
+internal/dialog/engine.go: // 2026-12-10: 'Hey Teodor' -> interims 'Nao entendi.' and "'Nina'", final 'Nina', woken twice). With no interim at
+internal/dialog/engine.go: // "Nina": the user, 2026-11-30, two of three dropped were the person calling her), and a name's length of it
+internal/dialog/engine.go: // detector counted of its voice (a phone's plain mic, 2026-12-07: a "Nina" scored 0.70 with 0.12 s voiced, was
+internal/dialog/engine.go: // written "Nina", and was dropped: "not always answered but seen")
+internal/dialog/engine.go: // maxBareName: the voice of a name said alone ("Nina", "Hey Nina"); longer, the words go to the transcriber
+internal/dialog/engine.go: const maxBareName = 800 * time.Millisecond // names alone: 0.34-0.56 s; "Nina, what time is it?" from Paradee 1.0 s
+internal/dialog/engine.go: // maxNameAlone: a sound no longer than this, in which her name was heard, has room for nothing else ("Nina": 0.3-0.6 s).
+internal/dialog/engine.go: const bareName = "Nina"
+internal/dialog/engine.go: // or set off by a comma or a question or exclamation mark ("…, Nina, what time is it?"). Not: "I told my friend that
+internal/dialog/engine.go: // Nina is sleeping".
+internal/dialog/engine.go: // opener: a word before her name that still makes it a call ("So Nina, …", "And Nina …", "Please Nina …").
+internal/dialog/engine.go: // nameOnly: the words are her name, with a greeting at most ("Hey Nina.").
+internal/dialog/engine.go: // a spoken "Nina" is voiced throughout (n-i-n-a): ~0.4 s with a pitch; clicks have none
+internal/dialog/engine.go: // checkBarge: words in a tentative utterance that Nina is not saying are the person's.
+internal/dialog/engine.go: // told my friend that Nina is sleeping" woke her)
+internal/dialog/engine.go: if !typed && e.continueCall(text) { // "Nina, continue playing": what was playing goes on; she sleeps on
+internal/dialog/engine.go: // person's words (meant for Nina).
+internal/dialog/engine.go: // the persona's now (another persona's, persona-plugin s-76e348cd: "Hey Solenne" was sent to her as "Nina"), else Nina.
+internal/dialog/engine.go: // readBack: a transcriber's text that is wholly in quotes ("'Nina'", "“Nina.”"): its vocabulary read back, not
+internal/kws/kws.go: // Package kws is Nina's local wake word: sherpa-onnx's keyword spotter (a 3.3M-parameter
+internal/ld2410/ld2410.go: // basic or 0x01 engineering, 0xAA, the fields, 0x55 0x00), F8 F7 F6 F5. Written for Nina (2026-11-24)
+internal/live/ears.go: // "Nina", and other words turned into it: the vocabulary still said Nina).
+internal/live/ears.go: // VocabEcho tells a transcript that is only the custom vocabulary read back ("Nina, Prana, lab,
+internal/live/ears.go: // and nothing else but "and" and punctuation; or vocabulary in quotes, one entry is enough ("'Nina'": the hint read
+internal/live/ears.go: // quotedVocab: the whole text in quotes, and inside them vocabulary entries only ("'Nina'", "“Nina.”")
+internal/live/ears.go: // language model and can't help with that.": 2026-11-26, "Nina, show me the album Nina's gallery."
+internal/live/ears.go: // utterance anew: full shares at most a few letters with base ("Next video." after "Nina, what
+internal/live/ears.go: // base's last word continued without a space ("Nina" then "Nina, why did you play jazz?"): a fresh transcript
+internal/live/ears.go: // ", why didn't you play chess?" after a bare "Nina")
+internal/live/textmind.go: // no audio: for a headless Nina in the SITL (2026-11-27, the user: Gemini's free tier throttles runs of
+internal/live/voice.go: // (2026-12-05, the SITL: "get the flat ready for the night" called two cards at once, and Nina panicked: concurrent
+internal/oww/oww.go: // spotter, started when the endpointer opened an utterance) missed a bare "Nina" whose soft N came
+internal/plugin/plugin.go: // Package plugin is how the world reaches Nina: the web panel, a Raspberry Pi's buttons and
+internal/plugin/plugin.go: // keep down while Nina is awake").
+internal/plugins/web/static/app.js: // The panel: Nina's preferences, state and conversation, from nina-live's web plugin.
+internal/plugins/web/static/app.js: let ninaMsg = null, said = '';
+internal/plugins/web/static/app.js: if (!ninaMsg) return;
+internal/plugins/web/static/app.js: ninaMsg.textContent = said.trim();
+internal/plugins/web/static/app.js: ninaMsg = null; said = '';
+internal/plugins/web/static/app.js: said: e => { said += e.text; if (!ninaMsg) ninaMsg = msg('nina', ''); paintSaid(); },
+internal/plugins/web/static/app.js: reply_done: e => { cancelAnimationFrame(saidFrame); saidFrame = 0; if (!ninaMsg && e.said) ninaMsg = msg('nina', e.said); else if (ninaMsg) ninaMsg.textContent = e.said || said.trim(); ninaMsg = null; },
+internal/plugins/web/static/app.js: cut: () => { ninaMsg?.classList.add('cut'); ninaMsg = null; },
+internal/plugins/web/static/panel.css: --accent: #58a6ff; --user: #1f6feb33; --nina: #23863633; --note: #9e6a0333; --warn: #d29922; --err: #f85149;
+internal/plugins/web/static/panel.css: .msg.nina { align-self: flex-start; background: var(--nina); }
+internal/plugins/web/web.go: // Package web is the panel plugin: Nina's preferences (mic, voice, the Live voice, the local
+internal/plugins/web/web.go: // dashboard, http://homeassistant.local:8123: its Nina card reads the state and the events and
+internal/plugins/web/web.go: // Static: more files served, URL prefix → directory (acasa's ha-ui www/nina at /nina/: Nina's
+internal/plugins/web/web.go: // user, 2026-11-25: just Nina, /nina/shell.html); a local visit keeps this panel. "" none.
+internal/plugins/web/web.go: // Home: where "/" leads every visit, a local one too (her own screen, /nina/shell.html: the dashboard at the
+internal/plugins/web/web.go: // Cookie: the name of the cookie a page keeps the token in (default nina_panel, as before; a host names its own).
+internal/plugins/web/web.go: // Title: the name the panel's page shows (its title, heading, and the voice's name in its labels). Default "Nina",
+internal/plugins/web/web.go: // convoKinds are the conversation's events a screen starting shows again (nina-live docs/design/screens-presenter.md):
+internal/plugins/web/web.go: // sticky are the event kinds whose last one a page loading now needs (Nina's persona).
+internal/plugins/web/web.go: "whatsapp":  true, // nina-live's WhatsApp: the shown groups' recent messages (her card)
+internal/plugins/web/web.go: "view":      true, // nina-live's context lines (the weather, the agenda, the timers…): her screens' domain cards
+internal/plugins/web/web.go: "personas":  true, // nina-live's personas: who can be here, who is, each one's voice and temperament (her Settings)
+internal/plugins/web/web.go: "narration": true} // nina-live's narration: its last chains, for its card on a page loading now
+internal/plugins/web/web.go: "setup_say":   true,                       // nina-live's guided setup: her narration, said by the page's browser speech
+internal/plugins/web/web.go: "photos_pick": true, "album_photos": true, // nina-live's photos: the Picker's QR, an album's photos for the slideshow
+internal/plugins/web/web.go: "narration": true,                  // nina-live's narration: what her domains did and why, one chain at a time (its card)
+internal/plugins/web/web.go: "confirm":   true,                  // nina-live's yes-or-no card before a held call (core/confirm.go): a tap is the person's answer
+internal/plugins/web/web.go: "choices":   true,                  // nina-live's which-one card (core/which.go): several a tool found, the person's touch or words choose
+internal/plugins/web/web.go: "contacts":  true, "contact": true, // nina-live's People card: a find's entries, one entry read again by its id
+internal/plugins/web/web.go: "tasks": true, "notes": true, // nina-live's Agenda card's panels (docs/design/google-panels.md): her Tasks, her Keep
+internal/plugins/web/web.go: "view":           true,                                                                                                  // nina-live's context lines for her screens' domain cards
+internal/plugins/web/web.go: "personas":       true,                                                                                                  // nina-live's personas (her Settings: who is here today)
+internal/plugins/web/web.go: "weather_series": true,                                                                                                  // nina-live's hourly forecast for her weather card's meteogram (asked for by the card)
+internal/plugins/web/web.go: "stage":          true,                                                                                                  // nina-live's screen tool: what her stage shows (videos found, a playlist, an album)
+internal/plugins/web/web.go: // nina-lead's review, 2026-11-29)
+internal/plugins/web/web.go: // cookie: the token's cookie name (Cookie, else nina_panel as before).
+internal/plugins/web/web.go: return "nina_panel"
+internal/plugins/web/web.go: // title: the name the page shows (Title, else "Nina" as before).
+internal/plugins/web/web.go: return "Nina"
+internal/sources/metis.go: // Package sources connects Nina to SOURCES, the systems she draws on. Metis (metis-home, the
+internal/vad/vad.go: // endpointer's WebRTC detector opened is a voice, not a click (the user, 2026-11-30: "Nina reacting strongly on
+models/oww/nina.onnx: (its name)
+pkg/dialogue/dialogue.go: // Package dialogue is how Nina talks, as a library: everything built from the config (the mic,
+pkg/dialogue/dialogue.go: // preferences applied, and the Host the plugins see. fsttm-live's own cmd/nina-live is one
+pkg/dialogue/dialogue.go: // program on it; nina-live (the agent) embeds it as her voice channel.
+pkg/dialogue/dialogue.go: // where her setup asks for it); nil or "": her default sentence. Shown when there is no voice to say them.
+pkg/dialogue/dialogue.go: // the key is read for each session: she starts without one (her setup asks for it), and a new one needs no restart
+pkg/dialogue/dialogue.go: // no key yet, or no network: her panel and her setup stay up, and the next turn dials again
+pkg/dialogue/dialogue.go: case "ui": // the screen's mode (nina: her own; ha: Home Assistant's full interface), to the pages
+pkg/dialogue/dialogue.go: if n.OnAction != nil { // the application's own actions (Nina's settings: name, persona, temperament)
+pkg/dialogue/dialogue.go: // orNamed: the noise filter's confirm, or her name. A short "Nina" can be no voice to the neural detector while the wake
+pkg/dialogue/dialogue.go: label = "NINA"
+pkg/dialogue/dialogue.go: label = "NINA"
+pkg/dialogue/dialogue.go: // default ~/.config/nina/openrouter.env) or google (Gemini's OpenAI-compatible endpoint, the AI Studio key:
+pkg/dialogue/dialogue.go: url, key = "https://openrouter.ai/api/v1/chat/completions", "~/.config/nina/openrouter.env"
+pkg/dialogue/dialogue.go: const defaultName = "Nina"
+pkg/dialogue/hush.go: // Husher stops a sound of the house while the person and Nina talk (the maintainer, 2026-12-05, build 61: "when her
+pkg/mobile/mobile.go: // (the maintainer, 2026-12-05): her setup's guide in her setup mode, else her panel. The plain start page and the
+pkg/mobile/mobile.go: // persona has a screen of its own (SetPanel: Nina's face, served from the plugin's static files).
+pkg/mobile/mobile.go: // Her setup mode (PROTOTYPE s-5621d2ba "gemini-without-paste"): a persona that starts without its keys runs its panel
+pkg/mobile/mobile.go: // and its guided setup only (nina-live's App.SetupOnly), and the app shows that guide.
+pkg/mobile/mobile.go: // panel is the page to open now: her setup's guide in her setup mode, else her panel. Called with mu held.
+scripts/calib/conversations/office.txt: Nina.
+scripts/calib/conversations/office.txt: Nina, what time is it?
+scripts/calib/conversations/time.txt: Nina, what time is it?
+scripts/calib/conversations/time.txt: Nina.
+scripts/pascal-aec.sh: # while Nina plays from the PC's own speakers, which the ReSpeaker has no reference for.
+scripts/pascal-aec.sh: #   up:   ReSpeaker ch0 → nina_ec_source;  Nina plays to nina_ec_sink → the PC's speakers
+scripts/pascal-aec.sh: # nina-live -dev pulse:nina_ec_source -channels 1 -ref -1 -out pulse:nina_ec_sink -person-sink "$SINK"
+scripts/pascal-aec.sh: source_name=nina_ec_source sink_name=nina_ec_sink aec_method=webrtc use_master_format=1 \
+scripts/pascal-aec.sh: echo "nina_ec_source / nina_ec_sink over $SINK" ;;
+scripts/vad-models.sh: # $1 (default ~/.local/share/nina/models/vad). Idempotent: a file already there with the right sha256 is kept.
+scripts/vad-models.sh: dir=${1:-$HOME/.local/share/nina/models/vad}
+scripts/wakeword/nina.yml: (its name)
+scripts/wakeword/nina.yml: # Nina's wake word: openWakeWord's train.py config (fsttm-live scripts/wakeword, 2026-11-26). The clips are
+scripts/wakeword/nina.yml: #   python openWakeWord/openwakeword/train.py --training_config nina.yml --augment_clips
+scripts/wakeword/nina.yml: #   python openWakeWord/openwakeword/train.py --training_config nina.yml --train_model
+scripts/wakeword/nina.yml: model_name: nina
+scripts/wakeword/nina.yml: target_phrase: ["nina"]
+scripts/wakeword/nina.yml: output_dir: ./nina
+testdata/charter-v0.txt: You are Nina, the voice of a home assistant in a flat with a lab, a bedroom and a living room.
+testdata/charter-v0.txt: - SYSTEM is you, Nina: one voice. You speak only when the floor is yours.
+testdata/charter-v1.txt: You are Nina, the voice of a home assistant in a flat with a lab, a bedroom and a living room.
+testdata/charter-v1.txt: - SYSTEM is you, Nina: one voice. You speak only when the floor is yours.
+testdata/charter-v2.txt: You are Nina, the voice of a home assistant in a flat with a lab, a bedroom and a living room.
+testdata/charter-v2.txt: - SYSTEM is you, Nina: one voice.
+testdata/charter-v2.txt: Called: a message that is only your name ("Nina.", "Hey Nina.") means the person is calling you, also after you were asleep: answer briefly that you are here ("Yes?"); never repeat a goodbye.
+testdata/config-pascal.yaml: # nina-live: the machine's settings, the person's preferences, the plugins.
+testdata/config-pascal.yaml: vocab: [Nina, Prana, lab, bedroom, living room, ventilation, night mode, boost]
+testdata/config-pascal.yaml: # SOURCES: the systems Nina draws on. Metis (metis-home): its tools, and its REASONING through the
+testdata/kws-keywords.txt: ▁ N IN A @NINA
+testdata/kws-keywords.txt: ▁ N I N A @NINA
+testdata/kws-keywords.txt: ▁NE E N A @NINA
+testdata/kws-keywords.txt: ▁NE N A @NINA
+testdata/kws-keywords.txt: ▁HE Y ▁ N IN A @HEY_NINA
+testdata/kws-keywords.txt: ▁HE Y ▁ N I N A @HEY_NINA
+testdata/kws-keywords.txt: ▁HE Y ▁NE E N A @HEY_NINA
+testdata/scripts/basic.txt: # The floor end to end, acoustically: the person is a WAV from the PC's speaker, Nina plays
+testdata/scripts/basic.txt: type Nina, tell me in detail how a heat recovery ventilator works, step by step.
+testdata/scripts/short.txt: type Nina, tell me in detail how a heat recovery ventilator works, step by step.
+testdata/turns-v0.txt: USER: Hey Nina, turn on the lab ventilation.
+testdata/turns-v0.txt: USER: Nina, why did you mention the bedroom?

@@ -14,8 +14,6 @@ import (
 // it: as "Authorization: Bearer TOKEN", or the cookie a page got by opening the panel once with ?token=TOKEN (that
 // visit is sent on to the same address without it). Unset: no token, as on a kiosk or in the app.
 
-const tokenCookie = "nina_panel"
-
 // readToken: the token in the file (its first line, trimmed); an empty or unreadable file is an error, never "none".
 func readToken(path string) (string, error) {
 	b, err := os.ReadFile(path)
@@ -31,7 +29,7 @@ func readToken(path string) (string, error) {
 
 // tokenOnly lets through only the requests that carry the token ("" none: everything through). A preflight (OPTIONS)
 // carries none and is answered by cors before it.
-func tokenOnly(token string, next http.Handler) http.Handler {
+func tokenOnly(token, cookie string, next http.Handler) http.Handler {
 	if token == "" {
 		return next
 	}
@@ -41,7 +39,7 @@ func tokenOnly(token string, next http.Handler) http.Handler {
 			next.ServeHTTP(rw, r)
 			return
 		}
-		if c, err := r.Cookie(tokenCookie); err == nil && same(c.Value) {
+		if c, err := r.Cookie(cookie); err == nil && same(c.Value) {
 			next.ServeHTTP(rw, r)
 			return
 		}
@@ -50,7 +48,7 @@ func tokenOnly(token string, next http.Handler) http.Handler {
 				http.Error(rw, "her panel's token is not this one", http.StatusUnauthorized)
 				return
 			}
-			http.SetCookie(rw, &http.Cookie{Name: tokenCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.SetCookie(rw, &http.Cookie{Name: cookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 			var keep []string // the rest of its address as written (a flag such as ?lite stays a flag)
 			for _, kv := range strings.Split(r.URL.RawQuery, "&") {
 				if k, _, _ := strings.Cut(kv, "="); k != "token" && kv != "" {

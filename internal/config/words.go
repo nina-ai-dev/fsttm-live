@@ -1,0 +1,70 @@
+package config
+
+import "strings"
+
+// Words are the lines the dialog engine tells the voice model, in the host's own words (dialog.words in the config).
+// The engine knows when each is due; what it says is the host's: a product's names (its screen, its music) belong in
+// the host's config, not here. An empty field keeps its default (DefaultWords).
+type Words struct {
+	// Woken: asleep, the person has just called the name to wake it.
+	Woken string `yaml:"woken"`
+	// Named: awake, the name alone was heard and nothing of it was written.
+	Named string `yaml:"named"`
+	// Unclear: the person spoke, and the words could not be made out.
+	Unclear string `yaml:"unclear"`
+	// Continued: the person asked for what was playing to go on; the voice sleeps.
+	Continued string `yaml:"continued"`
+	// ToolSilent: a tool was called and nothing was said.
+	ToolSilent string `yaml:"tool_silent"`
+	// ProgramOn, ProgramOff: something plays with its sound (the voice sleeps after each reply), or no longer does.
+	ProgramOn  string `yaml:"program_on"`
+	ProgramOff string `yaml:"program_off"`
+	// StopTail: what follows the name when the person's words stop what is playing (the turn sent is the name, then
+	// this).
+	StopTail string `yaml:"stop_tail"`
+	// ReadAloud, ReadCut, ReadShown: a text the second voice read (ReadAloud + text), cut ({why} is replaced by why it
+	// was cut; then the text), or could not read and is shown (ReadShown + text). ReadShownSay: what the voice is
+	// asked to say in that last case.
+	ReadAloud    string `yaml:"read_aloud"`
+	ReadCut      string `yaml:"read_cut"`
+	ReadShown    string `yaml:"read_shown"`
+	ReadShownSay string `yaml:"read_shown_say"`
+}
+
+// DefaultWords are the engine's lines when the host gives none.
+var DefaultWords = Words{
+	Woken:      "(You were asleep; the person has just called your name to wake you. Say in a word or two that you are listening.)\n",
+	Named:      "(The person has just called your name. Say in a word or two that you are listening.)\n",
+	Unclear:    "(The person spoke to you, but their words could not be made out. Ask them, in a few words, to say it again.)\n",
+	Continued:  "(The person asked for what was playing to continue: it was resumed, if anything was playing, and you sleep.)",
+	ToolSilent: "(You did that with your tool but said nothing. Tell the person, in a few words, what you did.)\n",
+	ProgramOn: "(The radio or a video is playing with its sound: after each reply you sleep, and the person must say " +
+		"your name to speak to you again. While it plays, do not end a reply with a question: say what you did, briefly.)",
+	ProgramOff:   "(Nothing plays with its sound any more: the person can answer you without your name again.)",
+	StopTail:     ", stop the radio.",
+	ReadAloud:    "You explained to the person, aloud, just now: ",
+	ReadCut:      "Your explanation was cut ({why}) and is on the person's screen, not spoken: ",
+	ReadShown:    "Your explanation, shown on the person's screen, not spoken: ",
+	ReadShownSay: "(Your explanation is on the person's screen; it could not be spoken. Say only, in a few words: \"It's on the screen.\")\n",
+}
+
+// Or: w with each empty field taken from d.
+func (w Words) Or(d Words) Words {
+	pick := func(s, def string) string {
+		if strings.TrimSpace(s) == "" {
+			return def
+		}
+		return s
+	}
+	return Words{
+		Woken: pick(w.Woken, d.Woken), Named: pick(w.Named, d.Named), Unclear: pick(w.Unclear, d.Unclear),
+		Continued: pick(w.Continued, d.Continued), ToolSilent: pick(w.ToolSilent, d.ToolSilent),
+		ProgramOn: pick(w.ProgramOn, d.ProgramOn), ProgramOff: pick(w.ProgramOff, d.ProgramOff),
+		StopTail: pick(w.StopTail, d.StopTail), ReadAloud: pick(w.ReadAloud, d.ReadAloud),
+		ReadCut: pick(w.ReadCut, d.ReadCut), ReadShown: pick(w.ReadShown, d.ReadShown),
+		ReadShownSay: pick(w.ReadShownSay, d.ReadShownSay),
+	}
+}
+
+// Cut is ReadCut with its {why} filled in.
+func (w Words) Cut(why string) string { return strings.ReplaceAll(w.ReadCut, "{why}", why) }

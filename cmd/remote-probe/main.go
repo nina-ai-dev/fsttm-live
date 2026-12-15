@@ -2,7 +2,7 @@
 // microphone's on and her voice here, a WAV (16 kHz mono s16le) streamed in real time as what the
 // phone hears, then her answer counted (and written to -out as a 24 kHz WAV).
 //
-//	remote-probe -url wss://nina-home.tail2ffd4d.ts.net/api/audio -wav question.wav -wait 15s -out answer.wav
+//	remote-probe -url wss://HOST/api/audio -wav question.wav -wait 15s -out answer.wav
 package main
 
 import (

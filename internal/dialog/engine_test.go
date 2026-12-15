@@ -10,6 +10,7 @@ import (
 	"github.com/ibnHatab/fsttm/go/pkg/attention"
 	"github.com/ibnHatab/fsttm/go/pkg/fsm"
 	"github.com/nina-ai-dev/fsttm-live/internal/audio"
+	"github.com/nina-ai-dev/fsttm-live/internal/config"
 	"github.com/nina-ai-dev/fsttm-live/internal/live"
 )
 
@@ -1480,12 +1481,12 @@ func TestAStopForTheRadioSurvivesAPartialTranscript(t *testing.T) {
 	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
 	r.e.Program(true)
 	say(r, "Nina, stop the", "Nina.")
-	if len(r.mind.turns) != 1 || r.mind.turns[0] != bareName+stopTail || !r.has("program_stop") {
+	if len(r.mind.turns) != 1 || r.mind.turns[0] != bareName+config.DefaultWords.StopTail || !r.has("program_stop") {
 		t.Fatalf("the stop was lost: %q", r.mind.turns)
 	}
 	c := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
 	say(c, "Nina, stop the", "Nina, what time")
-	if len(c.mind.turns) != 1 || c.mind.turns[0] == bareName+stopTail {
+	if len(c.mind.turns) != 1 || c.mind.turns[0] == bareName+config.DefaultWords.StopTail {
 		t.Fatalf("CONTROL: the radio off: %q", c.mind.turns)
 	}
 	c2 := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})

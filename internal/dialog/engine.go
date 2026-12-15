@@ -20,6 +20,7 @@ import (
 	"github.com/ibnHatab/fsttm/go/pkg/attention"
 	"github.com/ibnHatab/fsttm/go/pkg/fsm"
 	"github.com/nina-ai-dev/fsttm-live/internal/audio"
+	"github.com/nina-ai-dev/fsttm-live/internal/config"
 	"github.com/nina-ai-dev/fsttm-live/internal/live"
 )
 
@@ -136,6 +137,11 @@ type Config struct {
 	// needs no new one: a session's setup took 0.5 s, now and then 5.4 s); 0: closed at once.
 	// Only text turns go over it: nothing of the room.
 	MindLinger time.Duration
+	// Names: the names that wake her, the first the bare name's (SetNames at the start). Empty: attention's defaults
+	// and bareName, as before.
+	Names []string
+	// Words: the lines told to the model (config.Words; empty fields keep config.DefaultWords).
+	Words config.Words
 }
 
 // Spotter is the local wake word (kws): an utterance's audio in, a keyword's label out.
@@ -322,13 +328,15 @@ type Engine struct {
 	heededSeq int  // the utterance whose name woke her
 	status    atomic.Value
 
-	idle     atomic.Bool  // for the test driver: the floor free, nothing heard or said
-	speaking atomic.Int64 // unix ms when the current reply's audio started, 0 if none
-	duckSeq  int          // the utterance her voice is ducked for (Barge), 0 none
-	name     string       // the persona's name now (SetNames; "": bareName, Nina)
+	idle      atomic.Bool     // for the test driver: the floor free, nothing heard or said
+	speaking  atomic.Int64    // unix ms when the current reply's audio started, 0 if none
+	duckSeq   int             // the utterance her voice is ducked for (Barge), 0 none
+	name      string          // the persona's name now (SetNames; "": bareName)
+	nameWords map[string]bool // its words, lower case: filler in a barge-in (bargeIn)
 }
 
 func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string, map[string]any)) *Engine {
+	cfg.Words = cfg.Words.Or(config.DefaultWords)
 	e := &Engine{cfg: cfg, ears: ears, mind: mind, spk: spk, tts: tts, Log: log,
 		Turn:    fsm.New(),
 		Attn:    attention.New(true, nil, nil, cfg.StartAsleep),
@@ -359,6 +367,9 @@ func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string
 			e.freeT = time.Now()
 		}
 		e.ecSync()
+	}
+	if len(cfg.Names) > 0 { // the host's names, not attention's defaults
+		e.SetNames(cfg.Names)
 	}
 	return e
 }
@@ -572,7 +583,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		if e.bare[e.seq] {
 			// what it means, for her: after a "go to sleep" a bare "Nina" was taken for more of the
 			// goodbye ("Okay, call me when you need me" again; pero, 2026-11-26)
-			e.cutNote = "(You were asleep; the person has just called your name to wake you. Say in a word or two that you are listening.)\n"
+			e.cutNote = e.cfg.Words.Woken
 			e.dispatch(e.nameWord(), false) // the floor is free now: her turn
 		}
 	}
@@ -622,7 +633,7 @@ func (e *Engine) onHeard(h live.Heard) {
 		delete(e.stopHeard, h.Seq)
 		if e.program && !e.stopCall(h.Text) {
 			e.Log("program_stop", map[string]any{"seq": h.Seq, "heard": h.Text})
-			h.Text = e.nameWord() + stopTail
+			h.Text = e.nameWord() + e.cfg.Words.StopTail
 		}
 	}
 	lone := e.lone[h.Seq]
@@ -635,7 +646,7 @@ func (e *Engine) onHeard(h live.Heard) {
 			delete(e.outlast, h.Seq)
 			said := e.said.String() + " " + e.prevSaid
 			// over her "Yes?" to her name alone, the radio playing: new words are what the name was for
-			woken := e.program && e.wakeAsk && BargeIn(Novel(h.Text, said))
+			woken := e.program && e.wakeAsk && e.bargeIn(Novel(h.Text, said))
 			if rest := StripEcho(h.Text, said); (out || woken) && rest != "" {
 				e.Log("outlasted", map[string]any{"seq": h.Seq, "heard": h.Text, "kept": rest})
 				if !e.phantomName(h.Seq, rest) {
@@ -685,7 +696,7 @@ func (e *Engine) onHeard(h live.Heard) {
 		delete(e.echoOf, h.Seq)
 		if said == "" {
 			said = e.said.String() + " " + e.prevSaid
-			if !BargeIn(Novel(text, said)) {
+			if !e.bargeIn(Novel(text, said)) {
 				e.Log("echo", map[string]any{"seq": h.Seq, "text": text, "overlap": true})
 				return
 			}
@@ -701,14 +712,14 @@ func (e *Engine) onHeard(h live.Heard) {
 				e.Attn.OnUtterance(strings.ToLower(e.nameWord()))
 			}
 			e.Log("unclear", map[string]any{"seq": h.Seq})
-			e.cutNote = "(The person spoke to you, but their words could not be made out. Ask them, in a few words, to say it again.)\n"
+			e.cutNote = e.cfg.Words.Unclear
 			e.send("")
 			e.awakeChanged()
 		} else if !h.Refused && strings.TrimSpace(h.Text) == "" && lone && e.Attn.Awake() && !e.replying {
 			// her name alone, which the wake word heard and the transcriber wrote nothing of: it had no answer (the
 			// user, 2026-12-01). By its sound as when she is asleep, and only with no words at all
 			e.Log("name_unwritten", map[string]any{"seq": h.Seq})
-			e.cutNote = "(The person has just called your name. Say in a word or two that you are listening.)\n"
+			e.cutNote = e.cfg.Words.Named
 			e.dispatch(e.nameWord(), false)
 		}
 		return
@@ -909,7 +920,7 @@ var greeting = map[string]bool{"hey": true, "hi": true, "hello": true, "ok": tru
 // checkBarge: words in a tentative utterance that Nina is not saying are the person's.
 func (e *Engine) checkBarge(seq int, text string) {
 	novel := Novel(text, e.said.String()+" "+e.prevSaid)
-	if !BargeIn(novel) {
+	if !e.bargeIn(novel) {
 		return
 	}
 	if named, _ := e.Attn.MatchWake(text); e.program && !named { // words over hers while a song plays: its, maybe
@@ -1012,7 +1023,7 @@ func (e *Engine) dispatch(text string, typed bool) {
 	}
 	if !typed && e.continueCall(text) { // "continue playing": she goes to sleep and what was playing goes on (it plays only
 		// while she sleeps: awake, she would take its words for the person's), no turn for it
-		e.mind.Context("(The person asked for what was playing to continue: it was resumed, if anything was playing, and you sleep.)")
+		e.mind.Context(e.cfg.Words.Continued)
 		if !e.replying {
 			e.hushSleep("continue_asked")
 		}
@@ -1272,7 +1283,7 @@ func (e *Engine) finishReply() {
 	// tool's result, silent): once, she says what she did; not over the person, not asleep
 	if !wasNote && e.toolUsed && !e.nudged && !e.audioOut && strings.TrimSpace(e.said.String()) == "" && !e.open && e.Attn.Awake() {
 		e.Log("silent_after_tool", nil)
-		e.cutNote = "(You did that with your tool but said nothing. Tell the person, in a few words, what you did.)\n"
+		e.cutNote = e.cfg.Words.ToolSilent
 		e.nudgeNext = true
 		e.send("")
 	}
@@ -1341,10 +1352,9 @@ func (e *Engine) Program(on bool) {
 	e.listenGen++
 	e.Log("program", map[string]any{"on": on})
 	if on { // she knows it (Pascal, 2026-11-29: "Anything else?" and then asleep: the answer needed her name)
-		e.mind.Context("(The radio or a video is playing with its sound: after each reply you sleep, and the person must say " +
-			"your name to speak to you again. While it plays, do not end a reply with a question: say what you did, briefly.)")
+		e.mind.Context(e.cfg.Words.ProgramOn)
 	} else {
-		e.mind.Context("(Nothing plays with its sound any more: the person can answer you without your name again.)")
+		e.mind.Context(e.cfg.Words.ProgramOff)
 	}
 	if on && !e.replying && !e.open && e.Attn.Awake() {
 		e.programRest()
@@ -1477,7 +1487,7 @@ func (e *Engine) lateHit() {
 	case hit != "":
 		e.nameShape = false
 		e.Log("name_late", map[string]any{"seq": e.seq, "keyword": hit, "peak": peak, "after_end_ms": since.Milliseconds(), "program": e.program})
-		e.cutNote = "(You were asleep; the person has just called your name to wake you. Say in a word or two that you are listening.)\n"
+		e.cutNote = e.cfg.Words.Woken
 		e.dispatch(e.nameWord(), false)
 	}
 }
@@ -1736,7 +1746,7 @@ func (e *Engine) narrEnd(played bool) {
 	e.narrClear()
 	e.lastSpoke = time.Now() // the follow-up window, as after a reply
 	e.Log("narrator_said", map[string]any{"text": text, "played": played})
-	e.mind.Context("You explained to the person, aloud, just now: " + text)
+	e.mind.Context(e.cfg.Words.ReadAloud + text)
 }
 
 // cutNarration stops the reading at once (the person spoke, her main session replies, she sleeps): not resumed; the
@@ -1756,7 +1766,7 @@ func (e *Engine) cutNarration(why string) {
 	}
 	e.narrClear()
 	e.Log("narrator_cut", map[string]any{"why": why, "text": text})
-	e.mind.Context("Your explanation was cut (" + why + ") and is on the person's screen, not spoken: " + text)
+	e.mind.Context(e.cfg.Words.Cut(why) + text)
 }
 
 func (e *Engine) narrClear() {
@@ -1773,16 +1783,13 @@ func (e *Engine) narrClear() {
 // narrFallback: no second connection, or it would not open: the explanation is on the screen, and her main session
 // says so in a few words when the floor is free (its context has the text).
 func (e *Engine) narrFallback(text string) {
-	e.mind.Context("Your explanation, shown on the person's screen, not spoken: " + text)
+	e.mind.Context(e.cfg.Words.ReadShown + text)
 	if e.replying || e.open || !e.isFree() {
 		return
 	}
-	e.cutNote = "(Your explanation is on the person's screen; it could not be spoken. Say only, in a few words: \"It's on the screen.\")\n"
+	e.cutNote = e.cfg.Words.ReadShownSay
 	e.send("")
 }
-
-// stopTail: after her name, a stop for the program audio, said plainly to her voice (her music tool stops the radio).
-const stopTail = ", stop the radio."
 
 // stopWords: words that stop the program audio; stopRest: what may follow them ("stop the radio", "quiet please").
 var (
@@ -1979,11 +1986,31 @@ func (e *Engine) SetNames(names []string) {
 		return
 	}
 	e.name = strings.TrimSpace(names[0])
+	e.nameWords = map[string]bool{}
+	for _, n := range names {
+		for _, w := range strings.Fields(strings.ToLower(n)) {
+			e.nameWords[w] = true
+		}
+	}
 	a := attention.New(true, words, nil, false)
 	if e.Attn != nil {
 		a.Enabled, a.State, a.AwakeFor, a.Now = e.Attn.Enabled, e.Attn.State, e.Attn.AwakeFor, e.Attn.Now
 	}
 	e.Attn = a
+}
+
+// bargeIn: BargeIn with her names as filler too: the transcriber invents a name in her echo as it does "for".
+func (e *Engine) bargeIn(novel []string) bool {
+	if len(e.nameWords) == 0 {
+		return BargeIn(novel)
+	}
+	var rest []string
+	for _, w := range novel {
+		if !e.nameWords[w] {
+			rest = append(rest, w)
+		}
+	}
+	return BargeIn(rest)
 }
 
 // nameWord: her name as a bare name stands for it (the turn sent when only her name was heard, the wake as if said):

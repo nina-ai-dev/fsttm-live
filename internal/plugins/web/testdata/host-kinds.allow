@@ -1,0 +1,26 @@
+# Event kinds this plugin's own lists still name that only a host (nina-live) logs: fsttm-live-generic phase A.
+# A ratchet: it only shrinks; empty once the host declares them (DeclareKinds) and the lists drop them (phase C).
+album_photos
+choices
+confirm
+contact
+contacts
+narration
+notes
+persona
+personas
+photos_pick
+presence
+settings
+setup_say
+stage
+surprises
+tasks
+view
+wa_asked
+wa_error
+wa_message
+wa_status
+wa_throttled
+weather_series
+whatsapp

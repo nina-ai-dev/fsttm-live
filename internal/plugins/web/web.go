@@ -17,7 +17,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/gorilla/websocket"
+	"html"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -57,6 +59,11 @@ type Web struct {
 	// TokenFile: her panel's own token, in a file of the account she runs in (token.go): every request carries it.
 	// "" none (a kiosk, the app, a home of one person).
 	TokenFile string `yaml:"token_file"`
+	// Cookie: the name of the cookie a page keeps the token in (default nina_panel, as before; a host names its own).
+	Cookie string `yaml:"cookie"`
+	// Title: the name the panel's page shows (its title, heading, and the voice's name in its labels). Default "Nina",
+	// as before; a host names its own.
+	Title string `yaml:"title"`
 
 	mu     sync.Mutex
 	facts  map[string]map[string]any // the last event of each sticky kind (persona), for /api/state
@@ -64,6 +71,48 @@ type Web struct {
 	convo  []map[string]any          // the conversation as it passed (convoKinds), for /api/conversation
 	screen map[string]any            // what her screens show, as the last one told (/api/screen), in /api/state's facts
 	sess   *sessions                 // her remote terminals, taking turns at her floor (/api/audio)
+	kinds  map[string]plugin.Kind    // every event kind it treats: its own, and its host's declared ones (Run)
+}
+
+// builtinKinds: fsttm-live's own lists below, as one table.
+var builtinKinds = func() map[string]plugin.Kind {
+	m := map[string]plugin.Kind{}
+	set := func(from map[string]bool, f func(*plugin.Kind)) {
+		for k, on := range from {
+			if on {
+				x := m[k]
+				f(&x)
+				m[k] = x
+			}
+		}
+	}
+	set(shown, func(k *plugin.Kind) { k.Shown = true })
+	set(sticky, func(k *plugin.Kind) { k.Sticky = true })
+	set(recentKinds, func(k *plugin.Kind) { k.Recent = true })
+	set(convoKinds, func(k *plugin.Kind) { k.Convo = true })
+	return m
+}()
+
+// kindsOf: fsttm-live's own kinds, and the host's declared ones (plugin.Kinds) beside them: a declared kind adds what
+// it is declared for.
+func kindsOf(h plugin.Host) map[string]plugin.Kind {
+	m := maps.Clone(builtinKinds)
+	if d, ok := h.(plugin.Kinds); ok {
+		for k, v := range d.Kinds() {
+			x := m[k]
+			x.Shown, x.Sticky, x.Recent, x.Convo = x.Shown || v.Shown, x.Sticky || v.Sticky, x.Recent || v.Recent, x.Convo || v.Convo
+			m[k] = x
+		}
+	}
+	return m
+}
+
+// kind: what it does with an event of kind k (fsttm-live's own lists before Run).
+func (w *Web) kind(k string) plugin.Kind {
+	if w.kinds != nil {
+		return w.kinds[k]
+	}
+	return builtinKinds[k]
 }
 
 // recentKinds are what the activity card shows: her tool calls, her mood, who is there, surprises.
@@ -75,7 +124,7 @@ var convoKinds = map[string]bool{"turn": true, "reply_done": true, "explanation"
 
 // keep records an event for /api/conversation when it is one of the conversation's.
 func (w *Web) keep(k string, e map[string]any) {
-	if !convoKinds[k] {
+	if !w.kind(k).Convo {
 		return
 	}
 	r := map[string]any{"at": time.Now().Unix()}
@@ -183,8 +232,8 @@ func (w *Web) root(sub fs.FS) http.HandlerFunc {
 			http.Redirect(rw, r, w.Remote, http.StatusFound)
 		case r.URL.Path == "/" && w.Home != "":
 			http.Redirect(rw, r, w.Home, http.StatusFound)
-		case r.URL.Path == "/panel" || r.URL.Path == "/panel/":
-			http.ServeFileFS(rw, r, sub, "index.html")
+		case r.URL.Path == "/panel" || r.URL.Path == "/panel/" || r.URL.Path == "/" || r.URL.Path == "/index.html":
+			w.page(rw, sub)
 		default:
 			files.ServeHTTP(rw, r)
 		}
@@ -219,6 +268,7 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		}))
 	}
 	w.facts = map[string]map[string]any{}
+	w.kinds = kindsOf(h)
 	evs0, cancel0 := h.Subscribe() // the sticky kinds' last events
 	go func() {
 		defer cancel0()
@@ -232,11 +282,11 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 				}
 				k, _ := e["ev"].(string)
 				w.mu.Lock()
-				if sticky[k] {
+				if w.kind(k).Sticky {
 					w.facts[k] = e
 				}
 				w.keep(k, e)
-				if recentKinds[k] {
+				if w.kind(k).Recent {
 					r := map[string]any{"at": time.Now().Unix()}
 					for kk, v := range e {
 						r[kk] = v
@@ -412,7 +462,7 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 				if !ok {
 					return
 				}
-				if k, _ := e["ev"].(string); shown[k] {
+				if k, _ := e["ev"].(string); w.kind(k).Shown {
 					send("ev", e)
 				}
 			case <-tick.C:
@@ -441,7 +491,7 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		return err
 	}
 	h.Log("web", map[string]any{"addr": ln.Addr().String(), "token": token != ""})
-	srv := &http.Server{Handler: w.cors(tokenOnly(token, w.writersOnly(mux)))}
+	srv := &http.Server{Handler: w.cors(tokenOnly(token, w.cookie(), w.writersOnly(mux)))}
 	go func() { <-ctx.Done(); srv.Close() }()
 	return srv.Serve(ln)
 }
@@ -552,4 +602,32 @@ func source(r *http.Request) net.IP {
 		}
 	}
 	return ip
+}
+
+// cookie: the token's cookie name (Cookie, else nina_panel as before).
+func (w *Web) cookie() string {
+	if w.Cookie != "" {
+		return w.Cookie
+	}
+	return "nina_panel"
+}
+
+// title: the name the page shows (Title, else "Nina" as before).
+func (w *Web) title() string {
+	if w.Title != "" {
+		return w.Title
+	}
+	return "Nina"
+}
+
+// page serves the panel's page with its title in place of {{title}}.
+func (w *Web) page(rw http.ResponseWriter, sub fs.FS) {
+	b, err := fs.ReadFile(sub, "index.html")
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+	rw.Header().Set("Cache-Control", "no-cache")
+	_, _ = rw.Write([]byte(strings.ReplaceAll(string(b), "{{title}}", html.EscapeString(w.title()))))
 }

@@ -94,3 +94,16 @@ func Start(ctx context.Context, c *config.Config, h Host) error {
 	}
 	return nil
 }
+
+// Kind is what the web plugin does with an event of one kind: Shown, streamed to its pages (/api/events); Sticky, its
+// last one kept for a page loading now (/api/state); Recent, in the activity list (/api/recent); Convo, in the
+// conversation a screen shows again (/api/conversation).
+type Kind struct {
+	Shown, Sticky, Recent, Convo bool
+}
+
+// Kinds is a Host that declares its own event kinds (pkg/dialogue DeclareKinds): the web plugin treats them beside
+// fsttm-live's own. A host that is not one has fsttm-live's alone.
+type Kinds interface {
+	Kinds() map[string]Kind
+}

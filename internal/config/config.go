@@ -82,7 +82,13 @@ type Config struct {
 		StartAsleep    bool          `yaml:"start_asleep"`
 		NoteGap        time.Duration `yaml:"note_gap"`
 		MindLinger     time.Duration `yaml:"mind_linger"` // asleep, her session stays open this long (0: 10 min; a wake soon after needs no new one)
-		Wake           struct {
+		// Names: the names that wake the voice (each, and with hey, hi, hello before it), the first the one a bare name
+		// is taken to have said, and the transcriber's name hints (models.name_hints). Empty: the defaults of before
+		// (fsttm-live-generic phase A; a host states its own).
+		Names []string `yaml:"names"`
+		// Words: the lines the engine tells the voice model (words.go); empty fields keep DefaultWords.
+		Words Words `yaml:"words"`
+		Wake  struct {
 			Mode         string  `yaml:"mode"`   // cloud | shadow | local
 			Engine       string  `yaml:"engine"` // kws (sherpa-onnx's keyword spotter, per utterance) | oww (openWakeWord, continuous)
 			Model        string  `yaml:"model"`  // kws: the model's folder; oww: the folder of melspectrogram.onnx and embedding_model.onnx

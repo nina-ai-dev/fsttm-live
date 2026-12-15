@@ -2,6 +2,8 @@
 import { toggleSwitch, keyMatch } from './vendor/switch.js';
 
 const $ = id => document.getElementById(id);
+// the voice's name, as the web plugin's title gives it
+const voiceName = document.querySelector('meta[name="voice-name"]')?.content || 'the voice';
 const api = async (path, body) => {
   const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) { const t = await r.text(); let m = t; try { m = JSON.parse(t).error || t; } catch {} throw new Error(m); }
@@ -11,7 +13,7 @@ const act = (action, arg = '') => api('/api/do', { action, arg }).catch(e => eve
 const setPref = patch => api('/api/prefs', patch).then(showPrefs).catch(e => event_('error: ' + e.message, true));
 
 // ── the voice card: [● mic ⟦switch⟧ ● voice ⟦switch⟧], F9 the mic, Shift+8 the voice ──
-const mic = toggleSwitch({ label: 'mic', title: 'the microphone: Nina listens while on (F9)', onChange: on => setPref({ mic: on }) });
+const mic = toggleSwitch({ label: 'mic', title: `the microphone: ${voiceName} listens while on (F9)`, onChange: on => setPref({ mic: on }) });
 const voice = toggleSwitch({ label: 'voice', title: 'her sound: off shows her replies without playing them (Shift+8)', onChange: on => setPref({ voice: on }) });
 $('voicebar').append(mic.el, voice.el);
 const typing = t => /^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName ?? '');
@@ -118,7 +120,7 @@ const handlers = {
   reply_done: e => { cancelAnimationFrame(saidFrame); saidFrame = 0; if (!ninaMsg && e.said) ninaMsg = msg('nina', e.said); else if (ninaMsg) ninaMsg.textContent = e.said || said.trim(); ninaMsg = null; },
   cut: () => { ninaMsg?.classList.add('cut'); ninaMsg = null; },
   echo: e => event_(`her own voice, ignored: “${e.text}”`),
-  aside: e => event_(`not for her (no “Nina”, ${Math.round(e.since_spoke_s)} s after she spoke): “${e.text}”`),
+  aside: e => event_(`not for her (no “${voiceName}”, ${Math.round(e.since_spoke_s)} s after she spoke): “${e.text}”`),
   outlasted: e => event_(`said over her: “${e.kept}”`),
   phantom_name: e => event_(`“${e.text}” from ${e.voiced_s.toFixed(2)} s of sound (${e.pitched_s.toFixed(2)} s with a voice's pitch): not someone calling her, ignored`),
   late_echo: e => event_(`her own voice, late: “${e.text}”`),

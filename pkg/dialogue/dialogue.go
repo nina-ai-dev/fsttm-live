@@ -97,6 +97,7 @@ func LoadConfig(path string) (*Config, error) { return config.Load(path) }
 func NewEvents(w ...io.Writer) *Events { return evlog.New(w...) }
 
 type Dialogue struct {
+	kinds kinds // the host's declared event kinds (kinds.go)
 	// SavePrefs keeps a preferences change (default: written back to the config file)
 	SavePrefs func(Prefs) error
 	// OnDuck: her voice was ducked (a person over her) or is back; Loudness has changed with it
@@ -158,7 +159,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	if len(cfg.Models.Vocab) > 0 {
 		log.Ev("ears_vocab_unused", map[string]any{"vocab": cfg.Models.Vocab}) // models.vocab: no longer sent (config.go)
 	}
-	n.Ears = &live.Ears{Open: open, Model: cfg.Models.Ears, Vocab: n.nameHints([]string{"Nina"}),
+	n.Ears = &live.Ears{Open: open, Model: cfg.Models.Ears, Vocab: n.nameHints(namesOr(cfg.Dialog.Names)),
 		Settle: 200 * time.Millisecond, FinalWait: 1500 * time.Millisecond, MaxAge: 8 * time.Minute, Log: log.Ev}
 	spk := audio.NewSpeaker(cfg.Audio.Out, 24000)
 	spk.Level = cfg.Audio.Level
@@ -190,7 +191,8 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 			}
 			return ""
 		},
-		Wake: cfg.Dialog.Wake.Mode, Spotter: sp, MindLinger: linger(cfg.Dialog.MindLinger)}, n.Ears, n.Mind, spk, nil, log.Ev)
+		Wake: cfg.Dialog.Wake.Mode, Spotter: sp, MindLinger: linger(cfg.Dialog.MindLinger),
+		Names: cfg.Dialog.Names, Words: cfg.Dialog.Words}, n.Ears, n.Mind, spk, nil, log.Ev)
 	if t := localVoice(cfg.Prefs); t != nil {
 		n.Engine.SetLocal(t)
 	}
@@ -1018,6 +1020,18 @@ func textMind(cfg *config.Config) (url, key string, models []string, ok bool) {
 		}
 	}
 	return url, key, models, len(models) > 0
+}
+
+// defaultName: the name hinted to the transcriber when the config names none (fsttm-live-generic phase A: the
+// default of before; a host states its own in dialog.names).
+const defaultName = "Nina"
+
+// namesOr: the config's names, else defaultName.
+func namesOr(names []string) []string {
+	if len(names) > 0 {
+		return names
+	}
+	return []string{defaultName}
 }
 
 // nameHints: the transcriber's customVocabulary for the persona running now, called names: its names where

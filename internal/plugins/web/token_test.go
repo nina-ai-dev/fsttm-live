@@ -15,7 +15,7 @@ import (
 func TestTokenOnly(t *testing.T) {
 	const tok = "0123456789abcdef0123"
 	ok := http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(204) })
-	h := tokenOnly(tok, ok)
+	h := tokenOnly(tok, "nina_panel", ok)
 	do := func(method, target string, set func(*http.Request)) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, target, nil)
 		r.RemoteAddr = "127.0.0.1:5000"
@@ -40,7 +40,7 @@ func TestTokenOnly(t *testing.T) {
 		t.Fatalf("a page with the token: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
 	ck := rec.Result().Cookies()
-	if len(ck) != 1 || ck[0].Name != tokenCookie || ck[0].Value != tok || !ck[0].HttpOnly || ck[0].SameSite != http.SameSiteStrictMode {
+	if len(ck) != 1 || ck[0].Name != "nina_panel" || ck[0].Value != tok || !ck[0].HttpOnly || ck[0].SameSite != http.SameSiteStrictMode {
 		t.Fatalf("its cookie: %+v", ck)
 	}
 	if c := do("GET", "/api/events", func(r *http.Request) { r.AddCookie(ck[0]) }).Code; c != 204 {
@@ -52,13 +52,13 @@ func TestTokenOnly(t *testing.T) {
 	if c := do("POST", "/api/do?token="+tok, nil).Code; c != 401 {
 		t.Errorf("a change with the token in its address (only a page's visit takes it): %d", c)
 	}
-	if c := do("GET", "/api/state", func(r *http.Request) { r.AddCookie(&http.Cookie{Name: tokenCookie, Value: "nope"}) }).Code; c != 401 {
+	if c := do("GET", "/api/state", func(r *http.Request) { r.AddCookie(&http.Cookie{Name: "nina_panel", Value: "nope"}) }).Code; c != 401 {
 		t.Errorf("another cookie: %d", c)
 	}
 	// CONTROL: no token: everything through
 	r := httptest.NewRequest("POST", "/api/do", nil)
 	rec = httptest.NewRecorder()
-	tokenOnly("", ok).ServeHTTP(rec, r)
+	tokenOnly("", "nina_panel", ok).ServeHTTP(rec, r)
 	if rec.Code != 204 {
 		t.Errorf("CONTROL: no token set: %d", rec.Code)
 	}
