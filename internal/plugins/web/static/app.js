@@ -1,4 +1,4 @@
-// The panel: Nina's preferences, state and conversation, from nina-live's web plugin.
+// The panel: the voice's preferences, state and conversation, from fsttm-live's web plugin.
 import { toggleSwitch, keyMatch } from './vendor/switch.js';
 
 const $ = id => document.getElementById(id);
@@ -92,7 +92,7 @@ const msg = (cls, text) => add(Object.assign(document.createElement('div'), { cl
 function event_(text, err = false) {
   add(Object.assign(document.createElement('div'), { className: 'ev' + (err ? ' err' : ''), textContent: text }));
 }
-let ninaMsg = null, said = '';
+let voiceMsg = null, said = '';
 // her words stream one by one: the bubble is painted once per frame, not per word (the Fire 7's
 // WebView dropped a quarter of its frames, 2026-11-27)
 let saidFrame = 0;
@@ -100,9 +100,9 @@ function paintSaid() {
   if (saidFrame) return;
   saidFrame = requestAnimationFrame(() => {
     saidFrame = 0;
-    if (!ninaMsg) return;
+    if (!voiceMsg) return;
     const stick = atBottom();
-    ninaMsg.textContent = said.trim();
+    voiceMsg.textContent = said.trim();
     if (stick) log.scrollTop = log.scrollHeight;
   });
 }
@@ -114,11 +114,11 @@ const handlers = {
     if (e.note) msg('note', e.text.replace(/^NOTE \((\w+)\): /, 'note ($1): '));
     else if (/^SAY: /.test(e.text)) { /* her own words handed to her voice (a narration): shown as her reply */ }
     else if (!e.typed_shown && e.text.trim()) msg('user', e.text.replace(/^\(You were interrupted[^)]*\)\n/, '')); // empty: only her note (words not made out)
-    ninaMsg = null; said = '';
+    voiceMsg = null; said = '';
   },
-  said: e => { said += e.text; if (!ninaMsg) ninaMsg = msg('nina', ''); paintSaid(); },
-  reply_done: e => { cancelAnimationFrame(saidFrame); saidFrame = 0; if (!ninaMsg && e.said) ninaMsg = msg('nina', e.said); else if (ninaMsg) ninaMsg.textContent = e.said || said.trim(); ninaMsg = null; },
-  cut: () => { ninaMsg?.classList.add('cut'); ninaMsg = null; },
+  said: e => { said += e.text; if (!voiceMsg) voiceMsg = msg('voice', ''); paintSaid(); },
+  reply_done: e => { cancelAnimationFrame(saidFrame); saidFrame = 0; if (!voiceMsg && e.said) voiceMsg = msg('voice', e.said); else if (voiceMsg) voiceMsg.textContent = e.said || said.trim(); voiceMsg = null; },
+  cut: () => { voiceMsg?.classList.add('cut'); voiceMsg = null; },
   echo: e => event_(`her own voice, ignored: “${e.text}”`),
   aside: e => event_(`not for her (no “${voiceName}”, ${Math.round(e.since_spoke_s)} s after she spoke): “${e.text}”`),
   outlasted: e => event_(`said over her: “${e.kept}”`),

@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// Without a working echo canceller (Nina on a speaker the array has no reference for) the
-// microphone hears Nina at the level of a person. The ears transcribe her, so what they hear
+// Without a working echo canceller (the voice on a speaker the array has no reference for) the
+// microphone hears the voice at the level of a person. The ears transcribe her, so what they hear
 // while she speaks is compared with what she is saying (her output transcript): her own words
 // are echo; words she did not say are the person barging in.
 

@@ -3,7 +3,7 @@
 # while Nina plays from the PC's own speakers, which the ReSpeaker has no reference for.
 #   up:   ReSpeaker ch0 → nina_ec_source;  Nina plays to nina_ec_sink → the PC's speakers
 #   down: unload, and give the ReSpeaker back to ALSA (arecord -D hw:ArrayUAC10)
-# nina-live -dev pulse:nina_ec_source -channels 1 -ref -1 -out pulse:nina_ec_sink -person-sink "$SINK"
+# fsttm-live -dev pulse:nina_ec_source -channels 1 -ref -1 -out pulse:nina_ec_sink -person-sink "$SINK"
 set -e
 CARD=$(pactl list cards short | awk '/ReSpeaker/{print $2}')
 SINK=${SINK:-$(pactl get-default-sink)}

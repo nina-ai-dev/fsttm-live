@@ -1,19 +1,34 @@
 # fsttm-live
 
-Nina's dialog runtime on the Gemini Live API, in Go, for small machines (a Raspberry Pi 4 with
-the ReSpeaker 4 Mic Array and a monitor in kiosk mode). The FSTTM floor machine (Raux &
-Eskenazi, N09-1071) owns the floor; Google's free tier does the hearing, the talking and the
-reasoning; Metis and the home's other SOURCES own the truth.
+A voice for an agent, between a sound system and the Gemini Live API, in Go, for small machines
+(a Raspberry Pi 4 with the ReSpeaker 4 Mic Array and a monitor in kiosk mode) and phones. The
+FSTTM floor machine (Raux & Eskenazi, N09-1071) owns the floor; Google's free tier does the
+hearing and the talking; the host's SOURCES (its tools, its notes) own the truth.
 
-Status: **phase 2, the floor** (`cmd/nina-live`): the floor machine drives both Live sessions
-end to end, acoustically, on a desktop with the ReSpeaker. Phase 1 was the spike (`cmd/livespike`).
+`pkg/dialogue` is the library a host embeds; `cmd/fsttm-live` is a sample host on it, with one
+demo tool. Nina (nina-live) is one host; nothing of hers is meant to stay in this repository
+(`TestNoProductWords` and `testdata/product-words.allow`: what is left, and shrinking).
+
+## A host of its own
+
+A host gives the voice everything that is its own (see `cmd/fsttm-live`):
+
+- its tools: `dialogue.Tools{Decls, Funcs}` to `dialogue.New`;
+- its charter (`charter` in the config; `testdata/charter-sample.txt` is a neutral one);
+- its names (`dialog.names`: what wakes the voice, its bare name, the transcriber's hints) and the
+  lines the engine tells the model (`dialog.words`, `internal/config/words.go`; empty: the defaults);
+- its event kinds: `DeclareKinds` (before the plugins start) says which of its events the panel
+  shows, keeps for a page loading now, lists among the recent ones, or keeps with the conversation;
+- the panel's `title` and `cookie` (`plugins.web`);
+- what its SOURCES report, through `Context(key, line)` (silent) and `Note(level, text)` (a NOTE
+  for the floor and the narration knob).
 
 ## Roles (the same words in every prompt)
 
-- **USER**: the person. Only USER speaks to Nina.
-- **SYSTEM**: Nina, one voice, speaking only when the floor is hers.
-- **SOURCES**: the systems Nina draws on (the Metis runtime first, any other service). They never
-  speak; they answer tools and send narration through a port quantised by urgency.
+- **USER**: the person. Only USER speaks to the voice.
+- **SYSTEM**: the voice, speaking only when the floor is its own.
+- **SOURCES**: the systems behind it (the host's). They never speak; they answer tools and send
+  notes quantised by urgency.
 
 ## The design the spike supports
 
@@ -22,7 +37,7 @@ ReSpeaker ch0 ─▶ local VAD ─▶ FSTTM (endpointing, barge-in) ─▶ atten
                     │ activityStart/End + audio                     │ text turns (USER: …, NARRATE (level): …)
                     ▼                                               ▼
         Live "ears": gemini-3.5-transcribe-live          Live "voice+mind": gemini-3.1-flash-live-preview
-        (TEXT, manual activity, customVocabulary,        (AUDIO, tools → Metis/SOURCES, 24 kHz PCM out)
+        (TEXT, manual activity, customVocabulary,        (AUDIO, tools → SOURCES, 24 kHz PCM out)
          interim transcripts every ~0.5 s)                          │
                                                                     ▼
                                                         speaker (cut locally on barge-in)
@@ -30,7 +45,7 @@ ReSpeaker ch0 ─▶ local VAD ─▶ FSTTM (endpointing, barge-in) ─▶ atten
 
 - The ears run in **our** endpointing (manual activity). The model is never asked whether it was
   addressed: our attention machine decides, and only addressed text reaches the voice session.
-- Narration: semantic world → Metis infers → narration port (urgent / important / info) → a
+- Narration: the host's SOURCES infer → a note (urgent / important / info) → a
   `NARRATE (level): …` turn when the floor machine gives the floor and the UI knob lets the level
   through; it stays in the voice session's context ("why did you mention the bedroom?" works).
 - The voice: the Live session's own audio (unlimited on the free tier; Gemini's TTS models allow
@@ -133,29 +148,23 @@ xsel-to-speech's Paradee service (`paradee-tts.socket`, model kept loaded: 7 s o
 0.13 s). Both speak her transcript sentence by sentence (first audio ~2.4 s, against ~1 s for her
 own audio).
 
-## SOURCES: Metis
+## SOURCES
 
-`sources.metis` (on by default): metis-home's tool port (127.0.0.1:8768) gives the voice session
-its tools (lights, air, media, scenes, comfort: the rules decide and answer), and the stream door
-(127.0.0.1:8766, opened by nina-live; metis-home connects) brings its REASONING. Each line is
-routed by its kind (`levels`): `context` reaches the voice session silently with her next turn
-(a "HOME" message she knows but doesn't announce), `info`/`important`/`urgent` become NOTEs for
-the floor and the narration knob; a line with its own `level` keeps it (Metis's narration port,
-when its rules quantise their conclusions). NOTEs waiting together are said in one turn; a
-filtered NOTE still becomes context. Without metis-home: a demo home.
-
-Measured against metis-home on Pascal (its simulated home): commands and refusals come from the
-rules ("the bedroom has no thermometer yet"); "we're going to bed" runs the night scene; six
-"noticed" lines became one sentence ("everything is already shut down for the night, lights and
-all"); "what did the home's rules do just now?" was answered from the silent context.
+The host's (`Context`, `Note`; the sample has none but its demo lamp). Before fsttm-live-generic,
+this repository wired one host's rule engine in (`internal/sources`, the config's `sources`
+block); a config that still has that block loads, the block ignored. Measured then against that
+engine's simulated home: commands and refusals came from its rules; six "noticed" lines became one
+sentence; "what did the home's rules do just now?" was answered from the silent context.
 
 ## Run
 
 ```sh
-go build -o bin/nina-live ./cmd/nina-live
-bin/nina-live -config testdata/config-pascal.yaml            # the panel on :8770; type lines on stdin too
-bin/nina-live -config testdata/config-pascal.yaml -q -log runs/x.jsonl -script testdata/scripts/basic.txt
+go build -o bin/fsttm-live ./cmd/fsttm-live
+bin/fsttm-live                                               # ~/.config/fsttm-live/config.yaml; the panel on :8770; type lines on stdin too
+bin/fsttm-live -config testdata/config-pascal.yaml -q -log runs/x.jsonl -script testdata/scripts/basic.txt
 scripts/pascal-aec.sh up    # then audio.device pulse:nina_ec_source, channels 1, ref -1, out pulse:nina_ec_sink
 ```
 
 Typed lines: plain text is the person's words; `/note important …` a NOTE; `/say …` verbatim.
+The sample's one tool is `demo_lamp` (on, off, ask); with `charter: testdata/charter-sample.txt`
+nothing it says is anyone's but its own.

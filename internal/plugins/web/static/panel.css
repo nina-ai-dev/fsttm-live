@@ -1,5 +1,5 @@
 :root { color-scheme: dark; --bg: #0d1117; --card: #161b22; --line: #30363d; --fg: #e6edf3; --dim: #8b949e;
-  --accent: #58a6ff; --user: #1f6feb33; --nina: #23863633; --note: #9e6a0333; --warn: #d29922; --err: #f85149;
+  --accent: #58a6ff; --user: #1f6feb33; --voice: #23863633; --note: #9e6a0333; --warn: #d29922; --err: #f85149;
   font: 15px/1.4 system-ui, sans-serif; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -37,7 +37,7 @@ button.big.live { border-color: var(--accent); color: var(--accent); }
 .say input { flex: 1; }
 .msg { max-width: 80%; padding: 6px 10px; border-radius: 8px; white-space: pre-wrap; }
 .msg.user { align-self: flex-end; background: var(--user); }
-.msg.nina { align-self: flex-start; background: var(--nina); }
+.msg.voice { align-self: flex-start; background: var(--voice); }
 .msg.note { align-self: flex-start; background: var(--note); font-size: 13px; }
 .msg.cut::after { content: " ✂"; color: var(--warn); }
 .ev { font-size: 12px; color: var(--dim); }

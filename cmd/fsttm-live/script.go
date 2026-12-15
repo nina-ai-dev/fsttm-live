@@ -4,7 +4,7 @@ package main
 // room, heard by the ReSpeaker like a real voice. One command per line:
 //
 //	play FILE            wait until the floor is free and quiet for -settle, then play it
-//	barge SECONDS FILE   wait until Nina speaks, SECONDS later play FILE over her
+//	barge SECONDS FILE   wait until the voice speaks, SECONDS later play FILE over it
 //	type TEXT            the person's words, typed
 //	note LEVEL TEXT      a NOTE from SOURCES
 //	wait SECONDS         pause
@@ -53,7 +53,7 @@ func runScript(ctx context.Context, path string, eng *dialog.Engine, L *evlog.Lo
 			deadline := time.Now().Add(20 * time.Second)
 			for eng.SpeakingSince().IsZero() {
 				if time.Now().After(deadline) {
-					return fmt.Errorf("barge: Nina never spoke")
+					return fmt.Errorf("barge: the voice never spoke")
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
@@ -104,7 +104,7 @@ func waitIdle(ctx context.Context, eng *dialog.Engine, settle, limit time.Durati
 func play(L *evlog.Log, file string) {
 	L.Ev("play", map[string]any{"file": filepath.Base(file)})
 	args := []string{file}
-	if *personSink != "" { // not the echo canceller's sink: the person is not Nina's echo
+	if *personSink != "" { // not the echo canceller's sink: the person is not the voice's echo
 		args = []string{"-d", *personSink, file}
 	}
 	exec.Command("paplay", args...).Run()

@@ -7,21 +7,6 @@ cmd/livespike/main.go: vocab    = flag.String("vocab", "Nina,Prana,lab,bedroom,v
 cmd/livespike/main.go: play     = flag.Bool("play", false, "play Nina's audio")
 cmd/livespike/main.go: save     = flag.String("save", "", "directory for Nina's audio per turn")
 cmd/livespike/main.go: Description: "The home's ventilation units (Prana recuperators): one in the lab, one in the bedroom. Switch them or change their mode.",
-cmd/nina-live: (its name)
-cmd/nina-live/home.go: (its name)
-cmd/nina-live/home.go: Description: "The home's ventilation units (Prana recuperators): one in the lab, one in the bedroom. Switch them, change their mode, or ask their state.",
-cmd/nina-live/main.go: (its name)
-cmd/nina-live/main.go: // nina-live: Nina's dialog runtime on the Gemini Live API. The ReSpeaker (or any mic) feeds
-cmd/nina-live/main.go: nina "github.com/nina-ai-dev/fsttm-live/pkg/dialogue"
-cmd/nina-live/main.go: cfgPath    = flag.String("config", nina.DefaultConfigPath(), "the config file")
-cmd/nina-live/main.go: var tools nina.Tools
-cmd/nina-live/main.go: tools = nina.Tools{Decls: home.tools(), Funcs: home.funcs()}
-cmd/nina-live/main.go: n, err := nina.New(ctx, cfg, L, tools)
-cmd/nina-live/main.go: func routeSources(ctx context.Context, n *nina.Dialogue, lines <-chan sources.Line) {
-cmd/nina-live/script.go: (its name)
-cmd/nina-live/script.go: //	barge SECONDS FILE   wait until Nina speaks, SECONDS later play FILE over her
-cmd/nina-live/script.go: return fmt.Errorf("barge: Nina never spoke")
-cmd/nina-live/script.go: if *personSink != "" { // not the echo canceller's sink: the person is not Nina's echo
 cmd/oww-check/main.go: //	oww-check -models DIR -word nina.onnx [-threshold 0.5] FILE
 cmd/oww-check/main.go: var _ = sherpa.NewKeywordSpotter // links sherpa-onnx, and with it the ONNX runtime, as nina does
 cmd/oww-check/main.go: word := flag.String("word", os.ExpandEnv("$HOME/models/oww/nina.onnx"), "the wake word's model")
@@ -62,19 +47,11 @@ cmd/wake-cycle/main.go: all = append(all, phrase("Hey Nina.", true), phrase("Go 
 cmd/wake-cycle/main.go: phrase("Nina, what time is it?", true), phrase("Thank you, go to sleep.", false))
 cmd/wake-cycle/main.go: if r.ToVoice != nil && (strings.HasPrefix(r.Said, "Nina") || strings.HasPrefix(r.Said, "Hey")) {
 internal/audio/endpoint.go: // "Nina reacting strongly on keyboard typing"). nil: WebRTC's alone, as before.
-internal/config/config.go: // Package config is nina-live's one file: the machine's settings (sound, models, dialog), the
 internal/config/config.go: // MindKey: the text mind's key file (openrouter: KEY or OPENROUTER_API_KEY=…; default ~/.config/nina/openrouter.env)
 internal/config/config.go: // Teodor", written "Nina", its one hint word). Read only to say at her start that it is not used
 internal/config/config.go: Label        string  `yaml:"label"` // oww: its keyword's name in the log (NINA)
-internal/config/config.go: // Prefs are what the person changes while Nina runs, from any plugin.
-internal/config/config.go: Mic       bool   `yaml:"mic" json:"mic"`               // Nina listens
-internal/config/config.go: Voice     bool   `yaml:"voice" json:"voice"`           // Nina's sound (off: replies only shown)
 internal/config/config.go: WakeWord  bool   `yaml:"wake_word" json:"wake_word"`   // her name heard on this device (dialog.wake.pref): asleep until "Nina"; at her next start
-internal/config/default.yaml: # nina-live: the machine's settings, the person's preferences, the plugins.
 internal/config/default.yaml: vocab: [Nina, Prana, lab, bedroom, living room, ventilation, night mode, boost]
-internal/config/default.yaml: # SOURCES: the systems Nina draws on. Metis (metis-home): its tools, and its REASONING through the
-internal/dialog/echo.go: // Without a working echo canceller (Nina on a speaker the array has no reference for) the
-internal/dialog/echo.go: // microphone hears Nina at the level of a person. The ears transcribe her, so what they hear
 internal/dialog/echo.go: // puts a phantom "Nina" into her own echo.
 internal/dialog/echo.go: // both in her echo ("for Nina").
 internal/dialog/echo.go: var filler = map[string]bool{"nina": true, "a": true, "an": true, "the": true, "for": true, "to": true,
@@ -126,20 +103,9 @@ internal/live/ears.go: // utterance anew: full shares at most a few letters with
 internal/live/ears.go: // base's last word continued without a space ("Nina" then "Nina, why did you play jazz?"): a fresh transcript
 internal/live/ears.go: // ", why didn't you play chess?" after a bare "Nina")
 internal/live/textmind.go: // no audio: for a headless Nina in the SITL (2026-11-27, the user: Gemini's free tier throttles runs of
-internal/live/voice.go: // (2026-12-05, the SITL: "get the flat ready for the night" called two cards at once, and Nina panicked: concurrent
 internal/oww/oww.go: // spotter, started when the endpointer opened an utterance) missed a bare "Nina" whose soft N came
 internal/plugin/plugin.go: // Package plugin is how the world reaches Nina: the web panel, a Raspberry Pi's buttons and
 internal/plugin/plugin.go: // keep down while Nina is awake").
-internal/plugins/web/static/app.js: // The panel: Nina's preferences, state and conversation, from nina-live's web plugin.
-internal/plugins/web/static/app.js: let ninaMsg = null, said = '';
-internal/plugins/web/static/app.js: if (!ninaMsg) return;
-internal/plugins/web/static/app.js: ninaMsg.textContent = said.trim();
-internal/plugins/web/static/app.js: ninaMsg = null; said = '';
-internal/plugins/web/static/app.js: said: e => { said += e.text; if (!ninaMsg) ninaMsg = msg('nina', ''); paintSaid(); },
-internal/plugins/web/static/app.js: reply_done: e => { cancelAnimationFrame(saidFrame); saidFrame = 0; if (!ninaMsg && e.said) ninaMsg = msg('nina', e.said); else if (ninaMsg) ninaMsg.textContent = e.said || said.trim(); ninaMsg = null; },
-internal/plugins/web/static/app.js: cut: () => { ninaMsg?.classList.add('cut'); ninaMsg = null; },
-internal/plugins/web/static/panel.css: --accent: #58a6ff; --user: #1f6feb33; --nina: #23863633; --note: #9e6a0333; --warn: #d29922; --err: #f85149;
-internal/plugins/web/static/panel.css: .msg.nina { align-self: flex-start; background: var(--nina); }
 internal/plugins/web/web.go: // Package web is the panel plugin: Nina's preferences (mic, voice, the Live voice, the local
 internal/plugins/web/web.go: // dashboard, http://homeassistant.local:8123: its Nina card reads the state and the events and
 internal/plugins/web/web.go: // Static: more files served, URL prefix → directory (acasa's ha-ui www/nina at /nina/: Nina's
@@ -169,12 +135,8 @@ internal/plugins/web/web.go: // cookie: the token's cookie name (Cookie, else ni
 internal/plugins/web/web.go: return "nina_panel"
 internal/plugins/web/web.go: // title: the name the page shows (Title, else "Nina" as before).
 internal/plugins/web/web.go: return "Nina"
-internal/sources/metis.go: // Package sources connects Nina to SOURCES, the systems she draws on. Metis (metis-home, the
 internal/vad/vad.go: // endpointer's WebRTC detector opened is a voice, not a click (the user, 2026-11-30: "Nina reacting strongly on
 models/oww/nina.onnx: (its name)
-pkg/dialogue/dialogue.go: // Package dialogue is how Nina talks, as a library: everything built from the config (the mic,
-pkg/dialogue/dialogue.go: // preferences applied, and the Host the plugins see. fsttm-live's own cmd/nina-live is one
-pkg/dialogue/dialogue.go: // program on it; nina-live (the agent) embeds it as her voice channel.
 pkg/dialogue/dialogue.go: // where her setup asks for it); nil or "": her default sentence. Shown when there is no voice to say them.
 pkg/dialogue/dialogue.go: // the key is read for each session: she starts without one (her setup asks for it), and a new one needs no restart
 pkg/dialogue/dialogue.go: // no key yet, or no network: her panel and her setup stay up, and the next turn dials again
@@ -198,7 +160,7 @@ scripts/calib/conversations/time.txt: Nina, what time is it?
 scripts/calib/conversations/time.txt: Nina.
 scripts/pascal-aec.sh: # while Nina plays from the PC's own speakers, which the ReSpeaker has no reference for.
 scripts/pascal-aec.sh: #   up:   ReSpeaker ch0 → nina_ec_source;  Nina plays to nina_ec_sink → the PC's speakers
-scripts/pascal-aec.sh: # nina-live -dev pulse:nina_ec_source -channels 1 -ref -1 -out pulse:nina_ec_sink -person-sink "$SINK"
+scripts/pascal-aec.sh: # fsttm-live -dev pulse:nina_ec_source -channels 1 -ref -1 -out pulse:nina_ec_sink -person-sink "$SINK"
 scripts/pascal-aec.sh: source_name=nina_ec_source sink_name=nina_ec_sink aec_method=webrtc use_master_format=1 \
 scripts/pascal-aec.sh: echo "nina_ec_source / nina_ec_sink over $SINK" ;;
 scripts/vad-models.sh: # $1 (default ~/.local/share/nina/models/vad). Idempotent: a file already there with the right sha256 is kept.

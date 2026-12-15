@@ -1,7 +1,8 @@
-// Package dialogue is how Nina talks, as a library: everything built from the config (the mic,
-// the endpointer, the local wake word, the two Live sessions, the speaker, the floor), the
-// preferences applied, and the Host the plugins see. fsttm-live's own cmd/nina-live is one
-// program on it; nina-live (the agent) embeds it as her voice channel.
+// Package dialogue is a voice, as a library: everything built from the config (the mic, the
+// endpointer, the local wake word, the two Live sessions, the speaker, the floor), the
+// preferences applied, and the Host the plugins see. fsttm-live's cmd/fsttm-live is a sample
+// program on it; a host (an agent) embeds it as its voice channel, with its own tools, names,
+// words and event kinds (DeclareKinds).
 //
 //	cfg, _ := dialogue.LoadConfig(path)
 //	d, _ := dialogue.New(ctx, cfg, dialogue.NewEvents(w), dialogue.Tools{Decls: ..., Funcs: ...})

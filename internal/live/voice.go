@@ -468,7 +468,7 @@ func (v *Voice) callTool(ctx context.Context, s voiceSession, gen int, turn *tur
 	}
 	v.mu.Unlock()
 	// one write at a time: several calls of one message answer in their own goroutines, and a turn may be sent meanwhile
-	// (2026-12-05, the SITL: "get the flat ready for the night" called two cards at once, and Nina panicked: concurrent
+	// (2026-12-05, the SITL: "get the flat ready for the night" called two cards at once, and the process panicked: concurrent
 	// write to websocket connection)
 	v.wmu.Lock()
 	err := s.SendToolResponse(genai.LiveToolResponseInput{FunctionResponses: []*genai.FunctionResponse{

@@ -65,3 +65,26 @@ func TestPartialFileKeepsDefaults(t *testing.T) {
 		t.Fatalf("saved:\n%s", b)
 	}
 }
+
+// A host's config written before the sources block left fsttm-live (fsttm-live-generic A3) still loads: the block is
+// ignored, the rest read. CONTROL: a malformed file still fails.
+func TestASourcesBlockIsIgnored(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "voice.yaml")
+	old := "sources:\n  metis:\n    enabled: true\n    tools: 127.0.0.1:9999\ndialog:\n  follow_up: 12s\n"
+	if err := os.WriteFile(p, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(p)
+	if err != nil {
+		t.Fatalf("a config with a sources block: %v", err)
+	}
+	if c.Dialog.FollowUp.Seconds() != 12 {
+		t.Fatalf("the rest not read: %v", c.Dialog.FollowUp)
+	}
+	if err := os.WriteFile(p, []byte("dialog: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(p); err == nil {
+		t.Fatal("CONTROL: a malformed file loaded")
+	}
+}

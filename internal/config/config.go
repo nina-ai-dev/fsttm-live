@@ -1,4 +1,4 @@
-// Package config is nina-live's one file: the machine's settings (sound, models, dialog), the
+// Package config is the voice's one file: the machine's settings (sound, models, dialog), the
 // person's preferences (mic, voice, narration level: changed at run time by any plugin and
 // written back here), and one block per plugin (web, gpio, …: each enabled or not, each with
 // its own settings). Writing the preferences back keeps the rest of the file as it is, its
@@ -107,17 +107,16 @@ type Config struct {
 	} `yaml:"dialog"`
 	Prefs   Prefs                `yaml:"prefs"`
 	Plugins map[string]yaml.Node `yaml:"plugins"`
-	Sources map[string]yaml.Node `yaml:"sources"`
 
 	path string
 	doc  yaml.Node
 	mu   sync.Mutex
 }
 
-// Prefs are what the person changes while Nina runs, from any plugin.
+// Prefs are what the person changes while the voice runs, from any plugin.
 type Prefs struct {
-	Mic       bool   `yaml:"mic" json:"mic"`               // Nina listens
-	Voice     bool   `yaml:"voice" json:"voice"`           // Nina's sound (off: replies only shown)
+	Mic       bool   `yaml:"mic" json:"mic"`               // the voice listens
+	Voice     bool   `yaml:"voice" json:"voice"`           // the voice's sound (off: replies only shown)
 	VoiceName string `yaml:"voice_name" json:"voice_name"` // the Live voice ("" the model's)
 	Local     string `yaml:"local" json:"local"`           // "" the Live audio; rhvoice, paradee: a local voice speaks her transcript
 	RHVoice   string `yaml:"rhvoice" json:"rhvoice"`       // its profile
@@ -153,7 +152,7 @@ func Load(path string) (*Config, error) {
 	if err := yaml.Unmarshal(Default, c); err != nil {
 		return nil, fmt.Errorf("default config: %w", err)
 	}
-	c.Plugins, c.Sources = nil, nil
+	c.Plugins = nil
 	if err := yaml.Unmarshal(b, c); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -180,11 +179,6 @@ func (c *Config) Expand(p string) string {
 // Plugin decodes a plugin's block into v and reports whether it is enabled.
 func (c *Config) Plugin(name string, v any) (bool, error) {
 	return block(c.Plugins, "plugins", name, v)
-}
-
-// Source decodes a source's block (sources.NAME) into v and reports whether it is enabled.
-func (c *Config) Source(name string, v any) (bool, error) {
-	return block(c.Sources, "sources", name, v)
 }
 
 func block(m map[string]yaml.Node, section, name string, v any) (bool, error) {

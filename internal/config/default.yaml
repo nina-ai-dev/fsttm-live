@@ -1,4 +1,4 @@
-# nina-live: the machine's settings, the person's preferences, the plugins.
+# fsttm-live: the machine's settings, the person's preferences, the plugins.
 # Relative paths are relative to this file; ~/ is the home directory.
 
 key: ~/.config/fsttm/gemini.key          # the AI Studio key's file (chmod 600); never the key here
@@ -34,18 +34,6 @@ dialog:
     model: ~/models/sherpa-kws/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
     keywords: ~/repo/fsttm-live/testdata/kws-keywords.txt
     threshold: 0.25                      # lower hears more
-
-# SOURCES: the systems Nina draws on. Metis (metis-home): its tools, and its REASONING through the
-# stream door (opened here). A line's kind gives its level: context (she knows it, says nothing),
-# info / important / urgent (a NOTE: spoken when the floor and the narration knob allow), drop.
-# A line carrying its own "level" (Metis's narration port) keeps it.
-sources:
-  metis:
-    enabled: true
-    tools: 127.0.0.1:8768
-    door: 127.0.0.1:8766
-    wait: 3s                             # for its tools at start; without them: a demo home
-    levels: {result: context, noticed: info, surprise: info, error: context, env: context}  # until Metis quantises them itself
 
 # Changed at run time by the plugins (the web panel, the buttons) and written back here.
 prefs:
