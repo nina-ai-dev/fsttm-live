@@ -1,0 +1,23 @@
+# vet and test on every push and pull request (fsttm-live-generic, step 1: main had no CI; radar.yml only builds the
+# radar's release tags). The voice-detector models some tests read are not in the repository (models/vad/README.md):
+# scripts/vad-models.sh fetches them, pinned by sha256, so those tests run here instead of skipping.
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: voice-detector models
+        run: bash scripts/vad-models.sh
+      - name: vet
+        run: GOWORK=off go vet ./...
+      - name: test
+        run: GOWORK=off go test -count=1 ./...
