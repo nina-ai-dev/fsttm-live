@@ -69,6 +69,8 @@ func RecordToolTarget(ctx context.Context, target string) { live.RecordToolTarge
 type Tools struct {
 	Decls []*genai.Tool
 	Funcs map[string]live.ToolFunc
+	// Ordered: the tools whose calls in one message run one after another, in the model's order (live.Voice Ordered)
+	Ordered map[string]bool
 }
 
 // MindSession is her mind as the dialogue holds it: Gemini Live's voice (live.Voice), or a text mind
@@ -150,7 +152,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 		n.Mind = text
 	} else {
 		voice = &live.Voice{Open: open, Model: cfg.Models.Mind, VoiceName: cfg.Prefs.VoiceName, System: string(sys),
-			Tools: tools.Decls, Funcs: tools.Funcs, Compress: 24000, Log: log.Ev}
+			Tools: tools.Decls, Funcs: tools.Funcs, Ordered: tools.Ordered, Compress: 24000, Log: log.Ev}
 		n.Mind = voice
 	}
 	if len(cfg.Models.Vocab) > 0 {

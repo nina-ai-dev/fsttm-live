@@ -56,9 +56,12 @@ type Voice struct {
 	System    string
 	Tools     []*genai.Tool
 	Funcs     map[string]ToolFunc
-	Compress  int64 // context tokens that trigger the sliding window (0: off)
-	Out       chan<- MindEvent
-	Log       func(string, map[string]any)
+	// Ordered: the tools whose calls in one message run one after another, in the model's order (a call may read
+	// what the one before it told); every other call runs at once, in a goroutine of its own
+	Ordered  map[string]bool
+	Compress int64 // context tokens that trigger the sliding window (0: off)
+	Out      chan<- MindEvent
+	Log      func(string, map[string]any)
 
 	mu     sync.Mutex
 	wmu    sync.Mutex // one write at a time on the session's websocket: a turn and the tool answers (gorilla panics on two)
@@ -362,8 +365,9 @@ func (v *Voice) receive(ctx context.Context, s voiceSession, gen int) {
 				if v.Funcs[fc.Name] != nil {
 					deliver(MindEvent{Kind: MindTool, Text: fc.Name})
 				}
-				go v.callTool(ctx, s, gen, cur, fc)
 			}
+			call := func(fc *genai.FunctionCall) { v.callTool(ctx, s, gen, cur, fc) }
+			dispatch(tc.FunctionCalls, v.Ordered, call)
 		}
 		if m.UsageMetadata != nil {
 			v.Log("voice_usage", map[string]any{"prompt": m.UsageMetadata.PromptTokenCount, "total": m.UsageMetadata.TotalTokenCount})
@@ -406,6 +410,29 @@ func (t *turnRec) personWords() string {
 		return ""
 	}
 	return t.words
+}
+
+// dispatch: a message's function calls, off the receive loop. Each runs at once in a goroutine of its own, but the
+// calls to an ordered tool run one after another in the order the model gave them, as the text mind runs every call:
+// "the air is stale" and "I'd like it fresh" in one turn are two consider calls, and the wish is weighed against the
+// level the first one said (rules-run-on step 5, claudia: each in a goroutine of its own, the wish was read before the
+// statement had landed, and fell through to the old path).
+func dispatch(calls []*genai.FunctionCall, ordered map[string]bool, call func(*genai.FunctionCall)) {
+	var inOrder []*genai.FunctionCall
+	for _, fc := range calls {
+		if ordered[fc.Name] {
+			inOrder = append(inOrder, fc)
+			continue
+		}
+		go call(fc)
+	}
+	if len(inOrder) > 0 {
+		go func() {
+			for _, fc := range inOrder {
+				call(fc)
+			}
+		}()
+	}
 }
 
 func (v *Voice) callTool(ctx context.Context, s voiceSession, gen int, turn *turnRec, fc *genai.FunctionCall) {
