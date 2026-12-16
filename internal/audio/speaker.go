@@ -10,8 +10,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 // Speaker plays one reply at a time (24 kHz s16le mono, what the Live API and RHVoice give)
@@ -325,7 +323,7 @@ func (s *Speaker) open() *reply {
 	}
 	if f, ok := w.(interface{ Fd() uintptr }); ok {
 		// a small pipe: what is written is played within ~85 ms, so a duck is heard at once
-		unix.FcntlInt(f.Fd(), unix.F_SETPIPE_SZ, 4096)
+		smallPipe(f.Fd()) // Linux; elsewhere the system's own size (speaker_pipe_*.go)
 	}
 	s.ducked.Store(false)
 	r := &reply{cmd: cmd, q: make(chan []byte, 8192), start: time.Now()}

@@ -1,4 +1,4 @@
-//go:build !android
+//go:build !android && !ios
 
 // Package kws is Nina's local wake word: sherpa-onnx's keyword spotter (a 3.3M-parameter
 // zipformer, open vocabulary: the keywords are written as the model's BPE tokens) on the

@@ -24,7 +24,6 @@ import (
 	"github.com/nina-ai-dev/fsttm-live/internal/config"
 	"github.com/nina-ai-dev/fsttm-live/internal/evlog"
 	"github.com/nina-ai-dev/fsttm-live/internal/plugin"
-	_ "github.com/nina-ai-dev/fsttm-live/internal/plugins/gpio"
 	_ "github.com/nina-ai-dev/fsttm-live/internal/plugins/web"
 	"github.com/nina-ai-dev/fsttm-live/pkg/dialogue"
 )
