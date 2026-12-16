@@ -127,11 +127,20 @@ type Dialogue struct {
 	fclosed   bool
 	rbuf      []byte
 	capt      *audio.Capture
-	wake      *oww.Stream // openWakeWord, fed every frame (wake.engine: oww)
-	wakeOn    bool        // this start's wake word is the person's choice, and it loaded (wake.pref)
+	wake      *oww.Stream // openWakeWord, fed every frame while wakeHear (wake.engine: oww); under wakeMu
+	wakeMu    sync.Mutex  // wake, and one switch of the wake word at a time (setWake)
+	wakeHear  atomic.Bool // wake hears the frames: its mode is in use
+	switching bool        // a setWake runs (under wakeMu)
+	wakeOn    atomic.Bool // her wake word is the person's choice, and it loaded (wake.pref): at the start, or switched since
+	// wakeBase: the start's own wake (the config's mode, awake_for, start_asleep), before the person's choice
+	wakeBase struct {
+		mode        string
+		awakeFor    time.Duration
+		startAsleep bool
+	}
 	// earsLocal: asleep, what she hears stays on the machine until her wake word (wake.mode local, its spotter
 	// loaded), whether or not it is the person's choice: her screens say "asleep", not "through Google"
-	earsLocal bool
+	earsLocal atomic.Bool
 	narrator  *live.Narrator // her second voice connection: her explanation, read beside her main session
 	hush      hushers        // what stops while the person and she talk (OnHush)
 	// the noise filter as the person's choice (audio.confirm.pref): its detector loaded, and switched on
@@ -182,7 +191,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 		return nil, fmt.Errorf("prefs.narration: %q", cfg.Prefs.Narration)
 	}
 	sp := n.prefWake(cfg, log.Ev)
-	n.earsLocal = sp != nil && cfg.Dialog.Wake.Mode == "local"
+	n.earsLocal.Store(sp != nil && cfg.Dialog.Wake.Mode == "local")
 	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor, HushedAwakeFor: cfg.Dialog.HushedAwakeFor,
 		ReplyTimeout: 10 * time.Second, Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap,
 		Silent: !cfg.Prefs.Voice, Spoken: voice != nil, StartAsleep: cfg.Dialog.StartAsleep,
@@ -327,12 +336,15 @@ func (n *Dialogue) Run(ctx context.Context) error {
 	ep := &audio.Endpointer{Mode: a.VADMode, On: 6, Hang: a.Hang, PreRoll: pre, BargeMargin: margin, MinLevel: a.MinLevel, BargeLevel: a.BargeLevel,
 		MaxUtt: a.MaxUtt, Muted: func() bool { return n.muted.Load() && !n.remoteMic.Load() }}
 	epIn := frames
-	if n.wake != nil { // the wake word hears every frame, utterance or not (not while the mic is off)
+	// the wake word hears every frame, utterance or not (not while the mic is off); where the person may switch it on,
+	// the tap is there from the start, and hears while it is on (setWake)
+	tap := n.stream() != nil || n.wakeAvailable()
+	if tap {
 		epIn = make(chan audio.Frame, 64)
 		go func(out chan<- audio.Frame) {
 			for f := range frames {
-				if !n.muted.Load() || n.remoteMic.Load() {
-					n.wake.Hear(f.PCM)
+				if s := n.stream(); s != nil && n.wakeHear.Load() && (!n.muted.Load() || n.remoteMic.Load()) {
+					s.Hear(f.PCM)
 				}
 				out <- f
 			}
@@ -341,8 +353,8 @@ func (n *Dialogue) Run(ctx context.Context) error {
 	}
 	if confirm, gate, done := n.noiseFilter(); confirm != nil { // a neural detector confirms each utterance is a voice
 		defer done()
-		if n.wake != nil {
-			confirm = orNamed(confirm, n.wake.Named)
+		if tap {
+			confirm = orNamed(confirm, func() bool { s := n.stream(); return s != nil && n.wakeHear.Load() && s.Named() })
 		}
 		ep.Confirm, ep.Gate, ep.Shadow = confirm, gate, a.Confirm.Shadow
 	}
@@ -389,6 +401,11 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 	}
 	if p.Bubble != 0 && (p.Bubble < 0.5 || p.Bubble > n.spk.MaxBubble()+1e-9) {
 		return old, fmt.Errorf("bubble: %v m (0.5 to %.1f)", p.Bubble, n.spk.MaxBubble())
+	}
+	if p.WakeWord != old.WakeWord && n.wakeAvailable() { // at once (setWake), not at her next start
+		if err := n.setWake(p.WakeWord); err != nil {
+			return old, err
+		}
 	}
 	n.prefs = p
 	n.filterOn.Store(p.NoiseFilter)
@@ -438,7 +455,7 @@ func (n *Dialogue) Status() plugin.Status {
 	switch {
 	case n.muted.Load() && !n.remoteMic.Load():
 		ears = ""
-	case n.wakeOn || n.earsLocal:
+	case n.wakeOn.Load() || n.earsLocal.Load():
 		ears = "local"
 	}
 	return plugin.Status{Floor: s.Floor, Awake: s.Awake, Hearing: s.Hearing, Replying: s.Replying,
@@ -609,7 +626,7 @@ func (n *Dialogue) filterChoice() []string {
 // wakeChoice: nil when this device cannot hear her name itself (no choice offered); else whether this start
 // listens for it ("on") or not ("off"): her settings say "restart" when it differs from the preference.
 func (n *Dialogue) wakeChoice() []string {
-	if n.wakeOn {
+	if n.wakeOn.Load() {
 		return []string{"on"}
 	}
 	if !n.wakeAvailable() {
@@ -855,6 +872,7 @@ func linger(d time.Duration) time.Duration {
 // only the prefs block; a save of the whole config would have to write the file's own values, not these.
 func (n *Dialogue) prefWake(cfg *config.Config, ev func(string, map[string]any)) dialog.Spotter {
 	w := &cfg.Dialog.Wake
+	n.wakeBase.mode, n.wakeBase.awakeFor, n.wakeBase.startAsleep = w.Mode, cfg.Dialog.AwakeFor, cfg.Dialog.StartAsleep
 	if w.Pref == "" || !cfg.Prefs.WakeWord {
 		return n.spotter(cfg, ev)
 	}
@@ -865,12 +883,67 @@ func (n *Dialogue) prefWake(cfg *config.Config, ev func(string, map[string]any))
 		w.Mode = mode
 		return n.spotter(cfg, ev)
 	}
-	n.wakeOn = true
+	n.wakeOn.Store(true)
 	cfg.Dialog.StartAsleep = true
 	if w.AsleepAfter > 0 {
 		cfg.Dialog.AwakeFor = w.AsleepAfter
 	}
 	return sp
+}
+
+// stream: her openWakeWord stream (nil: none loaded).
+func (n *Dialogue) stream() *oww.Stream {
+	n.wakeMu.Lock()
+	defer n.wakeMu.Unlock()
+	return n.wake
+}
+
+// setWake: her wake word switched on or off by the person, at once (the controller, 2026-12-16: a switch turned on
+// that then reads off is a bug to them; it took effect at her next start). On: wake.pref's mode and its spotter,
+// asleep until her name, asleep again after wake.asleep_after, as prefWake at a start; off: the start's own mode
+// and spotter (the cloud's: none), awake_for, and awake unless the start's config has her start asleep. The
+// config's dialog changes in memory only, as prefWake's.
+func (n *Dialogue) setWake(on bool) error {
+	n.wakeMu.Lock() // one switch at a time (stream and spotter take the lock themselves: released below)
+	busy := n.switching
+	n.switching = true
+	n.wakeMu.Unlock()
+	if busy {
+		return fmt.Errorf("wake_word: already switching")
+	}
+	defer func() { n.wakeMu.Lock(); n.switching = false; n.wakeMu.Unlock() }()
+	w := &n.Cfg.Dialog.Wake
+	base := n.wakeBase
+	if on {
+		w.Mode = w.Pref
+		sp := n.spotter(n.Cfg, n.Ev.Ev)
+		if sp == nil {
+			w.Mode = base.mode
+			return fmt.Errorf("wake_word: her wake word did not load")
+		}
+		awake := base.awakeFor
+		if w.AsleepAfter > 0 {
+			awake = w.AsleepAfter
+		}
+		n.wakeOn.Store(true)
+		n.earsLocal.Store(w.Mode == "local")
+		mode := w.Mode
+		n.Engine.Ctl <- func(e *dialog.Engine) { e.SetWake(mode, sp, awake); e.Sleep() }
+		return nil
+	}
+	n.wakeHear.Store(false)
+	n.wakeOn.Store(false)
+	w.Mode = base.mode
+	sp := n.spotter(n.Cfg, n.Ev.Ev) // the start's own (a stream again, hearing, where its mode is local)
+	n.earsLocal.Store(sp != nil && w.Mode == "local")
+	mode := w.Mode
+	n.Engine.Ctl <- func(e *dialog.Engine) {
+		e.SetWake(mode, sp, base.awakeFor)
+		if !base.startAsleep {
+			e.Wake()
+		}
+	}
+	return nil
 }
 
 // wakeAvailable: this device can hear her name itself (the config offers the choice, and the wake word's
@@ -909,7 +982,11 @@ func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) 
 		if label == "" {
 			label = "NINA"
 		}
-		n.wake = oww.NewStream(d, label, th, ev)
+		s := oww.NewStream(d, label, th, ev)
+		n.wakeMu.Lock()
+		n.wake = s
+		n.wakeMu.Unlock()
+		n.wakeHear.Store(true)
 		ev("kws_ready", map[string]any{"mode": w.Mode, "engine": "oww", "threshold": th})
 		if w.KWS != "" { // sherpa's spotter too, per utterance: her name before a sentence
 			kt := w.KWSThreshold
@@ -921,11 +998,11 @@ func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) 
 				fmt.Fprintf(os.Stderr, "wake: sherpa's spotter did not load (%v): openWakeWord alone\n", err)
 			} else {
 				fmt.Fprintf(os.Stderr, "wake: openWakeWord, %s, threshold %.2f, listening continuously; and sherpa's spotter per utterance (threshold %.2f)\n", cfg.Expand(w.Word), th, kt)
-				return dialog.Spotters{n.wake, k}
+				return dialog.Spotters{s, k}
 			}
 		}
 		fmt.Fprintf(os.Stderr, "wake: openWakeWord, %s, threshold %.2f, listening continuously\n", cfg.Expand(w.Word), th)
-		return n.wake
+		return s
 	}
 	k, err := kws.New(cfg.Expand(w.Model), cfg.Expand(w.Keywords), w.Threshold)
 	if err != nil {
@@ -964,7 +1041,8 @@ func (n *Dialogue) SetPersona(system string, names []string, voice string) error
 // threshold; model "" the config's own): the microphone's listener swapped in place. Nothing on a device that does
 // not listen for her name itself (her names in the cloud's transcript still wake her: SetPersona).
 func (n *Dialogue) SetWakeWord(model, label string, threshold float64) error {
-	if n.wake == nil {
+	s := n.stream()
+	if s == nil {
 		return nil
 	}
 	w := n.Cfg.Dialog.Wake
@@ -981,7 +1059,7 @@ func (n *Dialogue) SetWakeWord(model, label string, threshold float64) error {
 	if err != nil {
 		return fmt.Errorf("wake word %s: %w", model, err)
 	}
-	n.wake.Swap(d, label, float32(threshold))
+	s.Swap(d, label, float32(threshold))
 	n.Ev.Ev("kws_ready", map[string]any{"mode": w.Mode, "engine": "oww", "threshold": threshold, "word": filepath.Base(model)})
 	return nil
 }

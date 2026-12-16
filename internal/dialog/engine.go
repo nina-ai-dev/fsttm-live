@@ -1646,6 +1646,14 @@ func (e *Engine) SetSilent(on bool) {
 func (e *Engine) SetKnob(l Level) { e.cfg.Knob = l }
 
 // SetLocal switches the voice between the mind's audio (tts nil) and a local TTS.
+// SetWake: her wake mode, its spotter and her time awake without a turn, changed while she runs (her wake word
+// switched on or off by the person: pkg/dialogue setWake). In the dialog's goroutine (Ctl).
+func (e *Engine) SetWake(mode string, sp Spotter, awakeFor time.Duration) {
+	e.cfg.Wake, e.cfg.Spotter, e.cfg.AwakeFor = mode, sp, awakeFor
+	e.Attn.AwakeFor = awakeFor
+	e.kwsHit = ""
+}
+
 func (e *Engine) SetLocal(tts TTS) {
 	e.tts = tts
 	e.cfg.LocalVoice = tts != nil
