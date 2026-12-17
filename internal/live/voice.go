@@ -56,6 +56,10 @@ type Voice struct {
 	System    string
 	Tools     []*genai.Tool
 	Funcs     map[string]ToolFunc
+	// Offer: whether a tool is declared to the session opened now (nil: every one): a host's tool that is there only
+	// while something provides it (a plugin installed, taken away while she runs) is declared from the next session
+	// on, never one with nothing behind it.
+	Offer func(name string) bool
 	// Ordered: the tools whose calls in one message run one after another, in the model's order (a call may read
 	// what the one before it told); every other call runs at once, in a goroutine of its own
 	Ordered  map[string]bool
@@ -104,7 +108,7 @@ func (v *Voice) config() *genai.LiveConnectConfig {
 		ResponseModalities:       []genai.Modality{genai.ModalityAudio},
 		OutputAudioTranscription: &genai.AudioTranscriptionConfig{},
 		SystemInstruction:        &genai.Content{Parts: []*genai.Part{{Text: v.System}}},
-		Tools:                    v.Tools,
+		Tools:                    Offered(v.Tools, v.Offer),
 		SessionResumption:        &genai.SessionResumptionConfig{Handle: v.handle},
 	}
 	if v.Compress > 0 {
@@ -139,7 +143,7 @@ func (v *Voice) connect(ctx context.Context) error {
 	v.gen++
 	v.sess, v.goAway, v.open = s, false, nil
 	v.Log("voice_connected", map[string]any{"ms": time.Since(t).Milliseconds(), "model": v.Model, "resumed": v.handle != ""})
-	logSetup(v.Log, &v.setup, v.System, v.Tools)
+	logSetup(v.Log, &v.setup, v.System, Offered(v.Tools, v.Offer))
 	go v.receive(ctx, s, v.gen)
 	return nil
 }
@@ -189,7 +193,7 @@ func (v *Voice) Warm(ctx context.Context) {
 		v.gen++
 		v.sess, v.goAway, v.open = s, false, nil
 		v.Log("voice_connected", map[string]any{"ms": time.Since(t).Milliseconds(), "model": v.Model, "resumed": resumed, "warm": true})
-		logSetup(v.Log, &v.setup, v.System, v.Tools)
+		logSetup(v.Log, &v.setup, v.System, Offered(v.Tools, v.Offer))
 		go v.receive(ctx, s, v.gen)
 	}()
 }

@@ -31,6 +31,7 @@ type TextMind struct {
 	System    string
 	Tools     []*genai.Tool
 	Funcs     map[string]ToolFunc
+	Offer     func(name string) bool // as Voice's: asked at each call (a text mind has no session to wait for)
 	Out       chan<- MindEvent
 	Log       func(string, map[string]any)
 
@@ -71,7 +72,7 @@ func (m *TextMind) Connect(ctx context.Context) error {
 	m.mu.Unlock()
 	if m.Log != nil {
 		m.Log("voice_connected", map[string]any{"model": m.Model, "text_mind": true})
-		logSetup(m.Log, &m.setup, m.System, m.Tools)
+		logSetup(m.Log, &m.setup, m.System, Offered(m.Tools, m.Offer))
 	}
 	return nil
 }
@@ -171,7 +172,7 @@ func (m *TextMind) Turn(ctx context.Context, text string) (int, error) {
 
 func (m *TextMind) tools() []map[string]any {
 	var out []map[string]any
-	for _, t := range m.Tools {
+	for _, t := range Offered(m.Tools, m.Offer) {
 		for _, f := range t.FunctionDeclarations {
 			params := any(map[string]any{"type": "object", "properties": map[string]any{}})
 			if f.ParametersJsonSchema != nil {
