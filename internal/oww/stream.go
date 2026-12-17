@@ -1,6 +1,7 @@
 package oww
 
 import (
+	"math"
 	"sync"
 	"time"
 )
@@ -22,6 +23,10 @@ type Stream struct {
 	begun time.Time
 	peak  float32
 	err   bool
+	// measured since Begin, for the wake word's health on a device (nina-controller, 2026-12-17: a Pixel's peaks all
+	// ~0.001): frames dropped because the detector was behind, the frames it took, and the time it spent on them
+	dropped, fed int
+	spent        time.Duration
 }
 
 // NewStream starts the detector's loop: a score at or over th is a detection, labelled label.
@@ -36,6 +41,9 @@ func (s *Stream) Hear(pcm []byte) {
 	select {
 	case s.in <- pcm:
 	default:
+		s.mu.Lock()
+		s.dropped++
+		s.mu.Unlock()
 	}
 }
 
@@ -52,8 +60,12 @@ func (s *Stream) run() {
 		s.mu.Lock()
 		d := s.d
 		s.mu.Unlock()
+		t0 := time.Now()
 		sc, err := d.Feed(p)
+		took := time.Since(t0)
 		s.mu.Lock()
+		s.fed++
+		s.spent += took
 		if err != nil && !s.err {
 			s.err = true
 			if s.ev != nil {
@@ -106,6 +118,7 @@ func (s *Stream) Named() bool {
 func (s *Stream) Begin() {
 	s.mu.Lock()
 	s.begun, s.peak = time.Now(), 0
+	s.dropped, s.fed, s.spent = 0, 0, 0
 	s.mu.Unlock()
 }
 
@@ -116,10 +129,17 @@ func (s *Stream) Feed([]byte) string { return s.take() }
 func (s *Stream) End() string {
 	h := s.take()
 	s.mu.Lock()
-	peak := s.peak
+	peak, dropped, fed, spent, behind := s.peak, s.dropped, s.fed, s.spent, len(s.in)
+	since := time.Since(s.begun)
 	s.mu.Unlock()
 	if s.ev != nil {
-		s.ev("oww_peak", map[string]any{"peak": peak, "hit": h != ""})
+		// real time: what the detector spent over the audio it took (each frame 20 ms); behind: frames still waiting
+		rt := 0.0
+		if fed > 0 {
+			rt = spent.Seconds() / (float64(fed) * 0.02)
+		}
+		s.ev("oww_peak", map[string]any{"peak": peak, "hit": h != "", "dropped": dropped, "fed": fed, "behind": behind,
+			"rtf": math.Round(rt*1000) / 1000, "ms": since.Milliseconds()})
 	}
 	return h
 }

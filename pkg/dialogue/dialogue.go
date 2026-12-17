@@ -132,6 +132,7 @@ type Dialogue struct {
 	capt      *audio.Capture
 	wake      *oww.Stream // openWakeWord, fed every frame while wakeHear (wake.engine: oww); under wakeMu
 	wakeMu    sync.Mutex  // wake, and one switch of the wake word at a time (setWake)
+	wantWord  wakeWord    // the word a persona set (SetWakeWord), for a listener made after it (under wakeMu)
 	wakeHear  atomic.Bool // wake hears the frames: its mode is in use
 	switching bool        // a setWake runs (under wakeMu)
 	wakeOn    atomic.Bool // her wake word is the person's choice, and it loaded (wake.pref): at the start, or switched since
@@ -972,13 +973,18 @@ func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) 
 		return nil
 	}
 	if w.Engine == "oww" {
-		d, err := oww.New(cfg.Expand(w.Model), cfg.Expand(w.Word))
+		word, th, label, want := n.wordNow(cfg)
+		d, err := oww.New(cfg.Expand(w.Model), word)
+		if err != nil && want { // its word does not load: the config's, said
+			fmt.Fprintf(os.Stderr, "wake: %s did not load (%v): the config's word\n", word, err)
+			word, th, label = cfg.Expand(w.Word), w.Threshold, w.Label
+			d, err = oww.New(cfg.Expand(w.Model), word)
+		}
 		if err != nil {
 			ev("kws_error", map[string]any{"err": err.Error()})
 			fmt.Fprintf(os.Stderr, "wake: openWakeWord did not load (%v): her name is the transcriber's\n", err) // before the log's subscribers
 			return nil
 		}
-		th, label := w.Threshold, w.Label
 		if th <= 0 {
 			th = 0.5
 		}
@@ -990,7 +996,7 @@ func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) 
 		n.wake = s
 		n.wakeMu.Unlock()
 		n.wakeHear.Store(true)
-		ev("kws_ready", map[string]any{"mode": w.Mode, "engine": "oww", "threshold": th})
+		ev("kws_ready", map[string]any{"mode": w.Mode, "engine": "oww", "threshold": th, "word": filepath.Base(word), "label": label})
 		if w.KWS != "" { // sherpa's spotter too, per utterance: her name before a sentence
 			kt := w.KWSThreshold
 			if kt <= 0 {
@@ -1000,11 +1006,11 @@ func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) 
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "wake: sherpa's spotter did not load (%v): openWakeWord alone\n", err)
 			} else {
-				fmt.Fprintf(os.Stderr, "wake: openWakeWord, %s, threshold %.2f, listening continuously; and sherpa's spotter per utterance (threshold %.2f)\n", cfg.Expand(w.Word), th, kt)
+				fmt.Fprintf(os.Stderr, "wake: openWakeWord, %s (%s), threshold %.2f, listening continuously; and sherpa's spotter per utterance (threshold %.2f)\n", word, label, th, kt)
 				return dialog.Spotters{s, k}
 			}
 		}
-		fmt.Fprintf(os.Stderr, "wake: openWakeWord, %s, threshold %.2f, listening continuously\n", cfg.Expand(w.Word), th)
+		fmt.Fprintf(os.Stderr, "wake: openWakeWord, %s (%s), threshold %.2f, listening continuously\n", word, label, th)
 		return s
 	}
 	k, err := kws.New(cfg.Expand(w.Model), cfg.Expand(w.Keywords), w.Threshold)
@@ -1044,8 +1050,15 @@ func (n *Dialogue) SetPersona(system string, names []string, voice string) error
 // threshold; model "" the config's own): the microphone's listener swapped in place. Nothing on a device that does
 // not listen for her name itself (her names in the cloud's transcript still wake her: SetPersona).
 func (n *Dialogue) SetWakeWord(model, label string, threshold float64) error {
-	s := n.stream()
+	// kept: a persona applied before her microphone's listener is made (at her start, or with her wake word off) has
+	// its own word on it when it is made (spotter), not the config's (nina-controller, 2026-12-17: Elio active across
+	// an update, the mic had Nina's word, and Nina was another persona: neither name woke her)
+	n.wakeMu.Lock()
+	n.wantWord = wakeWord{model: model, label: label, threshold: threshold}
+	s := n.wake
+	n.wakeMu.Unlock()
 	if s == nil {
+		fmt.Fprintf(os.Stderr, "wake: %s kept for her microphone's listener, when it is made\n", firstNonEmpty(filepath.Base(model), "the config's word"))
 		return nil
 	}
 	w := n.Cfg.Dialog.Wake
@@ -1060,10 +1073,12 @@ func (n *Dialogue) SetWakeWord(model, label string, threshold float64) error {
 	}
 	d, err := oww.New(n.Cfg.Expand(w.Model), model)
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "wake: %s did not load (%v): her microphone keeps its word\n", model, err)
 		return fmt.Errorf("wake word %s: %w", model, err)
 	}
 	s.Swap(d, label, float32(threshold))
-	n.Ev.Ev("kws_ready", map[string]any{"mode": w.Mode, "engine": "oww", "threshold": threshold, "word": filepath.Base(model)})
+	fmt.Fprintf(os.Stderr, "wake: openWakeWord, %s (%s), threshold %.2f, on her microphone now\n", model, label, threshold)
+	n.Ev.Ev("kws_ready", map[string]any{"mode": w.Mode, "engine": "oww", "threshold": threshold, "word": filepath.Base(model), "label": label})
 	return nil
 }
 
@@ -1135,4 +1150,30 @@ func (n *Dialogue) nameHints(names []string) []string {
 // wake, no reply; logged "not_hers"), compared here, never through the transcriber
 func (n *Dialogue) SetOthers(names []string) {
 	n.Engine.Ctl <- func(e *dialog.Engine) { e.SetOthers(names) }
+}
+
+// wakeWord: a persona's own wake word (its openWakeWord classifier, label, threshold); model "": the config's.
+type wakeWord struct {
+	model, label string
+	threshold    float64
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" && a != "." {
+		return a
+	}
+	return b
+}
+
+// wordNow: the word her microphone's listener is made with: a persona's own, set before it was made (SetWakeWord;
+// persona true), else the config's.
+func (n *Dialogue) wordNow(cfg *config.Config) (word string, th float32, label string, persona bool) {
+	w := cfg.Dialog.Wake
+	n.wakeMu.Lock()
+	want := n.wantWord
+	n.wakeMu.Unlock()
+	if want.model != "" {
+		return want.model, float32(want.threshold), want.label, true
+	}
+	return cfg.Expand(w.Word), w.Threshold, w.Label, false
 }
