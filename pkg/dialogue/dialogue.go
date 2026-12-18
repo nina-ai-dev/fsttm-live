@@ -538,6 +538,12 @@ func (n *Dialogue) Do(action, arg string) error {
 		n.Log("ui", map[string]any{"mode": arg})
 	case "type":
 		e.Do(func(e *dialog.Engine) { e.TypeLine(arg) })
+	case "shown": // a screen drew her reply (arg: its words) where the person reads it: delivered on their channel, as
+		// her voice's playing it is (the engine's "delivered"); a host's open question waits for its reply to arrive
+		if strings.TrimSpace(arg) == "" {
+			return fmt.Errorf("shown: the reply's words")
+		}
+		n.Log("delivered", map[string]any{"said": strings.TrimSpace(arg), "by": "screen"})
 	case "say": // her explanation (the narrate tool's): read by her second connection, beside her main session
 		e.Do(func(e *dialog.Engine) { e.Narrate(arg) })
 	case "note":

@@ -313,6 +313,24 @@ func TestAQuestionToThePersonIsNotNarration(t *testing.T) {
 	}
 }
 
+// A reply her voice played is delivered on the person's channel ("delivered", by voice); a screen that draws one says
+// so itself (pkg/dialogue "shown"). CONTROL: a reply with no audio (her voice off) is not delivered by the voice.
+func TestAPlayedReplyIsDeliveredByHerVoice(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	r.utter("Nina, hi")
+	r.reply("Hi!")
+	if !r.has("reply_done") || !r.has("delivered") {
+		t.Fatalf("played: %v", r.evs)
+	}
+	q := newRig(t, Config{FollowUp: 10 * time.Second})
+	q.utter("Nina, hi")
+	q.e.onMind(live.MindEvent{Turn: q.e.turnID, Kind: live.MindSaid, Text: "Hi!"})
+	q.e.onMind(live.MindEvent{Turn: q.e.turnID, Kind: live.MindDone})
+	if !q.has("reply_done") || q.has("delivered") {
+		t.Errorf("CONTROL: not played: %v", q.evs)
+	}
+}
+
 func TestNovel(t *testing.T) {
 	said := "The lab ventilation is on, in night mode."
 	if n := Novel("the lab ventilaton is on", said); len(n) != 0 {

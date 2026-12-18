@@ -1275,6 +1275,9 @@ func (e *Engine) finishReply() {
 	total := time.Since(e.sentT)
 	e.doneT = time.Now()
 	e.Log("reply_done", map[string]any{"said": strings.TrimSpace(e.said.String()), "audio": e.audioOut, "total_s": total.Seconds()})
+	if e.audioOut { // her voice played it: the reply reached the person (a screen that draws it says so itself: "shown")
+		e.Log("delivered", map[string]any{"said": strings.TrimSpace(e.said.String()), "by": "voice"})
+	}
 	e.awakeChanged()
 	if t := e.after; t != "" {
 		keep := e.keepAsk
