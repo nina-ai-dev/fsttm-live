@@ -1,7 +1,12 @@
 package oww
 
 import (
+	"encoding/binary"
+	"fmt"
 	"math"
+	"os"
+	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 )
@@ -27,6 +32,25 @@ type Stream struct {
 	// ~0.001): frames dropped because the detector was behind, the frames it took, and the time it spent on them
 	dropped, fed int
 	spent        time.Duration
+	// dump: a folder where each utterance's sound is kept (SetDump; "" none), and ring the last ringBytes heard
+	dump string
+	ring []byte
+}
+
+// what a dump keeps: the utterance and dumpBefore before it, at most ringBytes; the last dumpKeep files
+const (
+	ringBytes  = 8 * 32000
+	dumpBefore = 3 * time.Second
+	dumpKeep   = 20
+)
+
+// SetDump keeps what is heard around each utterance in dir, as WAV files (debug; "" stops it).
+func (s *Stream) SetDump(dir string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if dir != s.dump {
+		s.dump, s.ring = dir, nil
+	}
 }
 
 // NewStream starts the detector's loop: a score at or over th is a detection, labelled label.
@@ -38,6 +62,14 @@ func NewStream(d *Detector, label string, th float32, ev func(string, map[string
 
 // Hear takes a frame of 16 kHz 16-bit PCM (never blocks).
 func (s *Stream) Hear(pcm []byte) {
+	s.mu.Lock()
+	if s.dump != "" {
+		s.ring = append(s.ring, pcm...)
+		if len(s.ring) > ringBytes {
+			s.ring = append(s.ring[:0:0], s.ring[len(s.ring)-ringBytes:]...)
+		}
+	}
+	s.mu.Unlock()
 	select {
 	case s.in <- pcm:
 	default:
@@ -131,7 +163,16 @@ func (s *Stream) End() string {
 	s.mu.Lock()
 	peak, dropped, fed, spent, behind := s.peak, s.dropped, s.fed, s.spent, len(s.in)
 	since := time.Since(s.begun)
+	var keep []byte
+	if s.dump != "" {
+		n := min(len(s.ring), int((since+dumpBefore).Seconds()*32000)&^1)
+		keep = append([]byte(nil), s.ring[len(s.ring)-n:]...)
+	}
+	dir := s.dump
 	s.mu.Unlock()
+	if keep != nil {
+		go writeDump(dir, keep, peak, h != "")
+	}
 	if s.ev != nil {
 		// real time: what the detector spent over the audio it took (each frame 20 ms); behind: frames still waiting
 		rt := 0.0
@@ -152,4 +193,38 @@ func (s *Stream) Late() (string, float32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return h, s.peak
+}
+
+// writeDump: one utterance's sound as dir/mic-<time>-<peak>[-hit].wav (16 kHz mono 16-bit), the oldest beyond dumpKeep
+// removed.
+func writeDump(dir string, pcm []byte, peak float32, hit bool) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	name := fmt.Sprintf("mic-%s-%03d", time.Now().Format("20060102-150405.000"), int(math.Round(float64(peak)*1000)))
+	if hit {
+		name += "-hit"
+	}
+	h := make([]byte, 44)
+	copy(h, "RIFF")
+	binary.LittleEndian.PutUint32(h[4:], uint32(36+len(pcm)))
+	copy(h[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(h[16:], 16)
+	binary.LittleEndian.PutUint16(h[20:], 1)
+	binary.LittleEndian.PutUint16(h[22:], 1)
+	binary.LittleEndian.PutUint32(h[24:], 16000)
+	binary.LittleEndian.PutUint32(h[28:], 32000)
+	binary.LittleEndian.PutUint16(h[32:], 2)
+	binary.LittleEndian.PutUint16(h[34:], 16)
+	copy(h[36:], "data")
+	binary.LittleEndian.PutUint32(h[40:], uint32(len(pcm)))
+	if os.WriteFile(filepath.Join(dir, name+".wav"), append(h, pcm...), 0o600) != nil {
+		return
+	}
+	fs, _ := filepath.Glob(filepath.Join(dir, "mic-*.wav"))
+	sort.Strings(fs)
+	for len(fs) > dumpKeep {
+		os.Remove(fs[0])
+		fs = fs[1:]
+	}
 }

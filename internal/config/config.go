@@ -124,8 +124,11 @@ type Prefs struct {
 	Narration string `yaml:"narration" json:"narration"`   // the lowest NOTE level spoken: info, important, urgent, off
 	WakeWord  bool   `yaml:"wake_word" json:"wake_word"`   // her name heard on this device (dialog.wake.pref): asleep until "Nina"; at her next start
 	// NoiseFilter: extraneous noises (typing, clicks) filtered before they take the floor (audio.confirm.pref); at once
-	NoiseFilter bool    `yaml:"noise_filter" json:"noise_filter"`
-	Bubble      float64 `yaml:"bubble" json:"bubble"` // the one sound knob: metres her voice (and the music) carries; 1 is audio.level
+	NoiseFilter bool `yaml:"noise_filter" json:"noise_filter"`
+	// MicDump: a debug switch: what her wake word hears around each utterance (the utterance and the 3 s before it) kept
+	// as a WAV in ~/debug/mic, the last 20 (nina-controller, 2026-12-18: to see where a phone's capture cuts a name)
+	MicDump bool    `yaml:"mic_dump,omitempty" json:"mic_dump"`
+	Bubble  float64 `yaml:"bubble" json:"bubble"` // the one sound knob: metres her voice (and the music) carries; 1 is audio.level
 	// the distance calibration: comfortable points [metres, dB over the minimum] and the slope
 	// fitted to them (dB per doubling of the distance; 0: 6, the free field's)
 	BubbleSlope  float64      `yaml:"bubble_slope" json:"bubble_slope"`

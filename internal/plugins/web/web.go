@@ -25,6 +25,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -64,6 +66,9 @@ type Web struct {
 	// Title: the name the panel's page shows (its title, heading, and the voice's name in its labels). Default "Nina",
 	// as before; a host names its own.
 	Title string `yaml:"title"`
+
+	// micDir: where her wake word's sound is kept around each utterance (prefs.mic_dump, a debug switch)
+	micDir string
 
 	mu     sync.Mutex
 	facts  map[string]map[string]any // the last event of each sticky kind (persona), for /api/state
@@ -190,7 +195,7 @@ func (w *Web) cors(next http.Handler) http.Handler {
 
 func init() {
 	plugin.Register("web", func(c *config.Config) (plugin.Plugin, bool, error) {
-		w := &Web{Addr: ":8770"}
+		w := &Web{Addr: ":8770", micDir: c.Expand("~/debug/mic")}
 		on, err := c.Plugin("web", w)
 		return w, on, err
 	})
@@ -307,6 +312,8 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		writeJSON(rw, out)
 	})
 	mux.HandleFunc("GET /api/conversation", w.conversation)
+	mux.HandleFunc("GET /api/debug/mic", w.micDump)
+	mux.HandleFunc("GET /api/debug/mic/{name}", w.micDump)
 	mux.HandleFunc("POST /api/screen", w.setScreen)
 	mux.HandleFunc("GET /api/state", func(rw http.ResponseWriter, r *http.Request) {
 		w.mu.Lock()
@@ -630,4 +637,34 @@ func (w *Web) page(rw http.ResponseWriter, sub fs.FS) {
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rw.Header().Set("Cache-Control", "no-cache")
 	_, _ = rw.Write([]byte(strings.ReplaceAll(string(b), "{{title}}", html.EscapeString(w.title()))))
+}
+
+// micName: a kept utterance's file name (oww's writeDump), nothing else.
+var micName = regexp.MustCompile(`^mic-[0-9]{8}-[0-9]{6}\.[0-9]{3}-[0-9]{3}(-hit)?\.wav$`)
+
+// micDump: the sound her wake word heard around each utterance (prefs.mic_dump): the list of files, or one of them.
+// Only to this device itself (an adb forward arrives as its own loopback), never through a proxy: it is the sound of
+// her room (nina-controller, 2026-12-18: to see where a phone's capture cuts a name).
+func (w *Web) micDump(rw http.ResponseWriter, r *http.Request) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() || r.Header.Get("X-Forwarded-For") != "" {
+		http.Error(rw, `{"error":"her microphone's sound is given only to this device itself"}`, http.StatusForbidden)
+		return
+	}
+	if name := r.PathValue("name"); name != "" {
+		if !micName.MatchString(name) {
+			http.NotFound(rw, r)
+			return
+		}
+		rw.Header().Set("Content-Type", "audio/wav")
+		http.ServeFile(rw, r, filepath.Join(w.micDir, name))
+		return
+	}
+	fs, _ := filepath.Glob(filepath.Join(w.micDir, "mic-*.wav"))
+	names := []string{}
+	for _, f := range fs {
+		names = append(names, filepath.Base(f))
+	}
+	sort.Strings(names)
+	writeJSON(rw, map[string]any{"files": names})
 }

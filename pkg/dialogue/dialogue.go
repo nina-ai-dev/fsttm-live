@@ -413,6 +413,9 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 	}
 	n.prefs = p
 	n.filterOn.Store(p.NoiseFilter)
+	if s := n.stream(); s != nil {
+		s.SetDump(n.dumpDir(p))
+	}
 	if p.Bubble != old.Bubble && p.Bubble > 0 {
 		n.spk.SetBubble(p.Bubble)
 	}
@@ -896,6 +899,14 @@ func (n *Dialogue) prefWake(cfg *config.Config, ev func(string, map[string]any))
 }
 
 // stream: her openWakeWord stream (nil: none loaded).
+// dumpDir: where her wake word's sound is kept around each utterance (prefs.mic_dump, a debug switch), "" not kept.
+func (n *Dialogue) dumpDir(p config.Prefs) string {
+	if !p.MicDump {
+		return ""
+	}
+	return n.Cfg.Expand("~/debug/mic")
+}
+
 func (n *Dialogue) stream() *oww.Stream {
 	n.wakeMu.Lock()
 	defer n.wakeMu.Unlock()
@@ -992,6 +1003,7 @@ func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) 
 			label = "NINA"
 		}
 		s := oww.NewStream(d, label, th, ev)
+		s.SetDump(n.dumpDir(n.prefs))
 		n.wakeMu.Lock()
 		n.wake = s
 		n.wakeMu.Unlock()
