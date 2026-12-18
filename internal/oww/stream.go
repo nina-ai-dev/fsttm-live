@@ -28,7 +28,7 @@ type Stream struct {
 	begun time.Time
 	peak  float32
 	err   bool
-	// measured since Begin, for the wake word's health on a device (nina-controller, 2026-12-17: a Pixel's peaks all
+	// measured since Begin, for the wake word's health on a device (the controller, 2026-12-17: a Pixel's peaks all
 	// ~0.001): frames dropped because the detector was behind, the frames it took, and the time it spent on them
 	dropped, fed int
 	spent        time.Duration

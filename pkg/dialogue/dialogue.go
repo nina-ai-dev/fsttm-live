@@ -1066,8 +1066,8 @@ func (n *Dialogue) SetPersona(system string, names []string, voice string) error
 // not listen for her name itself (her names in the cloud's transcript still wake her: SetPersona).
 func (n *Dialogue) SetWakeWord(model, label string, threshold float64) error {
 	// kept: a persona applied before her microphone's listener is made (at her start, or with her wake word off) has
-	// its own word on it when it is made (spotter), not the config's (nina-controller, 2026-12-17: Elio active across
-	// an update, the mic had Nina's word, and Nina was another persona: neither name woke her)
+	// its own word on it when it is made (spotter), not the config's (the controller, 2026-12-17: Elio active across
+	// an update, the mic had the first persona's word, and she was another persona: neither name woke her)
 	n.wakeMu.Lock()
 	n.wantWord = wakeWord{model: model, label: label, threshold: threshold}
 	s := n.wake

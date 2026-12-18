@@ -2,7 +2,7 @@ package web
 
 // Guest sessions (the user, 2026-12-18: "protect all of your links from being visible from local network by tokens
 // … the QR code scan … which produce a separate session, I mean HTTP session, especially for this token for 1 hour,
-// and people can speak to Nina round robin … Make it generic that we can reuse it in mapper").
+// and people can speak to [her] round robin … Make it generic that we can reuse it in mapper").
 //
 // With Guests set, nothing of her panel is served to the network without one of: her token (token.go), a source
 // Guests.Open names (default: this device, her own screen), or a guest session. A session comes from a ticket:
@@ -49,6 +49,9 @@ type Guests struct {
 	// Base: the address a phone reaches the panel at (http://192.168.1.20:8770). Default: the address the asker
 	// reached it at, when not this device's own; else this device's first network address and the panel's port.
 	Base string `yaml:"base"`
+	// Deny: more URL prefixes never a guest's, whatever its grant: the host's own private routes among its static
+	// ones (a host serving its records at /records/ names it here). The panel's own (guestDenied) always are.
+	Deny []string `yaml:"deny"`
 }
 
 // Grant is what a ticket's sessions reach.
@@ -63,8 +66,9 @@ type Grant struct {
 	Minutes int            `json:"minutes"` // a session's life, if shorter than Guests.Session
 }
 
-// guestDenied: never a guest's, whatever its grant (her microphone's recordings, her surprises' records).
-var guestDenied = []string{"/api/debug/", "/metis/"}
+// guestDenied: the panel's own routes never a guest's, whatever its grant (its microphone's recordings); a host adds
+// its own by Guests.Deny.
+var guestDenied = []string{"/api/debug/"}
 
 // panelActions: a panel guest's actions by default: say something, wake her.
 var panelActions = []string{"type", "wake"}
@@ -96,6 +100,7 @@ type guests struct {
 	session time.Duration
 	tlife   time.Duration
 	open    func(*http.Request) bool
+	deny    []string // guestDenied and Guests.Deny
 	now     func() time.Time
 	port    string
 
@@ -105,7 +110,8 @@ type guests struct {
 }
 
 func newGuests(cfg Guests, port string, token bool) (*guests, error) {
-	g := &guests{cfg: cfg, now: time.Now, port: port, tickets: map[string]*ticket{}, sessions: map[string]*guest{}}
+	g := &guests{cfg: cfg, now: time.Now, port: port, tickets: map[string]*ticket{}, sessions: map[string]*guest{},
+		deny: append(slices.Clone(guestDenied), cfg.Deny...)}
 	var err error
 	if g.session, err = life(cfg.Session, defaultSession); err != nil {
 		return nil, err
@@ -258,11 +264,11 @@ func (g *guests) sweep() {
 	}
 }
 
-// reaches: whether a session's grant takes this request. Never guestDenied, never a ticket of its own; reads under
-// its paths; her remote microphone if its voice is on; her actions it names; nothing else that changes her.
-func (s *guest) reaches(r *http.Request, action string) bool {
+// reaches: whether a session's grant takes this request. Never what deny names, never a ticket of its own; reads
+// under its paths; her remote microphone if its voice is on; her actions it names; nothing else that changes her.
+func (s *guest) reaches(r *http.Request, action string, deny []string) bool {
 	p := r.URL.Path
-	for _, d := range guestDenied {
+	for _, d := range deny {
 		if strings.HasPrefix(p, d) {
 			return false
 		}
@@ -301,12 +307,13 @@ func (w *Web) guard(token string, g *guests, next http.Handler) http.Handler {
 		return tokenOnly(token, w.cookie(), next)
 	}
 	owner := tokenOnly(token, w.cookie(), next) // the token's own ways: its header, its cookie, ?token=
+	name := w.title()
 	gcookie := w.cookie() + "_guest"
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if id, ok := strings.CutPrefix(r.URL.Path, redeemPath); ok && r.Method == http.MethodGet {
 			s := g.redeem(id)
 			if s == nil {
-				refuse(rw, r, http.StatusGone, "This code has ended. Scan the one on Nina's screen again.")
+				refuse(rw, r, name, http.StatusGone, "This code has ended. Scan the one on "+name+"'s screen again.")
 				return
 			}
 			http.SetCookie(rw, &http.Cookie{Name: gcookie, Value: s.id, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
@@ -333,15 +340,15 @@ func (w *Web) guard(token string, g *guests, next http.Handler) http.Handler {
 					json.Unmarshal(b, &a)
 					action = a.Action
 				}
-				if !s.reaches(r, action) {
-					refuse(rw, r, http.StatusForbidden, "Not for a guest of Nina's.")
+				if !s.reaches(r, action, g.deny) {
+					refuse(rw, r, name, http.StatusForbidden, "Not for a guest of "+name+"'s.")
 					return
 				}
 				next.ServeHTTP(rw, r.WithContext(context.WithValue(r.Context(), guestKey{}, s)))
 				return
 			}
 		}
-		refuse(rw, r, http.StatusUnauthorized, "Nina's panel: scan the QR code on her screen to talk to her from this device.")
+		refuse(rw, r, name, http.StatusUnauthorized, name+"'s panel: scan the QR code on its screen to talk from this device.")
 	})
 }
 
@@ -357,8 +364,8 @@ func carries(r *http.Request, token, cookie string) bool {
 	return r.URL.Query().Has("token") && (r.Method == http.MethodGet || r.Method == http.MethodHead)
 }
 
-// refuse: a page's words for a person (a page asked for), JSON for her cards.
-func refuse(rw http.ResponseWriter, r *http.Request, code int, words string) {
+// refuse: a page's words for a person (a page asked for, titled with the panel's name), JSON for her cards.
+func refuse(rw http.ResponseWriter, r *http.Request, name string, code int, words string) {
 	if strings.HasPrefix(r.URL.Path, "/api/") || !strings.Contains(r.Header.Get("Accept"), "text/html") {
 		rw.Header().Set("Content-Type", "application/json")
 		rw.WriteHeader(code)
@@ -367,13 +374,14 @@ func refuse(rw http.ResponseWriter, r *http.Request, code int, words string) {
 	}
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rw.WriteHeader(code)
-	io.WriteString(rw, `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nina</title>`+
+	io.WriteString(rw, `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>`+html.EscapeString(name)+`</title>`+
 		`<p style="font:1.2em sans-serif;margin:2em">`+html.EscapeString(words)+`</p>`)
 }
 
 // serveGuest: /api/guest. POST: a ticket (not a guest's to ask): its address, its QR code, its end. GET: a guest
 // its own session (its scope, claims, end); anyone else the live tickets' count. DELETE ?ticket=: one revoked.
 func (w *Web) serveGuest(g *guests) http.HandlerFunc {
+	name := w.title()
 	return func(rw http.ResponseWriter, r *http.Request) {
 		s := guestOf(r)
 		switch r.Method {
@@ -389,7 +397,7 @@ func (w *Web) serveGuest(g *guests) http.HandlerFunc {
 			writeJSON(rw, map[string]any{"tickets": n, "sessions": m})
 		case http.MethodPost:
 			if s != nil {
-				refuse(rw, r, http.StatusForbidden, "A guest cannot ask for more guests.")
+				refuse(rw, r, name, http.StatusForbidden, "A guest cannot ask for more guests.")
 				return
 			}
 			var gr Grant
@@ -413,11 +421,11 @@ func (w *Web) serveGuest(g *guests) http.HandlerFunc {
 				"expires": t.expires.UTC().Format(time.RFC3339), "minutes": int(g.session.Minutes())})
 		case http.MethodDelete:
 			if s != nil {
-				refuse(rw, r, http.StatusForbidden, "Not for a guest of Nina's.")
+				refuse(rw, r, name, http.StatusForbidden, "Not for a guest of "+name+"'s.")
 				return
 			}
 			if !g.revoke(r.URL.Query().Get("ticket")) {
-				refuse(rw, r, http.StatusNotFound, "no such ticket")
+				refuse(rw, r, name, http.StatusNotFound, "no such ticket")
 				return
 			}
 			writeJSON(rw, map[string]any{"revoked": true})

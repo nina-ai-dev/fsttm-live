@@ -125,7 +125,7 @@ type Detector struct {
 	// rows: mel frames made so far; cachedAt: for the trailing embeddings that were the silence's, rows when each was
 	// taken. A sound after them computes them again from the mel frames kept (Redone): a soft start under gateDB (a
 	// name's first syllable, a phone's noise suppressor letting the voice in after quiet) is then the name's, not the
-	// silence's (nina-controller, 2026-12-18: on the Pixel a bare name after quiet scored ~0.000)
+	// silence's (the controller, 2026-12-18: on the Pixel a bare name after quiet scored ~0.000)
 	rows     int
 	cachedAt []int
 	Redone   int

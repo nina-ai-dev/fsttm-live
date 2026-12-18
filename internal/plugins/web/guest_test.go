@@ -97,7 +97,7 @@ func (r *guestRig) mintFor(t *testing.T, grant string) (string, string) {
 // screen (this device) and her token pass as before; a session past its hour, and one of a revoked ticket, are
 // refused.
 func TestAGuestScansTheQRAndTalksForAnHour(t *testing.T) {
-	r := newGuestRig(t, Guests{Base: "http://192.168.1.20:8770", Open: []string{"local"}})
+	r := newGuestRig(t, Guests{Base: "http://192.168.1.20:8770", Open: []string{"local"}, Deny: []string{"/metis/"}})
 	stranger := phone()
 	for _, p := range []string{"/", "/api/conversation", "/api/guest"} {
 		if code, _ := r.do(t, stranger, "GET", p, "", lan); code != http.StatusUnauthorized {
@@ -254,5 +254,27 @@ func TestThisDeviceIsOpenOnlyWithoutAToken(t *testing.T) {
 		}
 	} else {
 		t.Error("CONTROL: no token, another device open")
+	}
+}
+
+// The routes never a guest's are the panel's own and what its host names (guests.deny): the panel knows none of a
+// host's. CONTROL: a host's route it does not name reads as any under the grant's paths.
+func TestAHostNamesItsOwnRoutesNeverAGuests(t *testing.T) {
+	for _, x := range []struct {
+		deny []string
+		want int
+	}{{[]string{"/metis/"}, http.StatusForbidden}, {nil, 200}} {
+		r := newGuestRig(t, Guests{Base: "http://192.168.1.20:8770", Deny: x.deny})
+		id, _ := r.mintFor(t, `{}`)
+		a := phone()
+		if code, _ := r.do(t, a, "GET", "/g/"+id, "", lan); code != http.StatusSeeOther {
+			t.Fatalf("a scan: %d", code)
+		}
+		if code, _ := r.do(t, a, "GET", "/metis/surprises/", "", lan); code != x.want {
+			t.Errorf("deny %v: a guest's /metis/surprises/: %d, want %d", x.deny, code, x.want)
+		}
+		if code, _ := r.do(t, a, "GET", "/api/debug/mic", "", lan); code != http.StatusForbidden {
+			t.Errorf("deny %v: the panel's own /api/debug/mic: %d", x.deny, code)
+		}
 	}
 }

@@ -656,7 +656,7 @@ var micName = regexp.MustCompile(`^mic-[0-9]{8}-[0-9]{6}\.[0-9]{3}-[0-9]{3}(-hit
 
 // micDump: the sound her wake word heard around each utterance (prefs.mic_dump): the list of files, or one of them.
 // Only to this device itself (an adb forward arrives as its own loopback), never through a proxy: it is the sound of
-// her room (nina-controller, 2026-12-18: to see where a phone's capture cuts a name).
+// her room (the controller, 2026-12-18: to see where a phone's capture cuts a name).
 func (w *Web) micDump(rw http.ResponseWriter, r *http.Request) {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() || r.Header.Get("X-Forwarded-For") != "" {
