@@ -1931,6 +1931,11 @@ func TestAQuietCallLeftUnsaidIsNotFollowedUp(t *testing.T) {
 	if len(r.mind.turns) != 1 || r.has("silent_after_tool") {
 		t.Fatalf("a quiet call was followed up: %q", r.mind.turns)
 	}
+	// its silence is told to the model with the next turn, as right (no example of an empty reply), asking nothing now
+	if n := len(r.mind.context); n == 0 || !strings.Contains(r.mind.context[n-1], "rightly said nothing") {
+		t.Fatalf("the silence by right not told: %q", r.mind.context)
+	}
+	told := len(r.mind.context)
 	r.utter("Nina, turn that down and play some jazz")
 	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindTool, Text: "lights"})
 	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindToolQuiet, Text: "lights"})
@@ -1938,5 +1943,8 @@ func TestAQuietCallLeftUnsaidIsNotFollowedUp(t *testing.T) {
 	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindDone})
 	if len(r.mind.turns) != 3 || !r.has("silent_after_tool") {
 		t.Fatalf("CONTROL: a call not quiet beside it had no follow-up: %q", r.mind.turns)
+	}
+	if len(r.mind.context) != told {
+		t.Errorf("CONTROL: a silence not by right was told as right: %q", r.mind.context[told:])
 	}
 }

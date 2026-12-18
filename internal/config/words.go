@@ -16,6 +16,10 @@ type Words struct {
 	Continued string `yaml:"continued"`
 	// ToolSilent: a tool was called and nothing was said.
 	ToolSilent string `yaml:"tool_silent"`
+	// ToolQuiet: a reply silent by right (its every call quiet), told to the model with the next turn, so that its
+	// empty reply is no example (2026-12-18: after one, the model answered the next two turns by repeating the
+	// person's earlier words)
+	ToolQuiet string `yaml:"tool_quiet"`
 	// ProgramOn, ProgramOff: something plays with its sound (the voice sleeps after each reply), or no longer does.
 	ProgramOn  string `yaml:"program_on"`
 	ProgramOff string `yaml:"program_off"`
@@ -40,6 +44,7 @@ var DefaultWords = Words{
 	// ToolSilent presumes nothing of the call: a refused one was told, by this line, "what you did", and she claimed the
 	// deed (2026-12-18: a request said to someone else, refused and left unsaid as its result asked, then "I've turned
 	// that down a little bit for you")
+	ToolQuiet: "(You rightly said nothing to that turn: your tool's result owed the person nothing. Answer each new turn as it is.)",
 	ToolSilent: "(You called a tool but said nothing. Tell the person, in a few words, what became of it, as its result " +
 		"says: as done only what it did. If its result says to say nothing, say nothing.)\n",
 	ProgramOn: "(The radio or a video is playing with its sound: after each reply you sleep, and the person must say " +
@@ -62,7 +67,7 @@ func (w Words) Or(d Words) Words {
 	}
 	return Words{
 		Woken: pick(w.Woken, d.Woken), Named: pick(w.Named, d.Named), Unclear: pick(w.Unclear, d.Unclear),
-		Continued: pick(w.Continued, d.Continued), ToolSilent: pick(w.ToolSilent, d.ToolSilent),
+		Continued: pick(w.Continued, d.Continued), ToolSilent: pick(w.ToolSilent, d.ToolSilent), ToolQuiet: pick(w.ToolQuiet, d.ToolQuiet),
 		ProgramOn: pick(w.ProgramOn, d.ProgramOn), ProgramOff: pick(w.ProgramOff, d.ProgramOff),
 		StopTail: pick(w.StopTail, d.StopTail), ReadAloud: pick(w.ReadAloud, d.ReadAloud),
 		ReadCut: pick(w.ReadCut, d.ReadCut), ReadShown: pick(w.ReadShown, d.ReadShown),

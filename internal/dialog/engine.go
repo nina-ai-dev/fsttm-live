@@ -1308,6 +1308,11 @@ func (e *Engine) finishReply() {
 	}
 	// a tool called and nothing said (pero, 2026-11-26: the model closed its turn after the screen
 	// tool's result, silent): once, she says what she did; not over the person, not asleep
+	// silent by right: every call quiet and nothing said: the model is told so with the next turn (its empty reply is
+	// no example to follow), and nothing is asked of it now
+	if !wasNote && e.toolUsed && e.toolQuiet == e.toolCalls && strings.TrimSpace(e.said.String()) == "" && e.mind != nil {
+		e.mind.Context(e.cfg.Words.ToolQuiet)
+	}
 	if !wasNote && e.toolUsed && e.toolQuiet < e.toolCalls && !e.nudged && !e.audioOut && strings.TrimSpace(e.said.String()) == "" && !e.open && e.Attn.Awake() {
 		e.Log("silent_after_tool", nil)
 		e.cutNote = e.cfg.Words.ToolSilent
