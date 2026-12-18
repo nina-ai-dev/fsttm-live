@@ -129,7 +129,7 @@ type Prefs struct {
 	// as a WAV in ~/debug/mic, the last 20 (the controller, 2026-12-18: to see where a phone's capture cuts a name)
 	// MicFront: the phone app's mic in front while she sleeps: "" (and "plain") the plain mic until she wakes, as behind
 	// other apps; "call" the call's always (the device's echo canceller and noise suppressor). The controller,
-	// 2026-12-18, the Pixel: in front with the call's mic bare names scored 0.000 (7 of 8 woke at best), behind and
+	// 2026-12-18, a phone: in front with the call's mic bare names scored 0.000 (7 of 8 woke at best), behind and
 	// locked with the plain one 8 of 8 at 0.99; plain the default, "call" the opt-out. The app reads it at its next mic
 	// change (going behind and back).
 	MicFront string  `yaml:"mic_front,omitempty" json:"mic_front"`

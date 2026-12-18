@@ -17,7 +17,17 @@ func detector(t *testing.T) *Detector {
 		t.Skip("ORT_LIB: no ONNX runtime library named")
 	}
 	dir := filepath.Join("..", "..", "models", "oww")
-	d, err := New(dir, filepath.Join(dir, "nina.onnx"))
+	words, _ := filepath.Glob(filepath.Join(dir, "*.onnx")) // the word model kept there, whatever its name
+	word := ""
+	for _, w := range words {
+		if b := filepath.Base(w); b != "melspectrogram.onnx" && b != "embedding_model.onnx" {
+			word = w
+		}
+	}
+	if word == "" {
+		t.Skip("no word model in " + dir)
+	}
+	d, err := New(dir, word)
 	if err != nil {
 		t.Skip(err)
 	}
@@ -35,8 +45,8 @@ func pcm(rng *rand.Rand, n int, rms float64) []byte {
 }
 
 // A sound after quiet: the embeddings taken from the silence's cache just before it (a soft start, under the gate)
-// are computed again from their own mel frames (nina-controller, 2026-12-18: a bare name after quiet scored ~0.000 on
-// the Pixel). Before, they stayed the silence's.
+// are computed again from their own mel frames (the controller, 2026-12-18: a bare name after quiet scored ~0.000 on
+// a phone). Before, they stayed the silence's.
 func TestASoundAfterQuietRedoesTheCachedEmbeddingsBeforeIt(t *testing.T) {
 	d := detector(t)
 	rng := rand.New(rand.NewSource(1))

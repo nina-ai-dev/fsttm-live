@@ -10,10 +10,10 @@ import (
 )
 
 // With prefs.mic_dump on, an utterance's end keeps what the wake word heard: the utterance and the 3 s before it, as a
-// WAV (nina-controller, 2026-12-18: to see where a phone's capture cuts a name); off, nothing is kept.
+// WAV (the controller, 2026-12-18: to see where a phone's capture cuts a name); off, nothing is kept.
 func TestAnUtteranceIsKeptAsWhatTheWakeWordHeard(t *testing.T) {
 	dir := t.TempDir()
-	s := &Stream{label: "NINA", in: make(chan []byte, 1000)}
+	s := &Stream{label: "WORD", in: make(chan []byte, 1000)}
 	frame := func(i int) []byte { return bytes.Repeat([]byte{byte(i), byte(i >> 8)}, 320) } // 20 ms, its number in it
 	for i := 0; i < 100; i++ {
 		s.Hear(frame(i)) // off: nothing kept

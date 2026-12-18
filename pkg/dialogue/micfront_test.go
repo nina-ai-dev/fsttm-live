@@ -11,7 +11,7 @@ import (
 )
 
 // prefs.mic_front: "" (the plain mic while she sleeps, the default), plain, or call (the call's always), nothing else;
-// kept as her prefs are (the Pixel, 2026-12-18).
+// kept as her prefs are (a phone, 2026-12-18).
 func TestMicFrontIsTheCallsOrPlain(t *testing.T) {
 	c := noiseConfig(t, "", false)
 	e := dialog.New(dialog.Config{MindLinger: time.Hour}, nil, nil, nil, nil, func(string, map[string]any) {})
