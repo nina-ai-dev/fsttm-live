@@ -36,7 +36,8 @@ func TestTheHostsWordsAreToldTheModel(t *testing.T) {
 	if w.StopTail != ", stop the music." || w.Woken != config.DefaultWords.Woken {
 		t.Fatalf("Or: %+v", w)
 	}
-	if got := (config.Words{ReadCut: "cut ({why}): "}).Cut("barge_in"); got != "cut (barge_in): " {
+	// why it was cut, in words (config.Words.CutWhy), never the engine's name for it
+	if got := (config.Words{ReadCut: "cut ({why}): "}).Cut("barge_in"); got != "cut ("+config.DefaultWords.CutWhy["barge_in"]+"): " {
 		t.Fatalf("Cut: %q", got)
 	}
 }

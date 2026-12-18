@@ -33,6 +33,10 @@ type Words struct {
 	ReadCut      string `yaml:"read_cut"`
 	ReadShown    string `yaml:"read_shown"`
 	ReadShownSay string `yaml:"read_shown_say"`
+	// CutWhy: why a reading was cut, in words, by the engine's reason (barge_in, reply, sleep, stop, newer, error):
+	// her voice reads them, and an engine's own name for it was taken for something heard (a host, 2026-12-14: her
+	// voice recorded "barge_in, surprises waiting" as what she heard).
+	CutWhy map[string]string `yaml:"cut_why"`
 }
 
 // DefaultWords are the engine's lines when the host gives none.
@@ -55,6 +59,9 @@ var DefaultWords = Words{
 	ReadCut:      "Your explanation was cut ({why}) and is on the person's screen, not spoken: ",
 	ReadShown:    "Your explanation, shown on the person's screen, not spoken: ",
 	ReadShownSay: "(Your explanation is on the person's screen; it could not be spoken. Say only, in a few words: \"It's on the screen.\")\n",
+	CutWhy: map[string]string{"barge_in": "the person spoke over it", "reply": "your own reply came first",
+		"sleep": "you went to sleep", "stop": "the person stopped it", "newer": "a newer explanation came",
+		"error": "it could not be read aloud"},
 }
 
 // Or: w with each empty field taken from d.
@@ -71,9 +78,20 @@ func (w Words) Or(d Words) Words {
 		ProgramOn: pick(w.ProgramOn, d.ProgramOn), ProgramOff: pick(w.ProgramOff, d.ProgramOff),
 		StopTail: pick(w.StopTail, d.StopTail), ReadAloud: pick(w.ReadAloud, d.ReadAloud),
 		ReadCut: pick(w.ReadCut, d.ReadCut), ReadShown: pick(w.ReadShown, d.ReadShown),
-		ReadShownSay: pick(w.ReadShownSay, d.ReadShownSay),
+		ReadShownSay: pick(w.ReadShownSay, d.ReadShownSay), CutWhy: w.CutWhy,
 	}
 }
 
-// Cut is ReadCut with its {why} filled in.
-func (w Words) Cut(why string) string { return strings.ReplaceAll(w.ReadCut, "{why}", why) }
+// Cut is ReadCut with its {why} filled in: the reason's words (CutWhy, its own and then the defaults', by the reason's
+// name before any ": detail"), never the engine's name for it.
+func (w Words) Cut(why string) string {
+	name, _, _ := strings.Cut(why, ":")
+	words, ok := w.CutWhy[name]
+	if !ok {
+		words, ok = DefaultWords.CutWhy[name]
+	}
+	if !ok {
+		words = "it was stopped"
+	}
+	return strings.ReplaceAll(w.ReadCut, "{why}", words)
+}
