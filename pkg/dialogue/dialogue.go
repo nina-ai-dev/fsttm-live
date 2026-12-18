@@ -542,11 +542,12 @@ func (n *Dialogue) Do(action, arg string) error {
 		e.Do(func(e *dialog.Engine) { e.Narrate(arg) })
 	case "note":
 		lv, text, _ := strings.Cut(arg, " ")
-		l, asleep, ok := dialog.ParseNote(lv)
-		if !ok || l == dialog.Off || text == "" {
-			return fmt.Errorf("note: \"LEVEL text\", LEVEL info, important or urgent (+asleep: said while she sleeps)")
+		note, ok := dialog.ParseNote(lv)
+		if !ok || note.Level == dialog.Off || text == "" {
+			return fmt.Errorf("note: \"LEVEL text\", LEVEL info, important or urgent (+asleep: said while she sleeps; +ask: a question to the person, never narration)")
 		}
-		e.Do(func(e *dialog.Engine) { e.Note(dialog.Note{Level: l, Text: text, Asleep: asleep}) })
+		note.Text = text
+		e.Do(func(e *dialog.Engine) { e.Note(note) })
 	default:
 		if n.OnAction != nil { // the application's own actions (Nina's settings: name, persona, temperament)
 			if ok, err := n.OnAction(action, arg); ok {
@@ -853,14 +854,16 @@ func (n *Dialogue) RemoteVoice(sink func([]byte)) {
 // Calibrated: her loudness is the calibrated level's (audio.level), the bubble and the reach.
 func (n *Dialogue) Calibrated() bool { return n.spk.Level != 0 }
 
-// Note is a NOTE to the floor at a level (info, important, urgent; with +asleep, said while she sleeps): said when
-// the floor is free and the narration knob lets it through; filtered, it becomes context.
+// Note is a NOTE to the floor at a level (info, important, urgent; with +asleep, said while she sleeps; with +ask, a
+// question to the person, which the narration knob never holds): said when the floor is free and the knob lets it
+// through; filtered, it becomes context.
 func (n *Dialogue) Note(level, text string) error {
-	lv, asleep, ok := dialog.ParseNote(level)
-	if !ok || lv == dialog.Off || text == "" {
-		return fmt.Errorf("note: level info, important or urgent (+asleep), and a text")
+	note, ok := dialog.ParseNote(level)
+	if !ok || note.Level == dialog.Off || text == "" {
+		return fmt.Errorf("note: level info, important or urgent (+asleep, +ask), and a text")
 	}
-	n.Engine.Notes <- dialog.Note{Level: lv, Text: text, Asleep: asleep}
+	note.Text = text
+	n.Engine.Notes <- note
 	return nil
 }
 

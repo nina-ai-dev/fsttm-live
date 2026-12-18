@@ -80,11 +80,24 @@ func ParseLevel(s string) (Level, bool) {
 	return Info, false
 }
 
-// ParseNote is a note's level as hosts send it: LEVEL, or LEVEL+asleep (Note.Asleep).
-func ParseNote(s string) (Level, bool, bool) {
-	lv, asleep := strings.CutSuffix(strings.ToLower(strings.TrimSpace(s)), "+asleep")
-	l, ok := ParseLevel(lv)
-	return l, asleep, ok
+// ParseNote is a note's level and marks as hosts send them: LEVEL, with +asleep (Note.Asleep) and/or +ask (Note.Ask),
+// in any order. Its Text is the caller's.
+func ParseNote(s string) (Note, bool) {
+	var n Note
+	parts := strings.Split(strings.ToLower(strings.TrimSpace(s)), "+")
+	for _, m := range parts[1:] {
+		switch m {
+		case "asleep":
+			n.Asleep = true
+		case "ask":
+			n.Ask = true
+		default:
+			return n, false
+		}
+	}
+	l, ok := ParseLevel(parts[0])
+	n.Level = l
+	return n, ok
 }
 
 type Note struct {
@@ -95,6 +108,9 @@ type Note struct {
 	// name or the radar wakes her) and leaves her asleep; the narration knob still holds it. Unmarked notes below
 	// urgent are filtered asleep, as always.
 	Asleep bool
+	// Ask: a question the host puts to the person now (a choice it holds open for their answer): speech to them, not
+	// narration, so the narration knob (off included) never filters it. The rule for asleep holds as for any note.
+	Ask bool
 }
 
 type Config struct {
@@ -1375,8 +1391,9 @@ func (e *Engine) programRest() {
 // ---- notes from SOURCES ----------------------------------------------------------------
 
 func (e *Engine) onNote(n Note) {
-	if e.cfg.Knob == Off || (n.Level < Urgent && (n.Level < e.cfg.Knob || !e.Attn.Awake() && !n.Asleep)) {
-		e.Log("note_filtered", map[string]any{"level": n.Level.String(), "text": n.Text, "awake": e.Attn.Awake(), "asleep_mark": n.Asleep})
+	knob := !n.Ask && (e.cfg.Knob == Off || n.Level < Urgent && n.Level < e.cfg.Knob) // a question is not narration
+	if knob || n.Level < Urgent && !e.Attn.Awake() && !n.Asleep {
+		e.Log("note_filtered", map[string]any{"level": n.Level.String(), "text": n.Text, "awake": e.Attn.Awake(), "asleep_mark": n.Asleep, "ask": n.Ask})
 		e.mind.Context(n.Text) // not spoken, still known
 		return
 	}

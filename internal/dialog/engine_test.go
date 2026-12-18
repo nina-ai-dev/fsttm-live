@@ -284,6 +284,35 @@ func TestNotes(t *testing.T) {
 	}
 }
 
+// A question the host puts to the person (+ask: a choice held open for their answer) is speech, not narration: the
+// knob never holds it, off included. CONTROLS: an unmarked note of the same level is filtered; an asked one is still
+// held while she is asleep, as any note; the marks parse in any order, and an unknown one does not.
+func TestAQuestionToThePersonIsNotNarration(t *testing.T) {
+	for _, knob := range []Level{Important, Off} {
+		r := newRig(t, Config{Knob: knob})
+		r.e.onNote(Note{Level: Info, Text: "CO2 is 600 ppm"})
+		r.e.onNote(Note{Level: Info, Text: "which one: Kit Ora, or Kit Orr?", Ask: true})
+		if len(r.e.pending) != 1 || r.e.pending[0].Text != "which one: Kit Ora, or Kit Orr?" {
+			t.Errorf("knob %s: queued %v", knob, r.e.pending)
+		}
+		r.e.Attn.State = attention.Asleep
+		r.e.pending = nil
+		r.e.onNote(Note{Level: Info, Text: "which one?", Ask: true})
+		if len(r.e.pending) != 0 {
+			t.Errorf("CONTROL, knob %s: asked while asleep: %v", knob, r.e.pending)
+		}
+	}
+	for s, want := range map[string]Note{"info+ask": {Level: Info, Ask: true}, "important+ask+asleep": {Level: Important, Ask: true, Asleep: true},
+		"urgent+asleep": {Level: Urgent, Asleep: true}, "info": {Level: Info}} {
+		if n, ok := ParseNote(s); !ok || n != want {
+			t.Errorf("%q: %+v %v", s, n, ok)
+		}
+	}
+	if _, ok := ParseNote("info+loud"); ok {
+		t.Error("CONTROL: an unknown mark")
+	}
+}
+
 func TestNovel(t *testing.T) {
 	said := "The lab ventilation is on, in night mode."
 	if n := Novel("the lab ventilaton is on", said); len(n) != 0 {
@@ -1756,10 +1785,10 @@ func TestAPlayedNoteCutWithTextOnlyIsRetried(t *testing.T) {
 // transcriber gets no audio for it) and leaves her asleep; unmarked, the same note is filtered asleep as always, and
 // the narration knob holds a marked one too.
 func TestANoteMarkedAsleepIsSaidWithoutWakingHer(t *testing.T) {
-	if l, asleep, ok := ParseNote("important+asleep"); !ok || !asleep || l != Important {
-		t.Fatalf("ParseNote: %v %v %v", l, asleep, ok)
+	if n, ok := ParseNote("important+asleep"); !ok || !n.Asleep || n.Level != Important {
+		t.Fatalf("ParseNote: %+v %v", n, ok)
 	}
-	if _, asleep, ok := ParseNote("important"); !ok || asleep {
+	if n, ok := ParseNote("important"); !ok || n.Asleep {
 		t.Fatal("ParseNote: an unmarked level")
 	}
 	r := newRig(t, Config{Knob: Important, StartAsleep: true})
