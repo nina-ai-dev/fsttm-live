@@ -67,7 +67,10 @@ func itoa(n int) string {
 // puts a phantom "Nina" into her own echo.
 var interrupters = map[string]bool{"stop": true, "wait": true, "quiet": true, "enough": true, "cancel": true}
 
-// Novel returns the words of heard that are not in said (with a typo's tolerance).
+// Novel returns the words of heard that are not in said: not hers, nor a slip of the transcriber on one of hers (a
+// typo's tolerance, or the same sound: "flower" for her "flour"). An interrupter is hers only as she said it: "stop"
+// heard is the person's unless she said "stop" (not her "step"). And an utterance that is her words rewritten (rewrites)
+// has no novel words but its interrupters.
 func Novel(heard, said string) []string {
 	known := map[string]bool{}
 	sw := words(said)
@@ -75,25 +78,156 @@ func Novel(heard, said string) []string {
 		known[w] = true
 	}
 	joined := strings.Join(sw, "") // "goodnight" said, "good night" heard
+	hw := words(heard)
 	var out []string
-	for _, w := range words(heard) {
-		if known[w] || (len([]rune(w)) >= 3 && strings.Contains(joined, w)) {
+	for _, w := range hw {
+		if known[w] {
+			continue
+		}
+		if interrupters[w] {
+			out = append(out, w)
+			continue
+		}
+		if len([]rune(w)) >= 3 && strings.Contains(joined, w) {
 			continue
 		}
 		near := false
-		if len([]rune(w)) >= 4 {
-			for _, s := range sw {
-				if editAtMost1(w, s) {
-					near = true
-					break
-				}
+		for _, s := range sw {
+			if slip(w, s) {
+				near = true
+				break
 			}
 		}
 		if !near {
 			out = append(out, w)
 		}
 	}
+	if len(out) > 0 && rewrites(hw, sw) {
+		var kept []string
+		for _, w := range out {
+			if interrupters[w] {
+				kept = append(kept, w)
+			}
+		}
+		return kept
+	}
 	return out
+}
+
+// slip: heard w is the transcriber's writing of her s: one typo off (five letters or more: four-letter words one letter
+// apart are often other words, "what" heard is not her "that"), or the same sound with no more than two letters changed
+// ("flower" for "flour", the emulator, 2026-12-19: her bread recipe heard back so cut her).
+func slip(w, s string) bool {
+	if len([]rune(w)) < 4 || len([]rune(s)) < 4 {
+		return false
+	}
+	if editAtMost1(w, s) && len([]rune(w)) >= 5 {
+		return true
+	}
+	return sound(w) == sound(s) && editAtMost2(w, s)
+}
+
+// sound: a word's consonants as they sound, roughly (English): the first letter kept, then vowels and the letters
+// that sound as one (w, y, h) dropped, c/ck/q as k (s before e, i, y), ph as f, z as s, doubled letters once.
+func sound(w string) string {
+	r := []rune(w)
+	var b []rune
+	for i := 0; i < len(r); i++ {
+		c := r[i]
+		switch {
+		case c == 'p' && i+1 < len(r) && r[i+1] == 'h':
+			c = 'f'
+			i++
+		case c == 'c' && i+1 < len(r) && (r[i+1] == 'e' || r[i+1] == 'i' || r[i+1] == 'y'):
+			c = 's'
+		case c == 'c' || c == 'q':
+			c = 'k'
+		case c == 'z':
+			c = 's'
+		}
+		if i > 0 && strings.ContainsRune("aeiouwyh'", c) {
+			continue
+		}
+		if n := len(b); n > 0 && b[n-1] == c {
+			continue
+		}
+		b = append(b, c)
+	}
+	return string(b)
+}
+
+func editAtMost2(a, b string) bool {
+	ra, rb := []rune(a), []rune(b)
+	if d := len(ra) - len(rb); d > 2 || d < -2 {
+		return false
+	}
+	prev := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur := make([]int, len(rb)+1)
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			c := 1
+			if ra[i-1] == rb[j-1] {
+				c = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+c)
+		}
+		prev = cur
+	}
+	return prev[len(rb)] <= 2
+}
+
+// rewrites: heard is her reply rewritten by the transcriber, not the person: past the run of her words it begins with
+// (the tail of her reply the utterance opened in), four words or more that count (not filler) and at least 3 in 5 of
+// them hers, in her order. Her voice under a sound of the person's (a hum, a cough, a quiet voice) is written as a
+// sentence like hers with words of the transcriber's own in it (the emulator, 2026-12-19: "…but I can bring you the
+// feeling of warm light and crisp air" for her "…but I can paint a picture … warm light and crisp air", which cut her
+// and was answered as the person's turn). A person speaking over her says words of their own in their own order.
+func rewrites(hw, sw []string) bool {
+	lead := 0
+	for i := range sw {
+		k := 0
+		for k < len(hw) && i+k < len(sw) && (hw[k] == sw[i+k] || editAtMost1(hw[k], sw[i+k])) {
+			k++
+		}
+		lead = max(lead, k)
+	}
+	if lead < 2 {
+		lead = 0
+	}
+	count := func(ws []string) []string {
+		var out []string
+		for _, w := range ws {
+			if !filler[w] {
+				out = append(out, w)
+			}
+		}
+		return out
+	}
+	rest, hers := count(hw[lead:]), count(sw)
+	if len(rest) < 4 {
+		return false
+	}
+	same := func(a, b string) bool {
+		return a == b || slip(a, b) || (len([]rune(a)) >= 4 && (strings.HasPrefix(b, a) || strings.HasPrefix(a, b)))
+	}
+	// the longest run in her order (a common subsequence)
+	prev := make([]int, len(hers)+1)
+	for i := 1; i <= len(rest); i++ {
+		cur := make([]int, len(hers)+1)
+		for j := 1; j <= len(hers); j++ {
+			if same(rest[i-1], hers[j-1]) {
+				cur[j] = prev[j-1] + 1
+			} else {
+				cur[j] = max(prev[j], cur[j-1])
+			}
+		}
+		prev = cur
+	}
+	return prev[len(hers)]*5 >= len(rest)*3
 }
 
 // filler words don't count towards a barge-in, nor does her name: the transcriber invents
