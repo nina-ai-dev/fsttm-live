@@ -63,6 +63,9 @@ type Web struct {
 	TokenFile string `yaml:"token_file"`
 	// Cookie: the name of the cookie a page keeps the token in (default nina_panel, as before; a host names its own).
 	Cookie string `yaml:"cookie"`
+	// Guests: her panel guarded on the network, and its hour-long guest sessions by a QR code on her screen
+	// (guest.go). Unset: as before (her token alone, if TokenFile is set).
+	Guests *Guests `yaml:"guests"`
 	// Title: the name the panel's page shows (its title, heading, and the voice's name in its labels). Default "Nina",
 	// as before; a host names its own.
 	Title string `yaml:"title"`
@@ -497,8 +500,17 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 	if err != nil {
 		return err
 	}
-	h.Log("web", map[string]any{"addr": ln.Addr().String(), "token": token != ""})
-	srv := &http.Server{Handler: w.cors(tokenOnly(token, w.cookie(), w.writersOnly(mux)))}
+	var g *guests
+	if w.Guests != nil {
+		_, port, _ := net.SplitHostPort(ln.Addr().String())
+		if g, err = newGuests(*w.Guests, port, token != ""); err != nil {
+			ln.Close()
+			return err
+		}
+		w.guestRoutes(mux, g)
+	}
+	h.Log("web", map[string]any{"addr": ln.Addr().String(), "token": token != "", "guests": g != nil})
+	srv := &http.Server{Handler: w.cors(w.guard(token, g, w.writersOnly(mux)))}
 	go func() { <-ctx.Done(); srv.Close() }()
 	return srv.Serve(ln)
 }
@@ -576,7 +588,7 @@ func (w *Web) writersOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		change := (r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions) ||
 			r.URL.Path == "/api/audio"
-		if !change {
+		if !change || guestOf(r) != nil { // a guest's change is one its grant takes (guard)
 			next.ServeHTTP(rw, r)
 			return
 		}
