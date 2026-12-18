@@ -272,6 +272,17 @@ func Listen(on bool) {
 	}
 }
 
+// MicFront: the app's mic in front while she sleeps, her prefs.mic_front: "" or "plain" the plain mic, "call" the call's.
+func MicFront() string {
+	mu.Lock()
+	d := dlg
+	mu.Unlock()
+	if d == nil {
+		return ""
+	}
+	return d.Prefs().MicFront
+}
+
 // Status is the persona's state: no persona, not started, starting, running, stopped, error: ….
 func Status() string { mu.Lock(); defer mu.Unlock(); return status }
 

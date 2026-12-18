@@ -394,6 +394,9 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 	if p.NoiseFilter && !old.NoiseFilter && !n.filterAvail.Load() {
 		return old, fmt.Errorf("noise_filter: this device has no voice detector")
 	}
+	if p.MicFront != "" && p.MicFront != "plain" && p.MicFront != "call" {
+		return old, fmt.Errorf("mic_front: %q (\"\" the plain mic while she sleeps, or call: the call's always)", p.MicFront)
+	}
 	if p.VoiceName != "" && !contains(LiveVoices, p.VoiceName) {
 		return old, fmt.Errorf("voice_name: %q", p.VoiceName)
 	}

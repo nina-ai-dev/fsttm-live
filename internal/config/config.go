@@ -127,8 +127,14 @@ type Prefs struct {
 	NoiseFilter bool `yaml:"noise_filter" json:"noise_filter"`
 	// MicDump: a debug switch: what her wake word hears around each utterance (the utterance and the 3 s before it) kept
 	// as a WAV in ~/debug/mic, the last 20 (nina-controller, 2026-12-18: to see where a phone's capture cuts a name)
-	MicDump bool    `yaml:"mic_dump,omitempty" json:"mic_dump"`
-	Bubble  float64 `yaml:"bubble" json:"bubble"` // the one sound knob: metres her voice (and the music) carries; 1 is audio.level
+	// MicFront: the phone app's mic in front while she sleeps: "" (and "plain") the plain mic until she wakes, as behind
+	// other apps; "call" the call's always (the device's echo canceller and noise suppressor). nina-controller,
+	// 2026-12-18, the Pixel: in front with the call's mic bare names scored 0.000 (7 of 8 woke at best), behind and
+	// locked with the plain one 8 of 8 at 0.99; plain the default, "call" the opt-out. The app reads it at its next mic
+	// change (going behind and back).
+	MicFront string  `yaml:"mic_front,omitempty" json:"mic_front"`
+	MicDump  bool    `yaml:"mic_dump,omitempty" json:"mic_dump"`
+	Bubble   float64 `yaml:"bubble" json:"bubble"` // the one sound knob: metres her voice (and the music) carries; 1 is audio.level
 	// the distance calibration: comfortable points [metres, dB over the minimum] and the slope
 	// fitted to them (dB per doubling of the distance; 0: 6, the free field's)
 	BubbleSlope  float64      `yaml:"bubble_slope" json:"bubble_slope"`
