@@ -116,8 +116,13 @@ type Note struct {
 type Config struct {
 	// FollowUp: while awake, an utterance without Nina's name is meant for her only this long
 	// after she last spoke (a conversation's next turn); 0 takes every utterance while awake.
-	FollowUp     time.Duration
-	AwakeFor     time.Duration // asleep again after this long without a turn
+	FollowUp time.Duration
+	AwakeFor time.Duration // asleep again after this long without a turn
+	// Asking: a question of hers is open (the host's card and hold book; nil: none ever). While she is awake and it is
+	// open, the person's words are hers past FollowUp, and she does not fall asleep for want of a turn (AwakeFor,
+	// HushedAwakeFor); it closes when it is answered or lapses by its own kind. Asleep (a hush, do-not-disturb, quiet
+	// hours, her sleep) it changes nothing (2026-12-19: a yes 30 s after her question was taken as an aside).
+	Asking       func() bool
 	ReplyTimeout time.Duration // no audio this long after a turn: the floor is released
 	// Fallback: a local voice for when her own cannot be reached (nil: none). Whatever voice the person chose, she
 	// says at once that she can't reach her voice (the user, 2026-11-30: a DNS failure left her name unanswered).
@@ -1024,7 +1029,7 @@ func (e *Engine) dispatch(text string, typed bool) {
 		e.listenGen++
 	}
 	followUp := listened || e.program && e.wakeAsk || !e.program && (e.cfg.FollowUp == 0 || (!e.lastSpoke.IsZero() && time.Since(e.lastSpoke) < e.cfg.FollowUp) ||
-		time.Now().Before(e.addressed))
+		time.Now().Before(e.addressed) || e.asking())
 	if !named && !followUp && !typed {
 		if e.program {
 			e.Log("program_aside", map[string]any{"text": text})
@@ -1557,6 +1562,9 @@ func (e *Engine) onTick() {
 			e.finishReply()
 		}
 	}
+	if e.asking() { // her question open: no sleep for want of a turn (asleep, a touch wakes nothing)
+		e.Attn.Touch()
+	}
 	e.awakeChanged()
 	e.maybeContinue()
 }
@@ -1922,8 +1930,11 @@ func (e *Engine) meantForHer() bool {
 	if e.program {
 		return false
 	}
-	return e.cfg.FollowUp == 0 || (!e.lastSpoke.IsZero() && time.Since(e.lastSpoke) < e.cfg.FollowUp) || time.Now().Before(e.addressed)
+	return e.cfg.FollowUp == 0 || (!e.lastSpoke.IsZero() && time.Since(e.lastSpoke) < e.cfg.FollowUp) || time.Now().Before(e.addressed) || e.asking()
 }
+
+// asking: a question of hers is open (Config.Asking)
+func (e *Engine) asking() bool { return e.cfg.Asking != nil && e.cfg.Asking() }
 
 // maybeContinue (each tick): what was hushed continues only once she sleeps (the maintainer, 2026-12-05: while she
 // is awake it stays stopped; she would take its words for the person's): she went to sleep after being awake in this
@@ -1944,7 +1955,7 @@ func (e *Engine) maybeContinue() {
 		if d <= 0 {
 			d = 30 * time.Second
 		}
-		if !e.listening && e.isFree() && time.Since(last) >= d {
+		if !e.listening && e.isFree() && time.Since(last) >= d && !e.asking() {
 			e.hushSleep("hushed_awake")
 		} else {
 			return

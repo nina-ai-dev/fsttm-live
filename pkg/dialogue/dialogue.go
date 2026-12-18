@@ -116,6 +116,9 @@ type Dialogue struct {
 	// Unreachable: her words when her mind cannot be reached, from what the application knows (no key yet, and
 	// where her setup asks for it); nil or "": her default sentence. Shown when there is no voice to say them.
 	Unreachable func(err error) string
+	// Asking: a question of hers is open, from the application's card and hold book (nil: none): awake, she keeps
+	// attending until it is answered or lapses (dialog.Config.Asking).
+	Asking func() bool
 
 	Cfg    *config.Config
 	Ev     *evlog.Log
@@ -203,6 +206,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor, HushedAwakeFor: cfg.Dialog.HushedAwakeFor,
 		ReplyTimeout: 10 * time.Second, Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap,
 		Silent: !cfg.Prefs.Voice, Spoken: voice != nil, StartAsleep: cfg.Dialog.StartAsleep,
+		Asking:  func() bool { f := n.Asking; return f != nil && f() },
 		Outlast: cfg.Audio.Hang + 600*time.Millisecond, Unreachable: func(err error) string {
 			if f := n.Unreachable; f != nil {
 				return f(err)
