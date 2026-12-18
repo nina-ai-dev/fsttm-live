@@ -690,8 +690,12 @@ func TestSilentAfterTool(t *testing.T) {
 	}
 	r.utter("Nina, next photo")
 	silent()
-	if len(r.mind.turns) != 2 || !strings.HasPrefix(r.mind.turns[1], "(You did that with your tool") || !r.has("silent_after_tool") {
+	if len(r.mind.turns) != 2 || !strings.HasPrefix(r.mind.turns[1], "(You called a tool but said nothing") || !r.has("silent_after_tool") {
 		t.Fatalf("no follow-up: %q", r.mind.turns)
+	}
+	// it presumes nothing of the call: what became of it is its result's to say (a refused call is not "what you did")
+	if f := r.mind.turns[1]; strings.Contains(f, "what you did") || !strings.Contains(f, "as its result says") {
+		t.Fatalf("the follow-up presumes the deed: %q", f)
 	}
 	silent()
 	if len(r.mind.turns) != 2 {

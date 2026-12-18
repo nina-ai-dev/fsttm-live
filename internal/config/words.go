@@ -37,7 +37,11 @@ var DefaultWords = Words{
 	Named:      "(The person has just called your name. Say in a word or two that you are listening.)\n",
 	Unclear:    "(The person spoke to you, but their words could not be made out. Ask them, in a few words, to say it again.)\n",
 	Continued:  "(The person asked for what was playing to continue: it was resumed, if anything was playing, and you sleep.)",
-	ToolSilent: "(You did that with your tool but said nothing. Tell the person, in a few words, what you did.)\n",
+	// ToolSilent presumes nothing of the call: a refused one was told, by this line, "what you did", and she claimed the
+	// deed (2026-12-18: a request said to someone else, refused and left unsaid as its result asked, then "I've turned
+	// that down a little bit for you")
+	ToolSilent: "(You called a tool but said nothing. Tell the person, in a few words, what became of it, as its result " +
+		"says: as done only what it did. If its result says to say nothing, say nothing.)\n",
 	ProgramOn: "(The radio or a video is playing with its sound: after each reply you sleep, and the person must say " +
 		"your name to speak to you again. While it plays, do not end a reply with a question: say what you did, briefly.)",
 	ProgramOff:   "(Nothing plays with its sound any more: the person can answer you without your name again.)",
