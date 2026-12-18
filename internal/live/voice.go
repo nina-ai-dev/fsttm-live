@@ -105,6 +105,7 @@ type turnRec struct {
 	words     string
 	cancelled bool
 	finished  bool
+	got       bool // any output of the model's was its (a call, sound, words)
 	tools     toolActivity
 	work      context.Context
 	cancel    context.CancelFunc
@@ -366,6 +367,22 @@ func (v *Voice) receive(ctx context.Context, s voiceSession, gen int) {
 		if len(v.open) > 0 {
 			cur = v.open[0]
 		}
+		// a turn cut before anything of it came (her own follow-up, cut by the person's next turn 0.1 s later) yields to
+		// the newer turn behind it at the first output: the model answers what it holds last, once (the harness,
+		// 2026-12-19: "Previous one." typed into her follow-up; its screen call was counted the cut turn's, answered
+		// "This turn has ended", and the person's turn never closed). A cut turn whose output had begun keeps the rest.
+		if output(m) {
+			for cur != nil && cur.cancelled && !cur.got && len(v.open) > 1 {
+				cur.finished = true
+				cur.stopWork()
+				v.open = v.open[1:]
+				v.Log("voice_turn_closed", map[string]any{"turn": cur.id, "cancelled": true, "yielded_to": v.open[0].id})
+				cur = v.open[0]
+			}
+			if cur != nil {
+				cur.got = true
+			}
+		}
 		deliver := func(e MindEvent) {
 			if cur != nil && !cur.cancelled {
 				e.Turn = cur.id
@@ -420,6 +437,29 @@ func (v *Voice) receive(ctx context.Context, s voiceSession, gen int) {
 			v.Out <- e
 		}
 	}
+}
+
+// output: the message carries something of the model's answer: a call, sound or its words (not an interruption, not
+// a completion alone)
+func output(m *genai.LiveServerMessage) bool {
+	if m.ToolCall != nil && len(m.ToolCall.FunctionCalls) > 0 {
+		return true
+	}
+	sc := m.ServerContent
+	if sc == nil {
+		return false
+	}
+	if sc.OutputTranscription != nil && sc.OutputTranscription.Text != "" {
+		return true
+	}
+	if sc.ModelTurn != nil {
+		for _, p := range sc.ModelTurn.Parts {
+			if p.InlineData != nil && len(p.InlineData.Data) > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (t *turnRec) personWords() string {
