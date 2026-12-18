@@ -72,6 +72,8 @@ const t0 = performance.now();
 const now = () => (performance.now() - t0) / 1000;
 const out = { residue: opt.residue, over_db: opt.overDb ?? null, at: Number(opt.at), events: [] };
 
+// what is kept of an event: its words (heard, kept, novel, said) and levels
+const pick = (d) => Object.fromEntries(Object.entries(d).filter(([k]) => ["text", "heard", "kept", "novel", "said", "rms_db", "max_db"].includes(k)));
 // her events, beside the trial
 const evs = fetch(panel + "/api/events", { headers: { Accept: "text/event-stream" } }).then(async (r) => {
   const rd = r.body.getReader(), dec = new TextDecoder();
@@ -88,8 +90,8 @@ const evs = fetch(panel + "/api/events", { headers: { Accept: "text/event-stream
       let d;
       try { d = JSON.parse(data); } catch { continue; }
       const ev = d.ev ?? (blk.match(/^event: (.*)$/m) || [])[1];
-      if (/barge|echo_stripped|^turn$|^heard$|reply_done|speak_level|mic_level|interim/.test(ev || ""))
-        out.events.push({ t: +now().toFixed(3), ev, ...(d.text ? { text: d.text } : {}), ...(d.rms_db !== undefined ? { rms_db: d.rms_db, max_db: d.max_db } : {}) });
+      if (/barge|echo|^turn$|^heard$|^said$|reply_done|speak_level|mic_level|interim|outlasted/.test(ev || ""))
+        out.events.push({ t: +now().toFixed(3), ev, ...pick(d) });
     }
   }
 }).catch(() => {});
