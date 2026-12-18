@@ -122,6 +122,13 @@ type Detector struct {
 	quiet  int       // chunks in a row near the floor
 	silent []float32 // the silence's embedding
 	Reused int       // embeddings taken from the cache (measuring)
+	// rows: mel frames made so far; cachedAt: for the trailing embeddings that were the silence's, rows when each was
+	// taken. A sound after them computes them again from the mel frames kept (Redone): a soft start under gateDB (a
+	// name's first syllable, a phone's noise suppressor letting the voice in after quiet) is then the name's, not the
+	// silence's (nina-controller, 2026-12-18: on the Pixel a bare name after quiet scored ~0.000)
+	rows     int
+	cachedAt []int
+	Redone   int
 }
 
 const gateDB = 8
@@ -133,6 +140,26 @@ func level(c []int16) float64 {
 		s += float64(v) * float64(v)
 	}
 	return 10*math.Log10(s/float64(len(c))+1) - 90.3
+}
+
+// redo: the trailing embeddings taken from the silence's cache, computed from their own mel frames (a sound has
+// come after them).
+func (d *Detector) redo() error {
+	n := len(d.cachedAt)
+	for i, at := range d.cachedAt {
+		end := len(d.melBuf) - (d.rows - at)
+		fi := len(d.feat) - (n - i)
+		if end < melWin || fi < 0 {
+			continue
+		}
+		e, err := d.embed(d.melBuf[end-melWin : end])
+		if err != nil {
+			return err
+		}
+		d.feat[fi] = e
+		d.Redone++
+	}
+	return nil
 }
 
 // New loads the shared models from dir (melspectrogram.onnx, embedding_model.onnx) and the wake
@@ -190,6 +217,7 @@ func (d *Detector) embed(win [][]float32) ([]float32, error) {
 func (d *Detector) Reset() error {
 	d.pending, d.raw = nil, nil
 	d.floor, d.quiet, d.silent = 0, 0, nil
+	d.rows, d.cachedAt = 0, nil
 	d.melBuf = make([][]float32, melWin)
 	for i := range d.melBuf {
 		r := make([]float32, melBins)
@@ -236,6 +264,7 @@ func (d *Detector) Feed(pcm []byte) (float32, error) {
 		}
 		d.Spent[0] += time.Since(t0)
 		d.melBuf = append(d.melBuf, rows...)
+		d.rows += len(rows)
 		if len(d.melBuf) > keepMel {
 			d.melBuf = d.melBuf[len(d.melBuf)-keepMel:]
 		}
@@ -255,11 +284,21 @@ func (d *Detector) Feed(pcm []byte) (float32, error) {
 		if d.quiet > melWin/8 && d.silent != nil {
 			e = d.silent
 			d.Reused++
+			d.cachedAt = append(d.cachedAt, d.rows)
+			if len(d.cachedAt) > nFeat-1 {
+				d.cachedAt = d.cachedAt[1:]
+			}
 		} else {
 			t0 = time.Now()
 			if e, err = d.embed(d.melBuf[len(d.melBuf)-melWin:]); err != nil {
 				return best, err
 			}
+			if d.quiet <= melWin/8 && len(d.cachedAt) > 0 {
+				if err = d.redo(); err != nil {
+					return best, err
+				}
+			}
+			d.cachedAt = d.cachedAt[:0]
 			d.Spent[1] += time.Since(t0)
 			if d.quiet > melWin/8 {
 				d.silent = e
