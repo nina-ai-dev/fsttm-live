@@ -274,6 +274,9 @@ type Engine struct {
 	mindDone bool
 	audioOut bool
 	toolUsed bool // this reply called a tool
+	// toolCalls, toolQuiet: this reply's tool calls, and those whose result owed the person nothing (live.Quiet): a
+	// silent reply whose every call was quiet is silent by right, and has no follow-up
+	toolCalls, toolQuiet int
 
 	// hush: every other sound stops while the person and she talk (the maintainer, 2026-12-05, build 61: ducking did not
 	// work; "when her name is detected, ALL sound output from any source STOPS"), and continues after the exchange
@@ -1120,6 +1123,7 @@ func (e *Engine) beginReply() {
 	e.shownT = time.Time{}
 	e.notePlayed = false
 	e.toolUsed, e.nudged, e.nudgeNext = false, e.nudgeNext, false
+	e.toolCalls, e.toolQuiet = 0, 0
 	e.sentT, e.firstT = time.Now(), time.Time{}
 	if s := strings.TrimSpace(e.said.String()); s != "" {
 		e.prevSaid = s
@@ -1196,7 +1200,11 @@ func (e *Engine) onMind(m live.MindEvent) {
 		}
 	case live.MindTool:
 		e.toolUsed = true
+		e.toolCalls++
 		e.Log("mind_tool", map[string]any{"name": m.Text})
+	case live.MindToolQuiet:
+		e.toolQuiet++
+		e.Log("mind_tool_quiet", map[string]any{"name": m.Text})
 	case live.MindInterrupted:
 		e.cutShort = true
 		e.Log("mind_interrupted", nil)
@@ -1300,7 +1308,7 @@ func (e *Engine) finishReply() {
 	}
 	// a tool called and nothing said (pero, 2026-11-26: the model closed its turn after the screen
 	// tool's result, silent): once, she says what she did; not over the person, not asleep
-	if !wasNote && e.toolUsed && !e.nudged && !e.audioOut && strings.TrimSpace(e.said.String()) == "" && !e.open && e.Attn.Awake() {
+	if !wasNote && e.toolUsed && e.toolQuiet < e.toolCalls && !e.nudged && !e.audioOut && strings.TrimSpace(e.said.String()) == "" && !e.open && e.Attn.Awake() {
 		e.Log("silent_after_tool", nil)
 		e.cutNote = e.cfg.Words.ToolSilent
 		e.nudgeNext = true

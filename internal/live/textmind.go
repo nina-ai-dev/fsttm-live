@@ -274,6 +274,9 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 			if m.Log != nil { // as the Live voice logs it: her screens and the SITL's monitors read it
 				m.Log("tool", toolLogFields(toolCtx, map[string]any{"name": name, "args": args, "result": result, "ms": time.Since(t0).Milliseconds()}))
 			}
+			if Quiet(result) { // before the model reads it, as the voice's (MindToolQuiet)
+				m.deliver(MindEvent{Turn: id, Kind: MindToolQuiet, Text: name})
+			}
 			b, _ := json.Marshal(result)
 			m.mu.Lock()
 			if m.cancelled[id] {

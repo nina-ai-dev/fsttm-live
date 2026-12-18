@@ -352,3 +352,50 @@ func TestAToolSheWasNotGivenIsNoToolUsed(t *testing.T) {
 		t.Fatal("CONTROL: the tool she was given was not delivered as used")
 	}
 }
+
+// A result marked quiet (it owes the person nothing) is told to the engine before the result is sent: MindTool, then
+// MindToolQuiet, then the result. CONTROL: a result not marked quiet gives MindTool alone.
+func TestAQuietResultIsToldBeforeItIsSent(t *testing.T) {
+	ctx := context.Background()
+	s := &testVoiceSession{in: make(chan *genai.LiveServerMessage, 2), sent: make(chan *genai.FunctionResponse, 2)}
+	out := make(chan MindEvent, 5)
+	v := &Voice{sess: s, gen: 1, Out: out, Log: func(string, map[string]any) {}, Funcs: map[string]ToolFunc{
+		"refused": func(context.Context, map[string]any) map[string]any {
+			return map[string]any{"status": "refused", "text": "Not yours.", QuietField: true}
+		},
+		"done": func(context.Context, map[string]any) map[string]any { return map[string]any{"status": "done"} },
+	}}
+	id, err := v.Turn(ctx, "words")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer close(s.in)
+	go v.receive(ctx, s, 1)
+	next := func() MindEvent {
+		select {
+		case e := <-out:
+			return e
+		case <-time.After(time.Second):
+			t.Fatal("no event")
+		}
+		return MindEvent{}
+	}
+	s.in <- &genai.LiveServerMessage{ToolCall: &genai.LiveServerToolCall{FunctionCalls: []*genai.FunctionCall{{Name: "refused", ID: "a"}}}}
+	if e := next(); e.Kind != MindTool {
+		t.Fatalf("first: %+v", e)
+	}
+	if e := next(); e.Turn != id || e.Kind != MindToolQuiet || e.Text != "refused" {
+		t.Fatalf("the quiet result: %+v", e)
+	}
+	<-s.sent
+	s.in <- &genai.LiveServerMessage{ToolCall: &genai.LiveServerToolCall{FunctionCalls: []*genai.FunctionCall{{Name: "done", ID: "b"}}}}
+	if e := next(); e.Kind != MindTool {
+		t.Fatalf("CONTROL first: %+v", e)
+	}
+	<-s.sent
+	select {
+	case e := <-out:
+		t.Fatalf("CONTROL: a result not quiet gave %+v", e)
+	case <-time.After(100 * time.Millisecond):
+	}
+}

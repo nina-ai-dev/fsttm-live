@@ -13,7 +13,11 @@ demo tool. Nina (nina-live) is one host; nothing of hers is meant to stay in thi
 
 A host gives the voice everything that is its own (see `cmd/fsttm-live`):
 
-- its tools: `dialogue.Tools{Decls, Funcs}` to `dialogue.New`;
+- its tools: `dialogue.Tools{Decls, Funcs}` to `dialogue.New`. A tool's result is the model's to read; the engine
+  reads one field of it too: `"quiet": true` (`dialogue.QuietField`) says the call owes the person nothing (a call
+  refused because it was not the voice's to make, whose result tells the model to leave it unsaid). A reply that
+  says nothing after only quiet calls stands; after any other call, the engine asks the model once to say what became
+  of it (`dialog.words` `tool_silent`);
 - its charter (`charter` in the config; `testdata/charter-sample.txt` is a neutral one);
 - its names (`dialog.names`: what wakes the voice, its bare name, the transcriber's hints) and the
   lines the engine tells the model (`dialog.words`, `internal/config/words.go`; empty: the defaults);

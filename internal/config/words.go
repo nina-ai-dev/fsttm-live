@@ -33,10 +33,10 @@ type Words struct {
 
 // DefaultWords are the engine's lines when the host gives none.
 var DefaultWords = Words{
-	Woken:      "(You were asleep; the person has just called your name to wake you. Say in a word or two that you are listening.)\n",
-	Named:      "(The person has just called your name. Say in a word or two that you are listening.)\n",
-	Unclear:    "(The person spoke to you, but their words could not be made out. Ask them, in a few words, to say it again.)\n",
-	Continued:  "(The person asked for what was playing to continue: it was resumed, if anything was playing, and you sleep.)",
+	Woken:     "(You were asleep; the person has just called your name to wake you. Say in a word or two that you are listening.)\n",
+	Named:     "(The person has just called your name. Say in a word or two that you are listening.)\n",
+	Unclear:   "(The person spoke to you, but their words could not be made out. Ask them, in a few words, to say it again.)\n",
+	Continued: "(The person asked for what was playing to continue: it was resumed, if anything was playing, and you sleep.)",
 	// ToolSilent presumes nothing of the call: a refused one was told, by this line, "what you did", and she claimed the
 	// deed (2026-12-18: a request said to someone else, refused and left unsaid as its result asked, then "I've turned
 	// that down a little bit for you")

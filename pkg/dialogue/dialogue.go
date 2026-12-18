@@ -48,8 +48,12 @@ var LiveVoices = []string{"Puck", "Charon", "Kore", "Fenrir", "Aoede", "Leda", "
 	"Enceladus", "Erinome", "Gacrux", "Iapetus", "Laomedeia", "Pulcherrima", "Rasalgethi",
 	"Sadachbia", "Sadaltager", "Schedar", "Sulafat", "Umbriel", "Vindemiatrix", "Zubenelgenubi"}
 
-// ToolFunc runs one of the voice session's tools: its arguments in, its result out.
+// ToolFunc runs one of the voice session's tools: its arguments in, its result out. A result marked quiet
+// (QuietField: true) owes the person nothing: a reply that says nothing after only such calls is not followed up.
 type ToolFunc = live.ToolFunc
+
+// QuietField: the tool result's field that marks it quiet (live.QuietField).
+const QuietField = live.QuietField
 
 // ToolTurnWords returns the person's original words for a tool call. It is empty for a note
 // or a call without an active source turn. Model-generated tool arguments do not affect it.

@@ -19,6 +19,7 @@ const (
 	MindDone                        // the turn is complete
 	MindInterrupted                 // the server interrupted the turn (a newer turn arrived)
 	MindTool                        // Text: a tool call, for the log
+	MindToolQuiet                   // Text: a tool whose result owes the person nothing (Quiet), sent before its result
 	MindClosed                      // the session ended (it resumes on the next turn)
 )
 
@@ -29,8 +30,20 @@ type MindEvent struct {
 	Text string
 }
 
-// ToolFunc answers one function call (synchronous tools: 3.1 Flash Live waits for them).
+// ToolFunc answers one function call (synchronous tools: 3.1 Flash Live waits for them). Its result is the model's to
+// read, with two fields the engine reads too: "status" and "text" by convention, and "quiet" (Quiet).
 type ToolFunc func(ctx context.Context, args map[string]any) map[string]any
+
+// QuietField: a tool result's field that says, when true, that the call owes the person nothing: no word of hers is
+// due for it (a call refused because it was not hers to make, that its result tells her to leave unsaid). A turn whose
+// every call was quiet and that said nothing is a silent turn by right: the engine asks the model for no follow-up.
+const QuietField = "quiet"
+
+// Quiet: is the result marked quiet (QuietField true)?
+func Quiet(res map[string]any) bool {
+	q, _ := res[QuietField].(bool)
+	return q
+}
 
 type voiceSession interface {
 	SendClientContent(genai.LiveClientContentInput) error
@@ -470,7 +483,11 @@ func (v *Voice) callTool(ctx context.Context, s voiceSession, gen int, turn *tur
 	if turn != nil && turn.cancelled {
 		res = map[string]any{"status": "cancelled", "text": "This turn has ended."}
 	}
+	quiet := turn != nil && !turn.cancelled && Quiet(res)
 	v.mu.Unlock()
+	if quiet { // before its result: the model's turn ends only after it, so the engine knows it by then
+		v.Out <- MindEvent{Turn: turn.id, Kind: MindToolQuiet, Text: fc.Name}
+	}
 	// one write at a time: several calls of one message answer in their own goroutines, and a turn may be sent meanwhile
 	// (2026-12-05, the SITL: "get the flat ready for the night" called two cards at once, and the process panicked: concurrent
 	// write to websocket connection)

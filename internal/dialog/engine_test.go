@@ -1918,3 +1918,25 @@ func TestACallToAnotherPersonaIsNotHers(t *testing.T) {
 		t.Fatalf("CONTROL: a request naming Teodor later was dropped: %q", r.mind.turns)
 	}
 }
+
+// A silent reply whose every tool call owed the person nothing (each result marked quiet) is silent by right: no
+// follow-up asks the model to speak (a request said to someone else, refused: "say nothing of it"). CONTROLS: a quiet
+// call beside one that is not still gets its follow-up; so does a call that is not quiet (TestSilentAfterTool).
+func TestAQuietCallLeftUnsaidIsNotFollowedUp(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	r.utter("Nina, but Elena, turn that down")
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindTool, Text: "lights"})
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindToolQuiet, Text: "lights"})
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindDone})
+	if len(r.mind.turns) != 1 || r.has("silent_after_tool") {
+		t.Fatalf("a quiet call was followed up: %q", r.mind.turns)
+	}
+	r.utter("Nina, turn that down and play some jazz")
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindTool, Text: "lights"})
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindToolQuiet, Text: "lights"})
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindTool, Text: "music"})
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindDone})
+	if len(r.mind.turns) != 3 || !r.has("silent_after_tool") {
+		t.Fatalf("CONTROL: a call not quiet beside it had no follow-up: %q", r.mind.turns)
+	}
+}
