@@ -106,9 +106,11 @@ func (m *model) run(shape []int64, data []float32) ([]float32, []int64, error) {
 	return append([]float32(nil), r.GetData()...), r.GetShape(), nil
 }
 
-// Detector is one wake word's detector over a stream.
+// Detector is one wake word's detector over a stream (or several words', over the same features: NewWords).
 type Detector struct {
 	mel, emb, ww *model
+	more         []*model    // the other words' classifiers (NewWords), over the same embeddings
+	Best         []float32   // each word's highest score in the last Feed (the first word's is what Feed returns)
 	raw          []int16     // the last chunk's last 30 ms (none before the first: as openWakeWord)
 	pending      []int16     // samples not yet a whole chunk
 	melBuf       [][]float32 // mel frames
@@ -182,6 +184,26 @@ func New(dir, word string) (*Detector, error) {
 	return d, d.Reset()
 }
 
+// NewWords is one detector for several words (openWakeWord .onnx classifiers) over one stream's features: the mel
+// spectrogram and the embedding computed once for all; Feed fills Best, one score for each word, in their order.
+func NewWords(dir string, words []string) (*Detector, error) {
+	if len(words) == 0 {
+		return nil, fmt.Errorf("oww: no words")
+	}
+	d, err := New(dir, words[0])
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range words[1:] {
+		m, err := load(w)
+		if err != nil {
+			return nil, err
+		}
+		d.more = append(d.more, m)
+	}
+	return d, nil
+}
+
 // melspec: the mel frames of x (/10 + 2, as openWakeWord).
 func (d *Detector) melspec(x []int16) ([][]float32, error) {
 	f := make([]float32, len(x))
@@ -252,6 +274,10 @@ func (d *Detector) Feed(pcm []byte) (float32, error) {
 		d.pending = append(d.pending, int16(uint16(pcm[i])|uint16(pcm[i+1])<<8))
 	}
 	best := float32(-1)
+	d.Best = d.Best[:0]
+	for range 1 + len(d.more) {
+		d.Best = append(d.Best, -1)
+	}
 	for len(d.pending) >= chunk {
 		c := d.pending[:chunk]
 		x := append(append([]int16(nil), d.raw...), c...) // the previous chunk's last 30 ms, then this one
@@ -317,10 +343,18 @@ func (d *Detector) Feed(pcm []byte) (float32, error) {
 		if err != nil {
 			return best, err
 		}
-		d.Spent[2] += time.Since(t0)
 		if out[0] > best {
 			best = out[0]
 		}
+		d.Best[0] = best
+		for i, m := range d.more {
+			o, _, err := m.run([]int64{1, nFeat, embDim}, x2)
+			if err != nil {
+				return best, err
+			}
+			d.Best[i+1] = max(d.Best[i+1], o[0])
+		}
+		d.Spent[2] += time.Since(t0)
 	}
 	return best, nil
 }
