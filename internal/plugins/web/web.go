@@ -207,7 +207,7 @@ func init() {
 // shown are the events the panel draws (the rest stay in the log file).
 var shown = map[string]bool{"heard": true, "interim": true, "turn": true, "reply_done": true, "barge_in": true,
 	"cut": true, "echo": true, "aside": true, "asleep_ignored": true, "attention": true, "note_queued": true,
-	"note_filtered": true, "tool": true, "prefs": true, "wake": true, "sleep": true, "stop": true, "typed": true,
+	"note_filtered": true, "tool": true, "prefs": true, "wake": true, "beckon": true, "beckon_busy": true, "sleep": true, "stop": true, "typed": true,
 	"mind_error": true, "no_reply": true, "first_audio": true, "said": true, "plugin": true, "plugin_error": true,
 	"persona": true, "ui": true, "surprises": true, "presence": true, "settings": true,
 	"explanation": true, "narrator_start": true, "narrator_said": true, "narrator_cut": true, "narrator_open": true, "narrator_failed": true, // her explanation, read by her second voice

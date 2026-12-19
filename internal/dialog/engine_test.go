@@ -2182,3 +2182,44 @@ func TestPausedSheWaitsForThePersonsWords(t *testing.T) {
 		t.Fatalf("taken after the bound: paused %v, cuts %d, turns %q", r.spk.paused, r.spk.cuts, r.mind.turns)
 	}
 }
+
+// A WAVE AT HER CAMERA BECKONS HER (the user, 2026-12-19: "very hard to wake up Nina after she went to sleep when music
+// playing", "if somebody waving, that's wake up"): the radio playing, she sleeps; a beckon stops it, is her name alone
+// (her "Yes?"), and the words after it are a turn though they lack her name. CONTROLs: words without her name and no
+// beckon stay the radio's; awake with nothing playing, a beckon keeps her awake and asks nothing; while she replies,
+// nothing.
+func TestAWaveBeckonsHerOverTheRadio(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	h := r.hushRig()
+	r.e.Program(true)
+	r.utter("show me the weather for next week")
+	if len(r.mind.turns) != 0 {
+		t.Fatalf("CONTROL: words without her name reached her over the radio: %q", r.mind.turns)
+	}
+	r.e.Beckon()
+	if len(h.calls) != 1 || !h.calls[0] {
+		t.Fatalf("a beckon did not stop what plays: %v", h.calls)
+	}
+	if len(r.mind.turns) != 1 || !strings.EqualFold(strings.Trim(r.mind.turns[0], " .,!?"), "nina") {
+		t.Fatalf("a beckon is not her name alone: %q", r.mind.turns)
+	}
+	r.reply("Yes?")
+	if !r.e.Attn.Awake() || !r.has("program_listen") {
+		t.Fatal("not listening after her yes to a beckon")
+	}
+	r.utter("show me the weather for next week")
+	if len(r.mind.turns) != 2 || r.mind.turns[1] != "show me the weather for next week" {
+		t.Fatalf("the words after a beckon were not her turn: %q", r.mind.turns)
+	}
+
+	q := newRig(t, Config{FollowUp: 10 * time.Second})
+	q.e.Beckon()
+	if len(q.mind.turns) != 0 || !q.e.Attn.Awake() {
+		t.Fatalf("CONTROL: awake with nothing playing, a beckon asked something: %q", q.mind.turns)
+	}
+	q.utter("Nina, tell me a story")
+	q.e.Beckon()
+	if len(q.mind.turns) != 1 || !q.has("beckon_busy") {
+		t.Fatalf("CONTROL: a beckon while she replies changed the conversation: %q", q.mind.turns)
+	}
+}

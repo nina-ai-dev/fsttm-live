@@ -515,6 +515,8 @@ func (n *Dialogue) Do(action, arg string) error {
 		e.Do((*dialog.Engine).Talk)
 	case "wake":
 		e.Do((*dialog.Engine).Wake)
+	case "beckon": // someone beckoned her without a word (a wave at her camera): her name, as if said alone
+		e.Do((*dialog.Engine).Beckon)
 	case "sleep":
 		e.Do((*dialog.Engine).Sleep)
 	case "stop":

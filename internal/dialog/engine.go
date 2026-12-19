@@ -1845,6 +1845,26 @@ func (e *Engine) Wake() {
 	e.awakeChanged()
 }
 
+// Beckon: someone beckoned her without a word (a wave at her camera; the user, 2026-12-19: "if somebody waving, that's
+// wake up"): as her name said alone. Asleep, or the radio playing (she sleeps while it plays, and only her name reached
+// her: "very hard to wake up Nina after she went to sleep when music playing"), what plays stops, she answers her name
+// and listens for the words it was for (programListen, as for "Nina" alone). Awake and nothing playing, she is kept
+// awake (no "Yes?" at every wave). While she replies or hears an utterance, nothing: that conversation goes on.
+func (e *Engine) Beckon() {
+	if e.replying || e.open {
+		e.Log("beckon_busy", map[string]any{"replying": e.replying, "hearing": e.open})
+		return
+	}
+	if e.Attn.Awake() && !e.program {
+		e.Attn.Touch()
+		e.Log("beckon", map[string]any{"awake": true})
+		return
+	}
+	e.Log("beckon", map[string]any{"awake": false, "program": e.program})
+	e.heed()
+	e.dispatch(e.nameWord(), false) // what plays stops with it (her turn's hush)
+}
+
 // Sleep: what she says is cut, attention asleep, her session closed.
 func (e *Engine) Sleep() {
 	e.cutNarration("sleep")
