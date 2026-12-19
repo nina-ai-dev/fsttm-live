@@ -68,10 +68,16 @@ type fakeSpk struct {
 	open    bool
 	written int
 	cuts    int
-	ducked  bool
+	paused  bool
+	pauses  int
 }
 
-func (f *fakeSpk) Duck(on bool) { f.ducked = on }
+func (f *fakeSpk) Pause(on bool) {
+	if on && !f.paused {
+		f.pauses++
+	}
+	f.paused = on
+}
 
 func (f *fakeSpk) Write(p []byte) { f.open = true; f.written += len(p) }
 func (f *fakeSpk) Finish() bool   { o := f.open; f.open = false; return o }
@@ -574,36 +580,49 @@ func TestLocalWake(t *testing.T) {
 	}
 }
 
-// A voice over hers (Barge): she ducks at once; her own echo's words bring her back; a person's
-// words cut her.
-func TestBargeDuck(t *testing.T) {
+// A voice over hers (Barge): she stops at once, her place kept (FSTTM's barge-in, the user, 2026-12-19: "it should be
+// a hard stop for speech"); no words (her own echo's) and she goes on; a person's words cut her and are her next turn.
+func TestBargePause(t *testing.T) {
 	r := newRig(t, Config{})
 	r.utter("Nina, tell me about the moon.")
 	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: "The moon is reaching perigee today, its closest point to Earth."})
 	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindAudio, PCM: make([]byte, 4800)})
 	r.e.onVad(audio.Event{Kind: audio.Start})
-	r.e.onVad(audio.Event{Kind: audio.Barge}) // in her reply's first moments: her echo, not ducked
-	if r.spk.ducked || !r.has("barge_onset_ignored") {
-		t.Fatal("ducked in the reply's first moments")
+	r.e.onVad(audio.Event{Kind: audio.Barge}) // in her reply's first moments: her echo, not paused
+	if r.spk.paused || !r.has("barge_onset_ignored") {
+		t.Fatal("paused in the reply's first moments")
 	}
 	r.e.firstT = time.Now().Add(-time.Second) // a second into her reply
 	r.e.onVad(audio.Event{Kind: audio.Barge})
-	if !r.spk.ducked {
-		t.Fatal("not ducked on a voice over hers")
+	if !r.spk.paused || !r.has("barge_pause") {
+		t.Fatal("not paused on a voice over hers")
 	}
 	seq := r.e.seq
 	r.e.onVad(audio.Event{Kind: audio.End})
 	r.e.onHeard(live.Heard{Seq: seq, Text: "its closest point", Final: true})
-	if r.spk.ducked {
-		t.Fatal("still ducked after her own echo")
+	if r.spk.paused || !r.has("barge_resume") || r.spk.cuts != 0 || len(r.mind.turns) != 1 {
+		t.Fatalf("not resumed after her own echo (cuts %d, turns %v)", r.spk.cuts, r.mind.turns)
 	}
+	// no words at all (a cough): she goes on too
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	r.e.onVad(audio.Event{Kind: audio.Barge})
+	seq = r.e.seq
+	r.e.onVad(audio.Event{Kind: audio.End})
+	r.e.onHeard(live.Heard{Seq: seq, Text: "", Final: true})
+	if r.spk.paused || r.spk.cuts != 0 || len(r.mind.turns) != 1 {
+		t.Fatalf("a wordless sound did not let her go on (paused %v, cuts %d, turns %v)", r.spk.paused, r.spk.cuts, r.mind.turns)
+	}
+	// words: they cut her and are her next turn
 	r.e.onVad(audio.Event{Kind: audio.Start})
 	r.e.onVad(audio.Event{Kind: audio.Barge})
 	seq = r.e.seq
 	r.e.onVad(audio.Event{Kind: audio.End})
 	r.e.onHeard(live.Heard{Seq: seq, Text: "wait, stop, what about the weather", Final: true})
-	if r.spk.cuts != 1 {
-		t.Fatalf("a barge-in in words did not cut her: %d cuts", r.spk.cuts)
+	if r.spk.cuts != 1 || r.spk.pauses != 3 {
+		t.Fatalf("a barge-in in words did not cut her: %d cuts, %d pauses", r.spk.cuts, r.spk.pauses)
+	}
+	if n := len(r.mind.turns); n != 2 || !strings.Contains(r.mind.turns[1], "weather") {
+		t.Fatalf("the words not her next turn: %v", r.mind.turns)
 	}
 }
 

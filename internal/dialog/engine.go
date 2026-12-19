@@ -364,7 +364,8 @@ type Engine struct {
 
 	idle      atomic.Bool     // for the test driver: the floor free, nothing heard or said
 	speaking  atomic.Int64    // unix ms when the current reply's audio started, 0 if none
-	duckSeq   int             // the utterance her voice is ducked for (Barge), 0 none
+	duckSeq   int             // the utterance her voice is paused for (Barge), 0 none
+	pausedAt  time.Time       // when it was paused
 	name      string          // the persona's name now (SetNames; "": bareName)
 	nameWords map[string]bool // its words, lower case: filler in a barge-in (bargeIn)
 }
@@ -537,7 +538,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		} else {
 			e.ears.Audio(ev.PCM)
 		}
-	case audio.Barge: // a voice over hers, above her echo: she yields at once (ducks), the words decide
+	case audio.Barge: // a voice over hers, above her echo: she stops at once (a pause, her place kept), the words decide
 		if !e.firstT.IsZero() && time.Since(e.firstT) < bargeGrace {
 			// her reply's first moments: a software canceller re-learns her echo after a silence (pero,
 			// 2026-11-26: -32 dBFS in a reply's first 0.5 s, then under -55): no telling it from a person
@@ -548,10 +549,15 @@ func (e *Engine) onVad(ev audio.Event) {
 			e.Log("program_barge_onset", map[string]any{"seq": e.seq})
 			return
 		}
-		if d, ok := e.spk.(interface{ Duck(bool) }); ok && e.open && e.tent[e.seq] && e.speaking.Load() != 0 {
-			d.Duck(true)
-			e.duckSeq = e.seq
-			e.Log("barge_duck", map[string]any{"seq": e.seq, "ref": ev.Ref})
+		// FSTTM's barge-in (the user, 2026-12-19: "When users speak, it's barge in. then speech recognition"; "it
+		// shouldn't be ducking, it should be a hard stop for speech"): her voice stops now, so the transcriber hears the
+		// person alone; no words, and she goes on from where she stopped (resume); words, and they are her next turn
+		if p, ok := e.spk.(interface{ Pause(bool) }); ok && e.open && e.tent[e.seq] && e.speaking.Load() != 0 && e.duckSeq == 0 {
+			p.Pause(true)
+			e.duckSeq, e.pausedAt = e.seq, time.Now()
+			e.Log("barge_pause", map[string]any{"seq": e.seq, "ref": ev.Ref})
+			seq := e.seq
+			time.AfterFunc(maxPause, func() { e.Ctl <- func(e *Engine) { e.unduck(seq, "bound") } })
 		}
 	case audio.Noise: // opened by WebRTC's detector, never heard as a voice (Confirm): nothing went out
 		e.Log("vad_noise", map[string]any{"dur_s": ev.Dur.Seconds(), "voiced_s": ev.Voiced.Seconds(), "pitched_s": ev.Pitched.Seconds(),
@@ -560,9 +566,9 @@ func (e *Engine) onVad(ev audio.Event) {
 		if !e.open {
 			return
 		}
-		if e.duckSeq == e.seq { // her voice back if the words do not say otherwise soon
+		if e.duckSeq == e.seq { // she goes on if the words do not say otherwise soon (their final, or none)
 			seq := e.seq
-			time.AfterFunc(2500*time.Millisecond, func() { e.Ctl <- func(e *Engine) { e.unduck(seq, "timeout") } })
+			time.AfterFunc(pauseAfterEnd, func() { e.Ctl <- func(e *Engine) { e.unduck(seq, "timeout") } })
 		}
 		if k := e.cfg.Spotter; k != nil {
 			if hit := k.End(); e.kwsHit == "" {
@@ -873,7 +879,14 @@ const minNameVoiced, maxNameVoiced = 250 * time.Millisecond, 2 * time.Second
 const maxHeardName = 3 * time.Second
 
 // maxBareName: the voice of a name said alone ("Nina", "Hey Nina"); longer, the words go to the transcriber
-// bargeGrace: no duck this long after her reply's first audio (her echo while the canceller adapts)
+// pauseAfterEnd: how long after the person's utterance ends she waits, paused, for its words (the transcriber's final
+// comes within ~1.5 s); maxPause: the longest pause however long the sound goes on (a television, a long cough).
+const (
+	pauseAfterEnd = 2500 * time.Millisecond
+	maxPause      = 8 * time.Second
+)
+
+// bargeGrace: no pause this long after her reply's first audio (her echo while the canceller adapts)
 const bargeGrace = 700 * time.Millisecond
 
 const maxBareName = 800 * time.Millisecond // names alone: 0.34-0.56 s; "Nina, what time is it?" from Paradee 1.0 s
@@ -965,7 +978,11 @@ func (e *Engine) checkBarge(seq int, text string) {
 	e.Log("barge_in", map[string]any{"seq": seq, "heard": text, "novel": novel, "replying": e.replying})
 	if e.replying {
 		e.cut()
-	} else if seq == e.seq && e.open {
+	} else if e.duckSeq != 0 { // her reply's turn over, its voice still paused here: the person's words, not it, go on
+		e.duckSeq = 0
+		e.spk.Cut()
+	}
+	if !e.replying && seq == e.seq && e.open {
 		_ = e.Turn.UserAction('G') // she had finished: the utterance is simply the person's
 	}
 	if seq == e.seq && !e.open {
@@ -976,15 +993,16 @@ func (e *Engine) checkBarge(seq int, text string) {
 // cut is the local barge-in: the speaker stops now, the rest of the turn is dropped, the floor
 // goes to the person (SYSTEM →(K,G) BOTHs →(R,K) USER), and the next turn tells the mind
 // what was heard of its reply.
-// unduck brings her voice back after a duck for seq that was not a barge-in.
+// unduck: she goes on from where she stopped, after a pause for seq that was not a barge-in (no words, her own echo, or
+// the pause's bound): the free floor again, her narration where it was.
 func (e *Engine) unduck(seq int, why string) {
 	if e.duckSeq != seq || seq == 0 {
 		return
 	}
 	e.duckSeq = 0
-	if d, ok := e.spk.(interface{ Duck(bool) }); ok {
-		d.Duck(false)
-		e.Log("barge_unduck", map[string]any{"seq": seq, "why": why})
+	if p, ok := e.spk.(interface{ Pause(bool) }); ok {
+		p.Pause(false)
+		e.Log("barge_resume", map[string]any{"seq": seq, "why": why, "paused_ms": time.Since(e.pausedAt).Milliseconds()})
 	}
 }
 

@@ -72,8 +72,8 @@ func (s *Speaker) Duck(on bool) {
 	}
 }
 
-// Ducked reports whether her voice is lowered.
-func (s *Speaker) Ducked() bool { return s.ducked.Load() }
+// Ducked reports whether her voice is lowered (or paused: silent).
+func (s *Speaker) Ducked() bool { return s.ducked.Load() || s.Paused() }
 
 // MaxGain is the loudest the calibration allows over the minimum: +12 dB, her echo still 10 dB
 // under the person's voice on the processed channel (+18: her echo opens utterances).
@@ -236,6 +236,23 @@ type reply struct {
 	start   time.Time
 	written int
 	cut     bool
+
+	out outlet // where its pieces go
+
+	// a pause (Pause): her voice stopped where it is heard, the rest kept to play from there
+	wmu    sync.Mutex    // one piece output at a time; a pause waits for the one under way
+	paused bool          // under the speaker's mu
+	resume chan struct{} // closed when the pause ends (or the reply is cut)
+	pend   [][]byte      // pieces output but not heard when the pause began: played again first
+	sent   []piece       // the pieces output lately, each with where it is heard in the reply
+	base   time.Time     // when the reply's audio at 0 is heard: moved on by an underrun and by a pause
+	at     time.Duration // the audio output so far (at a pause: what had been heard)
+}
+
+// piece: 20 ms of a reply as output, and where in the reply it is heard.
+type piece struct {
+	at time.Duration
+	p  []byte
 }
 
 // SetDevice: where her next reply plays (the echo canceller's sink while it is loaded, its master while not); a
@@ -259,48 +276,132 @@ func (s *Speaker) SetRemote(sink func(pcm []byte)) {
 // Remote reports whether her voice goes to a remote listener.
 func (s *Speaker) Remote() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.sink != nil }
 
-// openRemote: a reply to the remote listener, kept at most lead ahead of real time.
-func (s *Speaker) openRemote(sink func([]byte)) *reply {
+// outlet: where a reply's pieces go. The remote listener's is paced at most lead ahead of real time; aplay's (or pacat's)
+// pipe paces itself. stop drops what is held there: the listener told to drop it, the player killed (a later write
+// starts one again).
+type outlet interface {
+	write(p []byte) error
+	stop()
+	end() // the reply's last piece is out: wait until it has been heard
+}
+
+type remoteOut struct {
+	s    *Speaker
+	r    *reply
+	sink func([]byte)
+}
+
+func (o *remoteOut) write(p []byte) error {
 	const lead = 250 * time.Millisecond
+	o.sink(p)
+	o.s.mu.Lock()
+	ahead := o.r.base.Add(o.r.at + o.s.dur(len(p))).Sub(time.Now())
+	o.s.mu.Unlock()
+	if ahead > lead {
+		time.Sleep(ahead - lead)
+	}
+	return nil
+}
+
+func (o *remoteOut) stop() { o.sink(nil) }
+
+func (o *remoteOut) end() {
+	o.s.mu.Lock()
+	left := time.Until(o.r.base.Add(o.r.at))
+	o.s.mu.Unlock()
+	time.Sleep(max(0, left) + 150*time.Millisecond)
+}
+
+type localOut struct {
+	s    *Speaker
+	mu   sync.Mutex
+	cmd  *exec.Cmd
+	w    io.WriteCloser
+	fail bool // the player could not be started
+}
+
+func (o *localOut) start() error {
+	o.s.mu.Lock()
+	device := o.s.Device
+	o.s.mu.Unlock()
+	var cmd *exec.Cmd
+	if sink, ok := strings.CutPrefix(device, "pulse:"); ok { // a PulseAudio sink, e.g. an echo canceller's
+		cmd = exec.Command("pacat", "-d", sink, "--rate="+strconv.Itoa(o.s.Rate), "--channels=1", "--format=s16le", "--latency-msec=60")
+	} else {
+		args := []string{"-q", "-f", "S16_LE", "-r", strconv.Itoa(o.s.Rate), "-c", "1", "-t", "raw"}
+		if device != "" {
+			args = append([]string{"-D", device}, args...)
+		}
+		cmd = exec.Command("aplay", args...)
+	}
+	w, err := cmd.StdinPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		o.fail = true
+		return err
+	}
+	if f, ok := w.(interface{ Fd() uintptr }); ok {
+		// a small pipe: what is written is played within ~85 ms
+		unix.FcntlInt(f.Fd(), unix.F_SETPIPE_SZ, 4096)
+	}
+	o.cmd, o.w = cmd, w
+	return nil
+}
+
+func (o *localOut) write(p []byte) error {
+	o.mu.Lock()
+	if o.cmd == nil {
+		if err := o.start(); err != nil {
+			o.mu.Unlock()
+			return err
+		}
+	}
+	w := o.w
+	o.mu.Unlock()
+	_, err := w.Write(p)
+	return err
+}
+
+func (o *localOut) stop() {
+	o.mu.Lock()
+	cmd, w := o.cmd, o.w
+	o.cmd, o.w = nil, nil
+	o.mu.Unlock()
+	if cmd != nil {
+		cmd.Process.Kill()
+		w.Close()
+		go cmd.Wait()
+	}
+}
+
+func (o *localOut) end() {
+	o.mu.Lock()
+	cmd, w := o.cmd, o.w
+	o.mu.Unlock()
+	if cmd != nil {
+		w.Close()
+		cmd.Wait()
+	}
+	o.mu.Lock()
+	if o.cmd == cmd {
+		o.cmd, o.w = nil, nil // played out: a piece after a pause starts the player again
+	}
+	o.mu.Unlock()
+}
+
+// dur: how long n bytes of her voice play.
+func (s *Speaker) dur(n int) time.Duration {
+	return time.Duration(n/2) * time.Second / time.Duration(s.Rate)
+}
+
+// openRemote: a reply to the remote listener, kept at most a quarter of a second ahead of real time.
+func (s *Speaker) openRemote(sink func([]byte)) *reply {
 	s.ducked.Store(false)
 	r := &reply{q: make(chan []byte, 8192), start: time.Now(), sink: sink}
-	q := r.q // Finish and Cut set r.q to nil once closed: the goroutine may start after that
-	go func() {
-		const piece = 960 // 20 ms at 24 kHz
-		played := 0
-		var fd fade
-		for b := range q {
-			for i := 0; i < len(b); i += piece {
-				p := fd.apply(b[i:min(len(b), i+piece)], s.ducked.Load())
-				s.mu.Lock()
-				cut := r.cut
-				s.mu.Unlock()
-				if cut {
-					break
-				}
-				sink(p)
-				played += len(p)
-				at := time.Duration(played/2) * time.Second / time.Duration(s.Rate)
-				if ahead := at - time.Since(r.start); ahead > lead {
-					time.Sleep(ahead - lead)
-				}
-			}
-		}
-		s.mu.Lock()
-		cut := r.cut
-		s.mu.Unlock()
-		if !cut { // played out on the listener's side
-			at := time.Duration(played/2) * time.Second / time.Duration(s.Rate)
-			time.Sleep(max(0, at-time.Since(r.start)) + 150*time.Millisecond)
-		}
-		s.mu.Lock()
-		if s.cur == r {
-			s.cur = nil
-		}
-		cut = r.cut
-		s.mu.Unlock()
-		s.Done <- !cut
-	}()
+	r.out = &remoteOut{s: s, r: r, sink: sink}
+	go s.play(r, r.q, r.out)
 	return r
 }
 
@@ -308,51 +409,172 @@ func (s *Speaker) open() *reply {
 	if s.sink != nil {
 		return s.openRemote(s.sink)
 	}
-	var cmd *exec.Cmd
-	if sink, ok := strings.CutPrefix(s.Device, "pulse:"); ok { // a PulseAudio sink, e.g. an echo canceller's
-		cmd = exec.Command("pacat", "-d", sink, "--rate="+strconv.Itoa(s.Rate), "--channels=1", "--format=s16le", "--latency-msec=60")
-	} else {
-		args := []string{"-q", "-f", "S16_LE", "-r", strconv.Itoa(s.Rate), "-c", "1", "-t", "raw"}
-		if s.Device != "" {
-			args = append([]string{"-D", s.Device}, args...)
-		}
-		cmd = exec.Command("aplay", args...)
-	}
-	w, err := cmd.StdinPipe()
-	if err != nil || cmd.Start() != nil {
+	o := &localOut{s: s}
+	if err := o.start(); err != nil {
 		s.Done <- false
 		return nil
 	}
-	if f, ok := w.(interface{ Fd() uintptr }); ok {
-		// a small pipe: what is written is played within ~85 ms, so a duck is heard at once
-		unix.FcntlInt(f.Fd(), unix.F_SETPIPE_SZ, 4096)
-	}
 	s.ducked.Store(false)
-	r := &reply{cmd: cmd, q: make(chan []byte, 8192), start: time.Now()}
-	q := r.q // Finish and Cut set r.q to nil once closed: the goroutine may start after that
-	go func(w io.WriteCloser) {
-		const piece = 960 // 20 ms at 24 kHz: the duck applies from the next piece, faded over two
-		var fd fade
-	out:
-		for b := range q {
-			for i := 0; i < len(b); i += piece {
-				p := fd.apply(b[i:min(len(b), i+piece)], s.ducked.Load())
-				if _, err := w.Write(p); err != nil {
-					break out
+	r := &reply{cmd: o.cmd, q: make(chan []byte, 8192), start: time.Now(), out: o}
+	go s.play(r, r.q, o)
+	return r
+}
+
+// play outputs a reply piece by piece (20 ms: a duck applies from the next piece, faded over two), through a pause
+// (it waits, then plays again what had not been heard), until it is played out or cut; then Done.
+func (s *Speaker) play(r *reply, q chan []byte, o outlet) {
+	const step = 960 // 20 ms at 24 kHz
+	var fd fade
+	// out: one piece out, recorded where it is heard; false when the reply is over (cut, or the player failed)
+	out := func(p []byte) bool {
+		for {
+			r.wmu.Lock()
+			s.mu.Lock()
+			cut, paused, wait := r.cut, r.paused, r.resume
+			s.mu.Unlock()
+			if cut {
+				r.wmu.Unlock()
+				return false
+			}
+			if paused {
+				r.wmu.Unlock()
+				<-wait
+				continue
+			}
+			// what a pause held back goes first, then this piece
+			s.mu.Lock()
+			pend := r.pend
+			r.pend = nil
+			s.mu.Unlock()
+			list := pend
+			if p != nil {
+				list = append(list, p)
+			}
+			if len(list) == 0 {
+				r.wmu.Unlock()
+				return true
+			}
+			for i, b := range list {
+				if err := o.write(b); err != nil {
+					s.mu.Lock()
+					paused, failed := r.paused, !r.paused && !r.cut
+					if paused { // stopped under it by a pause: it and the rest are played after
+						r.pend = append(r.pend, list[i:]...)
+					}
+					s.mu.Unlock()
+					r.wmu.Unlock()
+					if failed {
+						return false
+					}
+					break
+				}
+				s.mu.Lock()
+				if now := time.Now(); r.base.IsZero() || r.base.Add(r.at).Before(now) {
+					r.base = now.Add(-r.at) // an underrun (or the first piece): what follows is heard from now
+				}
+				r.sent = append(r.sent, piece{at: r.at, p: b})
+				r.at += s.dur(len(b))
+				for len(r.sent) > 0 && r.sent[0].at < r.at-2*time.Second {
+					r.sent = r.sent[1:]
+				}
+				s.mu.Unlock()
+				if i == len(list)-1 {
+					r.wmu.Unlock()
+					return true
 				}
 			}
 		}
-		w.Close()
-		cmd.Wait()
-		s.mu.Lock()
-		if s.cur == r {
-			s.cur = nil
+	}
+	ok := true
+	for b := range q {
+		for i := 0; ok && i < len(b); i += step {
+			ok = out(fd.apply(b[i:min(len(b), i+step)], s.ducked.Load()))
 		}
-		cut := r.cut
+		if !ok {
+			break
+		}
+	}
+	for ok { // played out, unless a pause came meanwhile: then what it held back, after it
+		o.end()
+		s.mu.Lock()
+		again := r.paused || len(r.pend) > 0
 		s.mu.Unlock()
-		s.Done <- !cut
-	}(w)
-	return r
+		if !again {
+			break
+		}
+		ok = out(nil)
+	}
+	s.mu.Lock()
+	if s.cur == r {
+		s.cur = nil
+	}
+	cut := r.cut
+	s.mu.Unlock()
+	s.Done <- !cut
+}
+
+// Pause stops her voice where it is heard, at once (nothing of it plays under the person: a barge-in's first moment,
+// the user, 2026-12-19: "it shouldn't be ducking, it should be a hard stop for speech"), and keeps the rest: off, it
+// goes on from there (what had been output but not heard is played again). A cut ends a paused reply as any.
+func (s *Speaker) Pause(on bool) {
+	s.mu.Lock()
+	r := s.cur
+	if r == nil || r.cut || r.paused == on {
+		s.mu.Unlock()
+		return
+	}
+	if !on {
+		r.paused = false
+		r.base = time.Now().Add(-r.at)
+		close(r.resume)
+		s.mu.Unlock()
+		if s.OnDuck != nil {
+			go s.OnDuck(false)
+		}
+		return
+	}
+	r.paused, r.resume = true, make(chan struct{})
+	s.mu.Unlock()
+	if s.OnDuck != nil {
+		go s.OnDuck(true)
+	}
+	if r.sink != nil { // the listener: the piece under way settled, then it drops what it holds (no piece after)
+		r.wmu.Lock()
+		r.out.stop()
+	} else { // the player killed first (a write under way fails), then the piece under way settled
+		r.out.stop()
+		r.wmu.Lock()
+	}
+	s.mu.Lock()
+	heard := r.at
+	if !r.base.IsZero() {
+		heard = min(r.at, max(0, time.Since(r.base)))
+	}
+	var keep [][]byte
+	for _, pc := range r.sent {
+		if pc.at+s.dur(len(pc.p)) > heard {
+			keep = append(keep, pc.p)
+		}
+	}
+	r.pend = append(keep, r.pend...)
+	if len(keep) > 0 {
+		for _, pc := range r.sent {
+			if pc.at+s.dur(len(pc.p)) > heard {
+				r.at = pc.at
+				break
+			}
+		}
+	}
+	r.sent = nil
+	s.mu.Unlock()
+	r.wmu.Unlock()
+}
+
+// Paused reports whether her voice is paused.
+func (s *Speaker) Paused() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cur != nil && s.cur.paused
 }
 
 // Write queues audio of the current reply, starting the player on the first chunk.
@@ -428,16 +650,22 @@ func (s *Speaker) Cut() (heard, written time.Duration) {
 	}
 	written = time.Duration(r.written/2) * time.Second / time.Duration(s.Rate)
 	heard = min(time.Since(r.start), written)
+	if !r.base.IsZero() { // where it is heard: underruns and pauses taken out
+		heard = min(r.at, max(0, time.Since(r.base)))
+		if r.paused {
+			heard = r.at
+		}
+	}
 	r.cut = true
+	if r.paused {
+		r.paused = false
+		close(r.resume) // its player goes on to see the cut
+	}
 	if r.q != nil {
 		close(r.q)
 		r.q = nil
 	}
-	if r.sink != nil {
-		go r.sink(nil) // the listener drops what it holds
-	} else {
-		r.cmd.Process.Kill()
-	}
+	go r.out.stop() // the listener drops what it holds; the player is killed
 	s.cur = nil
 	s.cur0 = nil
 	return heard, written
