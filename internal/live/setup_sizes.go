@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"os"
 
 	"google.golang.org/genai"
 )
@@ -60,4 +61,30 @@ func logSetup(log func(string, map[string]any), last *string, system string, too
 	}
 	*last = k
 	log("voice_setup", SetupSizes(system, tools))
+	dumpSetup(system, tools)
+}
+
+// dumpSetup writes the whole setup, as sent, to the file FSTTM_SETUP_FILE names (none: nothing written): its system
+// instruction and every function declaration. A test harness reads it to put the same tools before another model
+// (nina-narratives sitl/llm.py: the SITL's local model is given what her voice is given; the user, 2026-12-19:
+// "Init toolchain should be the same as release"). Only the setup: no word of a conversation is in it.
+func dumpSetup(system string, tools []*genai.Tool) {
+	path := os.Getenv("FSTTM_SETUP_FILE")
+	if path == "" {
+		return
+	}
+	var fs []*genai.FunctionDeclaration
+	for _, t := range tools {
+		if t != nil {
+			for _, f := range t.FunctionDeclarations {
+				if f != nil {
+					fs = append(fs, f)
+				}
+			}
+		}
+	}
+	b, err := json.MarshalIndent(map[string]any{"system": system, "tools": fs}, "", " ")
+	if err == nil {
+		_ = os.WriteFile(path, append(b, '\n'), 0o644)
+	}
 }
