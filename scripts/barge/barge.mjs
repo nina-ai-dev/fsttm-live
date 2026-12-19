@@ -73,7 +73,7 @@ const now = () => (performance.now() - t0) / 1000;
 const out = { residue: opt.residue, over_db: opt.overDb ?? null, at: Number(opt.at), events: [] };
 
 // what is kept of an event: its words (heard, kept, novel, said) and levels
-const pick = (d) => Object.fromEntries(Object.entries(d).filter(([k]) => ["text", "heard", "kept", "novel", "said", "rms_db", "max_db", "word", "score", "say", "frames", "stop", "wait", "nina"].includes(k)));
+const pick = (d) => Object.fromEntries(Object.entries(d).filter(([k]) => ["text", "heard", "kept", "novel", "said", "rms_db", "max_db", "word", "score", "say", "frames", "dropped", "riding", "stop", "wait", "nina"].includes(k)));
 // her events, beside the trial
 const evs = fetch(panel + "/api/events", { headers: { Accept: "text/event-stream" } }).then(async (r) => {
   const rd = r.body.getReader(), dec = new TextDecoder();

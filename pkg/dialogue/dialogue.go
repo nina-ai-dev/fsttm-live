@@ -145,6 +145,9 @@ type Dialogue struct {
 	wake      *oww.Stream // openWakeWord, fed every frame while wakeHear (wake.engine: oww); under wakeMu
 	wakeMu    sync.Mutex  // wake, and one switch of the wake word at a time (setWake)
 	stops     *oww.Stops  // the interrupter set heard over her voice (dialog.wake.stops; nil: none loaded)
+	stopWords []string    // its words' models, her name apart (the heads her wake word's detector carries too)
+	stopName  bool        // her name is one of its words (the last)
+	stopsRide atomic.Bool // her wake word's detector carries the stop words: it gives them its scores (rideStops)
 	wantWord  wakeWord    // the word a persona set (SetWakeWord), for a listener made after it (under wakeMu)
 	wakeHear  atomic.Bool // wake hears the frames: its mode is in use
 	switching bool        // a setWake runs (under wakeMu)
@@ -207,6 +210,9 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	if !ok {
 		return nil, fmt.Errorf("prefs.narration: %q", cfg.Prefs.Narration)
 	}
+	// the stop words before her wake word: its detector carries them where it can (wakeDetector); their callback
+	// reaches the engine only once a word is heard
+	n.stops = n.loadStops(cfg, log.Ev)
 	sp := n.prefWake(cfg, log.Ev)
 	n.earsLocal.Store(sp != nil && cfg.Dialog.Wake.Mode == "local")
 	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor, HushedAwakeFor: cfg.Dialog.HushedAwakeFor,
@@ -224,7 +230,6 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	if t := localVoice(cfg.Prefs); t != nil {
 		n.Engine.SetLocal(t)
 	}
-	n.stops = n.loadStops(cfg, log.Ev)
 	n.wireHush(n.Engine, log.Ev)
 	if voice != nil {
 		voice.Out = n.Engine.MindEv
@@ -366,7 +371,9 @@ func (n *Dialogue) Run(ctx context.Context) error {
 				if s := n.stream(); s != nil && n.wakeHear.Load() && hearing {
 					s.Hear(f.PCM)
 				}
-				if n.stops != nil && hearing && n.voicing() {
+				// the stop words: her wake word's detector's scores while it hears (rideStops), else their own
+				// detector's, while her voice plays or is paused (one detector at a time)
+				if n.stops != nil && hearing && n.voicing() && !(n.wakeHear.Load() && n.stopsRide.Load() && n.stream() != nil) {
 					n.stops.Hear(f.PCM)
 				}
 				out <- f
@@ -1016,6 +1023,8 @@ func (n *Dialogue) loadStops(cfg *config.Config, ev func(string, map[string]any)
 	for _, x := range w.Stops.Words {
 		models, says = append(models, cfg.Expand(x.Model)), append(says, x.Say)
 	}
+	n.stopWords = append([]string(nil), models...)
+	n.stopName = w.Stops.Name && w.Word != ""
 	if w.Stops.Name && w.Word != "" {
 		models, says = append(models, cfg.Expand(w.Word)), append(says, "") // "": her name (the engine's)
 	}
@@ -1043,8 +1052,8 @@ func (n *Dialogue) loadStops(cfg *config.Config, ev func(string, map[string]any)
 		s := say[label]
 		n.Engine.Ctl <- func(e *dialog.Engine) { e.StopWord(s) }
 	})
-	st.Peak = func(labels []string, peaks []float32, frames int) {
-		m := map[string]any{"frames": frames}
+	st.Peak = func(labels []string, peaks []float32, frames, dropped int) {
+		m := map[string]any{"frames": frames, "dropped": dropped, "riding": n.stopsRide.Load()}
 		for i, l := range labels {
 			if i < len(peaks) {
 				m[l] = math.Round(float64(peaks[i])*1000) / 1000
@@ -1053,6 +1062,42 @@ func (n *Dialogue) loadStops(cfg *config.Config, ev func(string, map[string]any)
 		ev("stops_peak", m)
 	}
 	return st
+}
+
+// wakeDetector: her wake word's detector for word, carrying the stop words too where there are any (their scores
+// given to the stop set: rideStops); a detector of the word alone if they do not load with it.
+func (n *Dialogue) wakeDetector(model, word string) (*oww.Detector, bool, error) {
+	if n.stops != nil && len(n.stopWords) > 0 {
+		d, err := oww.NewWords(model, append([]string{word}, n.stopWords...))
+		if err == nil {
+			return d, true, nil
+		}
+		fmt.Fprintf(os.Stderr, "wake: the stop words did not load with her name (%v): their own detector\n", err)
+	}
+	d, err := oww.New(model, word)
+	return d, false, err
+}
+
+// rideStops: one frame's scores of her wake word's detector (her name's, then the stop words') to the stop set, in its
+// words' order, while her voice plays or is paused.
+func (n *Dialogue) rideStops(scores []float32) {
+	if n.stops == nil || !n.voicing() {
+		return
+	}
+	n.stops.Ride(stopOrder(scores, len(n.stopWords), n.stopName))
+}
+
+// stopOrder: a detector's scores (her name's first, then k stop words') in the stop set's order (the stop words', then
+// her name's when it is one of them).
+func stopOrder(scores []float32, k int, name bool) []float32 {
+	if len(scores) < 1+k {
+		return nil
+	}
+	out := append([]float32(nil), scores[1:1+k]...)
+	if name {
+		out = append(out, scores[0])
+	}
+	return out
 }
 
 // voicing: her voice is playing or paused (a reply is under way on the speaker).
@@ -1148,11 +1193,11 @@ func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) 
 	}
 	if w.Engine == "oww" {
 		word, th, label, want := n.wordNow(cfg)
-		d, err := oww.New(cfg.Expand(w.Model), word)
+		d, heads, err := n.wakeDetector(cfg.Expand(w.Model), word)
 		if err != nil && want { // its word does not load: the config's, said
 			fmt.Fprintf(os.Stderr, "wake: %s did not load (%v): the config's word\n", word, err)
 			word, th, label = cfg.Expand(w.Word), w.Threshold, w.Label
-			d, err = oww.New(cfg.Expand(w.Model), word)
+			d, heads, err = n.wakeDetector(cfg.Expand(w.Model), word)
 		}
 		if err != nil {
 			ev("kws_error", map[string]any{"err": err.Error()})
@@ -1167,6 +1212,10 @@ func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) 
 		}
 		s := oww.NewStream(d, label, th, ev)
 		s.SetDump(n.dumpDir(n.prefs))
+		if heads {
+			s.SetRide(n.rideStops)
+		}
+		n.stopsRide.Store(heads)
 		n.wakeMu.Lock()
 		n.wake = s
 		n.wakeMu.Unlock()
@@ -1246,12 +1295,18 @@ func (n *Dialogue) SetWakeWord(model, label string, threshold float64) error {
 	if label == "" {
 		label = "NINA"
 	}
-	d, err := oww.New(n.Cfg.Expand(w.Model), model)
+	d, heads, err := n.wakeDetector(n.Cfg.Expand(w.Model), model)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "wake: %s did not load (%v): her microphone keeps its word\n", model, err)
 		return fmt.Errorf("wake word %s: %w", model, err)
 	}
+	if heads {
+		s.SetRide(n.rideStops)
+	} else {
+		s.SetRide(nil)
+	}
 	s.Swap(d, label, float32(threshold))
+	n.stopsRide.Store(heads)
 	fmt.Fprintf(os.Stderr, "wake: openWakeWord, %s (%s), threshold %.2f, on her microphone now\n", model, label, threshold)
 	n.Ev.Ev("kws_ready", map[string]any{"mode": w.Mode, "engine": "oww", "threshold": threshold, "word": filepath.Base(model), "label": label})
 	return nil

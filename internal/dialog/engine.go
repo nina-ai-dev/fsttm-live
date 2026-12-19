@@ -459,7 +459,7 @@ func (e *Engine) Run(ctx context.Context) {
 		e.idle.Store(!e.replying && !e.open && e.isFree())
 		e.heed()
 		e.status.Store(Status{Floor: string(e.Turn.State), Awake: e.Attn.Peek(), Hearing: e.open, Heeding: e.heeding,
-			Replying: e.replying, Speaking: e.speaking.Load() != 0, Mind: e.mind.Connected(), Pending: len(e.pending)})
+			Replying: e.replying, Speaking: e.sounding(), Mind: e.mind.Connected(), Pending: len(e.pending)})
 		select {
 		case <-ctx.Done():
 			return
@@ -1822,6 +1822,10 @@ type Status struct {
 }
 
 func (e *Engine) Status() Status { return e.status.Load().(Status) }
+
+// sounding: her voice is heard now: a reply's audio under way and not paused for a voice over hers (her card's mouth
+// follows it: the Pixel, 2026-12-19, "when nina stops/pauses her lips still moving")
+func (e *Engine) sounding() bool { return e.speaking.Load() != 0 && e.duckSeq == 0 }
 
 // Do runs f in the dialog's goroutine and waits for it.
 func (e *Engine) Do(f func(*Engine)) {

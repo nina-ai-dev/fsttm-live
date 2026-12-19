@@ -35,6 +35,16 @@ type Stream struct {
 	// dump: a folder where each utterance's sound is kept (SetDump; "" none), and ring the last ringBytes heard
 	dump string
 	ring []byte
+	// ride: given each frame's scores when its detector carries more words than her name (NewWords: the stop words,
+	// SetRide), all of them, her name's first; nil none
+	ride func(scores []float32)
+}
+
+// SetRide: f is given each frame's scores, all of the detector's words (her name's first), as they are made.
+func (s *Stream) SetRide(f func(scores []float32)) {
+	s.mu.Lock()
+	s.ride = f
+	s.mu.Unlock()
 }
 
 // what a dump keeps: the utterance and dumpBefore before it, at most ringBytes; the last dumpKeep files
@@ -90,11 +100,14 @@ func (s *Stream) Swap(d *Detector, label string, th float32) {
 func (s *Stream) run() {
 	for p := range s.in {
 		s.mu.Lock()
-		d := s.d
+		d, ride := s.d, s.ride
 		s.mu.Unlock()
 		t0 := time.Now()
 		sc, err := d.Feed(p)
 		took := time.Since(t0)
+		if ride != nil && err == nil && len(d.Best) > 1 {
+			ride(d.Best)
+		}
 		s.mu.Lock()
 		s.fed++
 		s.spent += took

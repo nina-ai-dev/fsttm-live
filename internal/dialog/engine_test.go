@@ -606,6 +606,9 @@ func TestBargePause(t *testing.T) {
 	if !r.spk.paused || !r.has("barge_pause") {
 		t.Fatal("not paused on a voice over hers")
 	}
+	if r.e.sounding() {
+		t.Fatal("paused, yet her voice is told as heard (her card's mouth moves)")
+	}
 	seq := r.e.seq
 	r.e.onVad(audio.Event{Kind: audio.End})
 	r.e.onHeard(live.Heard{Seq: seq, Text: "its closest point", Final: true})
@@ -615,6 +618,9 @@ func TestBargePause(t *testing.T) {
 	r.e.unduck(seq, "timeout") // the bound after the end (its timer)
 	if r.spk.paused || !r.has("barge_resume") || r.spk.cuts != 0 || len(r.mind.turns) != 1 {
 		t.Fatalf("not resumed after her own echo (cuts %d, turns %v)", r.spk.cuts, r.mind.turns)
+	}
+	if !r.e.sounding() { // CONTROL: going on, her voice is heard again
+		t.Fatal("resumed, yet her voice is not told as heard")
 	}
 	// no words at all (a cough): she goes on too
 	r.e.onVad(audio.Event{Kind: audio.Start})
