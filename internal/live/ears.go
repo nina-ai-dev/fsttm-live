@@ -62,6 +62,7 @@ type Ears struct {
 	Open      func(context.Context) (*genai.Client, error) // instead of Client: for each session, so that a new key is used
 	Model     string
 	Vocab     []string
+	Languages []string // the person's languages (BCP-47): the transcription is held to them; empty: it detects
 	Settle    time.Duration
 	FinalWait time.Duration
 	MaxAge    time.Duration // reconnect between utterances after this (sessions last 10 min)
@@ -126,6 +127,22 @@ func (e *Ears) vocab() []string {
 	return e.Vocab
 }
 
+// SetLanguages: the person's languages of her next sessions, the open one closed (as SetVocab).
+func (e *Ears) SetLanguages(l []string) {
+	e.vmu.Lock()
+	e.Languages = append([]string(nil), l...)
+	e.vmu.Unlock()
+	if e.cmds != nil {
+		e.Close()
+	}
+}
+
+func (e *Ears) languages() []string {
+	e.vmu.Lock()
+	defer e.vmu.Unlock()
+	return e.Languages
+}
+
 func (e *Ears) Start(ctx context.Context) {
 	e.cmds = make(chan earsCmd, 1024)
 	go e.loop(ctx)
@@ -134,7 +151,7 @@ func (e *Ears) Start(ctx context.Context) {
 func (e *Ears) connect(ctx context.Context, gen int, texts chan<- earsText) (earsSession, error) {
 	cfg := &genai.LiveConnectConfig{
 		ResponseModalities:      []genai.Modality{genai.ModalityText},
-		InputAudioTranscription: &genai.AudioTranscriptionConfig{CustomVocabulary: e.vocab()},
+		InputAudioTranscription: &genai.AudioTranscriptionConfig{CustomVocabulary: e.vocab(), LanguageCodes: e.languages()},
 		RealtimeInputConfig: &genai.RealtimeInputConfig{
 			AutomaticActivityDetection: &genai.AutomaticActivityDetection{Disabled: true}},
 	}

@@ -88,7 +88,10 @@ type Config struct {
 		Names []string `yaml:"names"`
 		// Words: the lines the engine tells the voice model (words.go); empty fields keep DefaultWords.
 		Words Words `yaml:"words"`
-		Wake  struct {
+		// Languages: the languages the person speaks here (BCP-47), what the transcriber is held to when prefs.language
+		// is empty; empty too: the device's own (its locale)
+		Languages []string `yaml:"languages"`
+		Wake      struct {
 			Mode         string  `yaml:"mode"`   // cloud | shadow | local
 			Engine       string  `yaml:"engine"` // kws (sherpa-onnx's keyword spotter, per utterance) | oww (openWakeWord, continuous)
 			Model        string  `yaml:"model"`  // kws: the model's folder; oww: the folder of melspectrogram.onnx and embedding_model.onnx
@@ -103,6 +106,17 @@ type Config struct {
 			// and after asleep_after; off, mode as above. Empty: mode alone
 			Pref        string        `yaml:"pref"`
 			AsleepAfter time.Duration `yaml:"asleep_after"`
+			// Stops: an interrupter set heard on the device over her voice (oww engine; its model folder), whether her
+			// wake word is on or not: while her voice plays or is paused, a word of it ends her voice at once and is the
+			// person's turn (Say) unless the transcript holds more
+			Stops struct {
+				Words []struct {
+					Model string `yaml:"model"` // the word's openWakeWord classifier (.onnx)
+					Say   string `yaml:"say"`   // the person's turn it means ("Stop.")
+				} `yaml:"words"`
+				Name      bool    `yaml:"name"`      // her wake word too (wake.word): the turn her name
+				Threshold float32 `yaml:"threshold"` // 0: 0.5
+			} `yaml:"stops"`
 		} `yaml:"wake"`
 	} `yaml:"dialog"`
 	Prefs   Prefs                `yaml:"prefs"`
@@ -123,6 +137,9 @@ type Prefs struct {
 	Paradee   string `yaml:"paradee" json:"paradee"`       // the Paradee socket's voice (a desktop's local voice)
 	Narration string `yaml:"narration" json:"narration"`   // the lowest NOTE level spoken: info, important, urgent, off
 	WakeWord  bool   `yaml:"wake_word" json:"wake_word"`   // her name heard on this device (dialog.wake.pref): asleep until "Nina"; at her next start
+	// Language: the person's language (BCP-47, en-US), what the transcriber hears them in; empty: dialog.languages,
+	// else the device's own (its locale)
+	Language string `yaml:"language,omitempty" json:"language"`
 	// NoiseFilter: extraneous noises (typing, clicks) filtered before they take the floor (audio.confirm.pref); at once
 	NoiseFilter bool `yaml:"noise_filter" json:"noise_filter"`
 	// MicDump: a debug switch: what her wake word hears around each utterance (the utterance and the 3 s before it) kept

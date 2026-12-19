@@ -144,6 +144,7 @@ type Dialogue struct {
 	capt      *audio.Capture
 	wake      *oww.Stream // openWakeWord, fed every frame while wakeHear (wake.engine: oww); under wakeMu
 	wakeMu    sync.Mutex  // wake, and one switch of the wake word at a time (setWake)
+	stops     *oww.Stops  // the interrupter set heard over her voice (dialog.wake.stops; nil: none loaded)
 	wantWord  wakeWord    // the word a persona set (SetWakeWord), for a listener made after it (under wakeMu)
 	wakeHear  atomic.Bool // wake hears the frames: its mode is in use
 	switching bool        // a setWake runs (under wakeMu)
@@ -185,7 +186,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	if len(cfg.Models.Vocab) > 0 {
 		log.Ev("ears_vocab_unused", map[string]any{"vocab": cfg.Models.Vocab}) // models.vocab: no longer sent (config.go)
 	}
-	n.Ears = &live.Ears{Open: open, Model: cfg.Models.Ears, Vocab: n.nameHints(namesOr(cfg.Dialog.Names)),
+	n.Ears = &live.Ears{Open: open, Model: cfg.Models.Ears, Vocab: n.nameHints(namesOr(cfg.Dialog.Names)), Languages: languages(cfg.Prefs, cfg),
 		Settle: 200 * time.Millisecond, FinalWait: 1500 * time.Millisecond, MaxAge: 8 * time.Minute, Log: log.Ev}
 	spk := audio.NewSpeaker(cfg.Audio.Out, 24000)
 	spk.Level = cfg.Audio.Level
@@ -223,6 +224,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	if t := localVoice(cfg.Prefs); t != nil {
 		n.Engine.SetLocal(t)
 	}
+	n.stops = n.loadStops(cfg, log.Ev)
 	n.wireHush(n.Engine, log.Ev)
 	if voice != nil {
 		voice.Out = n.Engine.MindEv
@@ -355,13 +357,17 @@ func (n *Dialogue) Run(ctx context.Context) error {
 	epIn := frames
 	// the wake word hears every frame, utterance or not (not while the mic is off); where the person may switch it on,
 	// the tap is there from the start, and hears while it is on (setWake)
-	tap := n.stream() != nil || n.wakeAvailable()
+	tap := n.stream() != nil || n.wakeAvailable() || n.stops != nil
 	if tap {
 		epIn = make(chan audio.Frame, 64)
 		go func(out chan<- audio.Frame) {
 			for f := range frames {
-				if s := n.stream(); s != nil && n.wakeHear.Load() && (!n.muted.Load() || n.remoteMic.Load()) {
+				hearing := !n.muted.Load() || n.remoteMic.Load()
+				if s := n.stream(); s != nil && n.wakeHear.Load() && hearing {
 					s.Hear(f.PCM)
+				}
+				if n.stops != nil && hearing && n.voicing() {
+					n.stops.Hear(f.PCM)
 				}
 				out <- f
 			}
@@ -422,12 +428,18 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 	if p.Bubble != 0 && (p.Bubble < 0.5 || p.Bubble > n.spk.MaxBubble()+1e-9) {
 		return old, fmt.Errorf("bubble: %v m (0.5 to %.1f)", p.Bubble, n.spk.MaxBubble())
 	}
+	if p.Language != old.Language && p.Language != "" && bcp47(p.Language) == "" {
+		return old, fmt.Errorf("language: %q (a BCP-47 tag, en-US)", p.Language)
+	}
 	if p.WakeWord != old.WakeWord && n.wakeAvailable() { // at once (setWake), not at her next start
 		if err := n.setWake(p.WakeWord); err != nil {
 			return old, err
 		}
 	}
 	n.prefs = p
+	if p.Language != old.Language && n.Ears != nil {
+		n.Ears.SetLanguages(languages(p, n.Cfg))
+	}
 	n.filterOn.Store(p.NoiseFilter)
 	if s := n.stream(); s != nil {
 		s.SetDump(n.dumpDir(p))
@@ -991,6 +1003,62 @@ func (n *Dialogue) prefWake(cfg *config.Config, ev func(string, map[string]any))
 		cfg.Dialog.AwakeFor = w.AsleepAfter
 	}
 	return sp
+}
+
+// loadStops: the interrupter set (dialog.wake.stops) over the wake word's shared models, whatever the wake word's
+// switch; nil when there is none, or it does not load (said: her stop is then the transcript's alone).
+func (n *Dialogue) loadStops(cfg *config.Config, ev func(string, map[string]any)) *oww.Stops {
+	w := cfg.Dialog.Wake
+	if w.Engine != "oww" || (len(w.Stops.Words) == 0 && !w.Stops.Name) || !oww.Available() {
+		return nil // none, or no ONNX runtime on this device (a 32-bit tablet's lean build): the transcript's alone
+	}
+	var models, says []string
+	for _, x := range w.Stops.Words {
+		models, says = append(models, cfg.Expand(x.Model)), append(says, x.Say)
+	}
+	if w.Stops.Name && w.Word != "" {
+		models, says = append(models, cfg.Expand(w.Word)), append(says, "") // "": her name (the engine's)
+	}
+	d, err := oww.NewWords(cfg.Expand(w.Model), models)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "stops: did not load (%v): a stop over her voice is the transcript's alone\n", err)
+		ev("stops_error", map[string]any{"err": err.Error()})
+		return nil
+	}
+	th := w.Stops.Threshold
+	if th <= 0 {
+		th = 0.5
+	}
+	labels := make([]string, len(models))
+	for i, m := range models {
+		labels[i] = strings.TrimSuffix(filepath.Base(m), ".onnx")
+	}
+	say := map[string]string{}
+	for i, l := range labels {
+		say[l] = says[i]
+	}
+	ev("stops_ready", map[string]any{"words": labels, "threshold": th})
+	st := oww.NewStops(d, labels, th, func(label string, score float32) {
+		ev("stop_heard", map[string]any{"word": label, "score": score})
+		s := say[label]
+		n.Engine.Ctl <- func(e *dialog.Engine) { e.StopWord(s) }
+	})
+	st.Peak = func(labels []string, peaks []float32, frames int) {
+		m := map[string]any{"frames": frames}
+		for i, l := range labels {
+			if i < len(peaks) {
+				m[l] = math.Round(float64(peaks[i])*1000) / 1000
+			}
+		}
+		ev("stops_peak", m)
+	}
+	return st
+}
+
+// voicing: her voice is playing or paused (a reply is under way on the speaker).
+func (n *Dialogue) voicing() bool {
+	_, written := n.spk.Position()
+	return written > 0
 }
 
 // stream: her openWakeWord stream (nil: none loaded).

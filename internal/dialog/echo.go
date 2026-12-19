@@ -201,7 +201,7 @@ func rewrites(hw, sw []string) bool {
 	count := func(ws []string) []string {
 		var out []string
 		for _, w := range ws {
-			if !filler[w] {
+			if !isFiller(w) {
 				out = append(out, w)
 			}
 		}
@@ -241,6 +241,23 @@ var filler = map[string]bool{"nina": true, "a": true, "an": true, "the": true, "
 	"hm": true, "huh": true, "aha": true, "ah": true, "ok": true, "okay": true, "right": true, "sure": true,
 	"see": true, "mam": true, "alright": true}
 
+// isFiller: a word that says nothing of the person's: a filler above, or a hum written as letters ("m", "M M M M",
+// "hmmm": the emulator, 2026-12-19, a hum over her as fifteen "M"s cut her)
+func isFiller(w string) bool {
+	if filler[w] {
+		return true
+	}
+	if w == "" {
+		return false
+	}
+	for _, r := range w {
+		if r != 'm' && r != 'h' {
+			return false
+		}
+	}
+	return true
+}
+
 // BargeIn decides from the novel words: two or more that are not filler, or one interrupter.
 func BargeIn(novel []string) bool {
 	n := 0
@@ -248,7 +265,7 @@ func BargeIn(novel []string) bool {
 		if interrupters[w] {
 			return true
 		}
-		if !filler[w] {
+		if !isFiller(w) {
 			n++
 		}
 	}

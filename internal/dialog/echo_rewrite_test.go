@@ -48,3 +48,17 @@ func TestSound(t *testing.T) {
 		}
 	}
 }
+
+// A hum written as letters ("M M M M…", "hmmm") is no word of the person's (the emulator, 2026-12-19: fifteen "M"s
+// over her cut her). CONTROL: a word with other letters ("ham", "mom") still is; and a real interrupter still cuts.
+func TestAHumWrittenAsLettersIsNoWords(t *testing.T) {
+	if BargeIn(Novel("M M M M M M M M M M M M M M M", "the leaves fall")) || BargeIn(Novel("Hmmm mmmm", "the leaves fall")) {
+		t.Fatal("a hum as letters cut her")
+	}
+	if !BargeIn(Novel("ham mom", "the leaves fall")) {
+		t.Fatal("CONTROL: two words with other letters did not cut")
+	}
+	if !BargeIn(Novel("M M stop", "the leaves fall")) {
+		t.Fatal("CONTROL: stop among the hum did not cut")
+	}
+}

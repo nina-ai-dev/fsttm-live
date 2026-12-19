@@ -70,10 +70,16 @@ type fakeSpk struct {
 	cuts    int
 	paused  bool
 	pauses  int
+	pos     [2]time.Duration // Position's heard and written (zero: half)
 }
 
-// Position: half her reply heard (a fake speaker plays nothing: Write counts it)
-func (f *fakeSpk) Position() (time.Duration, time.Duration) { return time.Second, 2 * time.Second }
+// Position: what a test set (pos), else half her reply heard (a fake speaker plays nothing: Write counts it)
+func (f *fakeSpk) Position() (time.Duration, time.Duration) {
+	if f.pos[1] > 0 {
+		return f.pos[0], f.pos[1]
+	}
+	return time.Second, 2 * time.Second
+}
 
 func (f *fakeSpk) Pause(on bool) {
 	if on && !f.paused {
@@ -603,6 +609,10 @@ func TestBargePause(t *testing.T) {
 	seq := r.e.seq
 	r.e.onVad(audio.Event{Kind: audio.End})
 	r.e.onHeard(live.Heard{Seq: seq, Text: "its closest point", Final: true})
+	if !r.spk.paused || !r.has("barge_hold") || r.has("barge_resume") {
+		t.Fatal("her own echo's final did not hold her paused till the bound (a late transcript may follow)")
+	}
+	r.e.unduck(seq, "timeout") // the bound after the end (its timer)
 	if r.spk.paused || !r.has("barge_resume") || r.spk.cuts != 0 || len(r.mind.turns) != 1 {
 		t.Fatalf("not resumed after her own echo (cuts %d, turns %v)", r.spk.cuts, r.mind.turns)
 	}
@@ -612,6 +622,7 @@ func TestBargePause(t *testing.T) {
 	seq = r.e.seq
 	r.e.onVad(audio.Event{Kind: audio.End})
 	r.e.onHeard(live.Heard{Seq: seq, Text: "", Final: true})
+	r.e.unduck(seq, "timeout")
 	if r.spk.paused || r.spk.cuts != 0 || len(r.mind.turns) != 1 {
 		t.Fatalf("a wordless sound did not let her go on (paused %v, cuts %d, turns %v)", r.spk.paused, r.spk.cuts, r.mind.turns)
 	}
@@ -2045,7 +2056,123 @@ func TestWhilePausedOnlyHerLastWordsAreEcho(t *testing.T) {
 	seq = r.e.seq
 	r.e.onVad(audio.Event{Kind: audio.End})
 	r.e.onHeard(live.Heard{Seq: seq, Text: "watching the sea and the ships", Final: true})
+	r.e.unduck(seq, "timeout")
 	if r.spk.cuts != 0 || r.spk.paused || len(r.mind.turns) != 1 {
 		t.Fatalf("her own last words taken: cuts %d, paused %v, turns %v", r.spk.cuts, r.spk.paused, r.mind.turns)
+	}
+}
+
+// A stop word heard on the device over her voice (StopWord) ends it at once, and the person's turn is the word when
+// the transcript lost it (the Pixel, 2026-12-19: "Stop" over her came back as Hindi "yes" and she resumed), the
+// transcript's when it holds new words; with no utterance under way the word is the turn at once. CONTROLs: not
+// speaking, nothing; her own word just heard (she says "wait"), her echo: nothing.
+func TestAStopWordOnTheDeviceEndsHerVoice(t *testing.T) {
+	said := "First mix the flour and the water, then knead the dough and wait an hour for it to rise in a warm place."
+	start := func() *rig {
+		r := newRig(t, Config{})
+		r.utter("Nina, how is bread made?")
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: said})
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindAudio, PCM: make([]byte, 4800)})
+		r.e.firstT = time.Now().Add(-time.Second)
+		return r
+	}
+	// over her, an utterance under way; the transcript in another language
+	r := start()
+	r.spk.pos = [2]time.Duration{time.Second, 4 * time.Second} // early in her reply: "wait" is still ahead
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	seq := r.e.seq
+	r.e.StopWord("Stop.")
+	if r.spk.cuts != 1 || !r.has("stop_word") {
+		t.Fatalf("her voice not ended at the stop word: cuts %d", r.spk.cuts)
+	}
+	r.e.onVad(audio.Event{Kind: audio.End})
+	r.e.onHeard(live.Heard{Seq: seq, Text: "हां।", Final: true})
+	if n := len(r.mind.turns); n != 2 || !strings.HasSuffix(r.mind.turns[1], "\nStop.") {
+		t.Fatalf("the turn: %q", r.mind.turns)
+	}
+	// the person said more: the transcript's words
+	r = start()
+	r.spk.pos = [2]time.Duration{time.Second, 4 * time.Second}
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	seq = r.e.seq
+	r.e.StopWord("Stop.")
+	r.e.onVad(audio.Event{Kind: audio.End})
+	r.e.onHeard(live.Heard{Seq: seq, Text: "Stop, what time is it?", Final: true})
+	if n := len(r.mind.turns); n != 2 || !strings.Contains(r.mind.turns[1], "time") {
+		t.Fatalf("the person's words lost: %q", r.mind.turns)
+	}
+	// no utterance under way (the voice detector did not open): the word at once
+	r = start()
+	r.spk.pos = [2]time.Duration{time.Second, 4 * time.Second}
+	r.e.StopWord("Stop.")
+	if r.spk.cuts != 1 || len(r.mind.turns) != 2 || !strings.HasSuffix(r.mind.turns[1], "\nStop.") {
+		t.Fatalf("no utterance: cuts %d, turns %q", r.spk.cuts, r.mind.turns)
+	}
+	// CONTROL: her own "wait", just heard (late in her reply)
+	r = start()
+	r.spk.pos = [2]time.Duration{3 * time.Second, 4 * time.Second}
+	r.e.StopWord("Wait.")
+	if r.spk.cuts != 0 || len(r.mind.turns) != 1 || !r.has("stop_word_echo") {
+		t.Fatalf("her own word stopped her: cuts %d, turns %q", r.spk.cuts, r.mind.turns)
+	}
+	// CONTROL: she is not speaking
+	r = newRig(t, Config{})
+	r.e.StopWord("Stop.")
+	if r.spk.cuts != 0 || len(r.mind.turns) != 0 || !r.has("stop_word_idle") {
+		t.Fatalf("not speaking: cuts %d, turns %q", r.spk.cuts, r.mind.turns)
+	}
+}
+
+// While she is paused for an utterance, one word of the person's in its final is their turn ("How is it?" over her,
+// the Pixel, 2026-12-19: she went on); a final with none holds her paused till the bound after its end, and a late
+// transcript with words in that time is the person's turn (the Pixel: "What time is it?" came back empty first).
+// CONTROLs: a hum written "Mmm." holds her as no words; a late transcript of her own words still lets her go on; and
+// after the bound, nothing late is taken.
+func TestPausedSheWaitsForThePersonsWords(t *testing.T) {
+	said := "The moon is reaching perigee today, its closest point to Earth, and it will look a little larger tonight."
+	start := func() (*rig, int) {
+		r := newRig(t, Config{})
+		r.utter("Nina, tell me about the moon.")
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: said})
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindAudio, PCM: make([]byte, 4800)})
+		r.e.firstT = time.Now().Add(-time.Second)
+		r.e.onVad(audio.Event{Kind: audio.Start})
+		r.e.onVad(audio.Event{Kind: audio.Barge})
+		seq := r.e.seq
+		r.e.onVad(audio.Event{Kind: audio.End})
+		return r, seq
+	}
+	r, seq := start()
+	r.e.onHeard(live.Heard{Seq: seq, Text: "How is it?", Final: true})
+	if r.spk.cuts != 1 || len(r.mind.turns) != 2 || !strings.HasSuffix(r.mind.turns[1], "How is it?") {
+		t.Fatalf("one word of theirs, paused: cuts %d, turns %q", r.spk.cuts, r.mind.turns)
+	}
+	r, seq = start()
+	r.e.onHeard(live.Heard{Seq: seq, Text: "", Final: true})
+	if !r.spk.paused || r.spk.cuts != 0 {
+		t.Fatalf("an empty final did not hold her: paused %v, cuts %d", r.spk.paused, r.spk.cuts)
+	}
+	r.e.onHeard(live.Heard{Seq: seq, Text: "What time is it?", Final: true, Late: true})
+	if r.spk.cuts != 1 || len(r.mind.turns) != 2 || !strings.HasSuffix(r.mind.turns[1], "What time is it?") || !r.has("late_barge") {
+		t.Fatalf("the late words: cuts %d, turns %q", r.spk.cuts, r.mind.turns)
+	}
+	// CONTROL: a hum written as a backchannel ("Mmm."): no word of theirs, she stays paused (and goes on at the bound)
+	r, seq = start()
+	r.e.onHeard(live.Heard{Seq: seq, Text: "Mmm.", Final: true})
+	if r.spk.cuts != 0 || !r.spk.paused || len(r.mind.turns) != 1 {
+		t.Fatalf("a hum taken: cuts %d, paused %v, turns %q", r.spk.cuts, r.spk.paused, r.mind.turns)
+	}
+	// CONTROL: late, her own words
+	r, seq = start()
+	r.e.onHeard(live.Heard{Seq: seq, Text: "", Final: true})
+	r.e.onHeard(live.Heard{Seq: seq, Text: "its closest point to Earth", Final: true, Late: true})
+	if r.spk.cuts != 0 || !r.spk.paused || len(r.mind.turns) != 1 {
+		t.Fatalf("her own late words taken: cuts %d, paused %v", r.spk.cuts, r.spk.paused)
+	}
+	// CONTROL: after the bound she goes on, and a later transcript is not taken
+	r.e.unduck(seq, "timeout")
+	r.e.onHeard(live.Heard{Seq: seq, Text: "What time is it?", Final: true, Late: true})
+	if r.spk.paused || r.spk.cuts != 0 || len(r.mind.turns) != 1 {
+		t.Fatalf("taken after the bound: paused %v, cuts %d, turns %q", r.spk.paused, r.spk.cuts, r.mind.turns)
 	}
 }

@@ -282,6 +282,7 @@ type Engine struct {
 	// stopHeard: utterances whose interim words were a stop for the program audio ("Nina, stop"): their final says
 	// so even when its transcript lost the words
 	stopHeard map[int]bool
+	stopSaid  map[int]string // seq → the stop word heard on the device over her voice in that utterance (StopWord)
 
 	// the reply
 	replying bool // a turn is out to the mind and its reply not yet played
@@ -663,6 +664,17 @@ func (e *Engine) onHeard(h live.Heard) {
 	e.Log("heard", map[string]any{"seq": h.Seq, "text": h.Text, "late": h.Late, "after_end_ms": since.Milliseconds(),
 		"tentative": e.tent[h.Seq], "interim": h.Interim})
 	if h.Late {
+		if novel := Novel(h.Text, e.echoSaid(h.Seq)); h.Seq == e.duckSeq && e.pausedWords(novel) {
+			// she is still paused for it (barge_hold) and its words came late: the person's turn
+			said := e.echoSaid(h.Seq)
+			e.takeBarge(h.Seq, h.Text, novel)
+			if e.duckSeq == 0 {
+				if rest := StripEcho(h.Text, said); rest != "" {
+					e.Log("late_barge", map[string]any{"seq": h.Seq, "heard": h.Text, "kept": rest})
+					e.dispatch(rest, false)
+				}
+			}
+		}
 		return // the turn was taken (or dropped) on the final; logged for the measurements
 	}
 	if h.Seq == e.interimSeq {
@@ -680,7 +692,11 @@ func (e *Engine) onHeard(h live.Heard) {
 	lone := e.lone[h.Seq]
 	delete(e.lone, h.Seq) // the first final decides, with words or without: a second one is no second call
 	if e.tent[h.Seq] {
-		e.checkBarge(h.Seq, h.Text)
+		if novel := Novel(h.Text, e.echoSaid(h.Seq)); h.Seq == e.duckSeq && !e.bargeIn(novel) && e.pausedWords(novel) {
+			e.takeBarge(h.Seq, h.Text, novel)
+		} else {
+			e.checkBarge(h.Seq, h.Text)
+		}
 		if e.tent[h.Seq] {
 			delete(e.tent, h.Seq)
 			out := e.outlast[h.Seq]
@@ -696,6 +712,12 @@ func (e *Engine) onHeard(h live.Heard) {
 				return
 			}
 			e.Log("echo", map[string]any{"seq": h.Seq, "text": h.Text})
+			if h.Seq == e.duckSeq && !e.uttEnd.IsZero() && time.Since(e.uttEnd) < pauseAfterEnd {
+				// no words of the person's yet: she stays paused till the bound after its end (its timer), for a late
+				// transcript (the Pixel, 2026-12-19: she resumed on the first, empty one, ~1.5 s after the end)
+				e.Log("barge_hold", map[string]any{"seq": h.Seq, "left_ms": (pauseAfterEnd - time.Since(e.uttEnd)).Milliseconds()})
+				return
+			}
 			e.unduck(h.Seq, "echo")
 			return
 		}
@@ -729,6 +751,15 @@ func (e *Engine) onHeard(h live.Heard) {
 			e.after = strings.TrimSpace(e.after + " " + text)
 			e.Log("bare_rest_queued", map[string]any{"seq": h.Seq, "text": text})
 			return
+		}
+	}
+	if say, ok := e.stopSaid[h.Seq]; ok {
+		// a stop word heard over her on the device (StopWord): the transcript's words if they are new, else the word
+		delete(e.stopSaid, h.Seq)
+		if !e.bargeIn(Novel(text, e.echoOf[h.Seq])) {
+			delete(e.echoOf, h.Seq)
+			e.Log("stop_word_turn", map[string]any{"seq": h.Seq, "heard": text, "say": say})
+			text = say
 		}
 	}
 	if said, ok := e.echoOf[h.Seq]; ok {
@@ -971,6 +1002,23 @@ func (e *Engine) checkBarge(seq int, text string) {
 	if !e.bargeIn(novel) {
 		return
 	}
+	e.takeBarge(seq, text, novel)
+}
+
+// pausedWords: the final words of an utterance she is paused for say something of the person's: one word of theirs
+// is enough (not hers, not a filler; the user, 2026-12-19: "When it's recognized as word, it goes straight to her";
+// on the Pixel a question over her came back as "How is it?", and she went on). Two are needed while she speaks on.
+func (e *Engine) pausedWords(novel []string) bool {
+	for _, w := range novel {
+		if !isFiller(w) && !e.nameWords[w] {
+			return true
+		}
+	}
+	return false
+}
+
+// takeBarge: words over her voice are the person's: her voice ends (cut, or the paused voice dropped), the floor theirs.
+func (e *Engine) takeBarge(seq int, text string, novel []string) {
 	if named, _ := e.Attn.MatchWake(text); e.program && !named { // words over hers while a song plays: its, maybe
 		return
 	}
@@ -991,9 +1039,6 @@ func (e *Engine) checkBarge(seq int, text string) {
 	}
 }
 
-// cut is the local barge-in: the speaker stops now, the rest of the turn is dropped, the floor
-// goes to the person (SYSTEM →(K,G) BOTHs →(R,K) USER), and the next turn tells the mind
-// what was heard of its reply.
 // pauseTailWords, pauseAheadWords: how much of her, about the pause, can be in the person's utterance as her echo:
 // about four seconds of her speech before it (the detector's pre-roll and the moment before the onset), and a few words
 // past the speaker's reckoning of what was heard (its position is an estimate, the words' timing a proportion).
@@ -1029,6 +1074,72 @@ func (e *Engine) echoSaid(seq int) string {
 	return e.said.String() + " " + e.prevSaid
 }
 
+// StopWord: a word of the interrupter set heard on the device over her voice (her keyword spotter: say is the turn it
+// means, "Stop."). While she speaks or is paused it ends her voice at once, the barge-in's taken path, without waiting
+// for the transcript (the user, 2026-12-19: "the stop command is weak"; on the Pixel a "Stop" over her came back as
+// Hindi "yes", and she resumed). The utterance under way, or ended and not yet transcribed, is the stop's: its final
+// decides the words if they are new (the person said more), else the turn is say (StopWord's mark, read in onHeard).
+// No utterance: say is the person's turn at once. Her own word, heard as she said it, is her echo (nothing done).
+func (e *Engine) StopWord(say string) {
+	if say == "" { // her name (the stop set's own word for her)
+		say = e.nameWord() + "."
+	}
+	if !e.replying && e.duckSeq == 0 {
+		e.Log("stop_word_idle", map[string]any{"say": say})
+		return
+	}
+	tail := e.heardTail()
+	if e.duckSeq != 0 && e.pauseTail != "" {
+		tail = e.pauseTail
+	}
+	if tail == "" {
+		tail = e.said.String()
+	}
+	if Novel(say, tail) == nil && len(words(say)) > 0 && hasAll(words(tail), words(say)) {
+		e.Log("stop_word_echo", map[string]any{"say": say})
+		return
+	}
+	seq := e.seq
+	pending := e.open || e.tent[seq]
+	e.Log("stop_word", map[string]any{"say": say, "seq": seq, "pending": pending, "replying": e.replying})
+	if pending {
+		delete(e.tent, seq)
+		e.echoOf[seq] = e.said.String() + " " + e.prevSaid
+		if e.stopSaid == nil {
+			e.stopSaid = map[int]string{}
+		}
+		e.stopSaid[seq] = say
+	}
+	if e.replying {
+		e.cut()
+	} else {
+		e.duckSeq = 0
+		e.spk.Cut()
+	}
+	switch {
+	case !pending:
+		e.dispatch(say, false)
+	case e.open:
+		_ = e.Turn.UserAction('G')
+	default:
+		_ = e.Turn.UserAction('R')
+	}
+}
+
+// hasAll: every word of want is in have.
+func hasAll(have, want []string) bool {
+	in := map[string]bool{}
+	for _, w := range have {
+		in[w] = true
+	}
+	for _, w := range want {
+		if !in[w] {
+			return false
+		}
+	}
+	return true
+}
+
 // unduck: she goes on from where she stopped, after a pause for seq that was not a barge-in (no words, her own echo, or
 // the pause's bound): the free floor again, her narration where it was.
 func (e *Engine) unduck(seq int, why string) {
@@ -1042,6 +1153,9 @@ func (e *Engine) unduck(seq int, why string) {
 	}
 }
 
+// cut is the local barge-in: the speaker stops now, the rest of the turn is dropped, the floor
+// goes to the person (SYSTEM →(K,G) BOTHs →(R,K) USER), and the next turn tells the mind
+// what was heard of its reply.
 func (e *Engine) cut() {
 	e.duckSeq = 0
 	heard, written := e.spk.Cut()
