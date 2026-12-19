@@ -313,17 +313,19 @@ func (o *remoteOut) end() {
 }
 
 type localOut struct {
-	s    *Speaker
-	mu   sync.Mutex
+	s *Speaker
+	// device: the speaker's Device when the reply opened, read under the caller's lock (open runs under Write's s.mu):
+	// start never takes s.mu itself, so the first chunk's start under Write's lock does not wait on it for good
+	// (2026-12-19: start re-locked s.mu to read Device and her engine's loop hung at her narrator's first chunk)
+	device string
+	mu     sync.Mutex
 	cmd  *exec.Cmd
 	w    io.WriteCloser
 	fail bool // the player could not be started
 }
 
 func (o *localOut) start() error {
-	o.s.mu.Lock()
-	device := o.s.Device
-	o.s.mu.Unlock()
+	device := o.device
 	var cmd *exec.Cmd
 	if sink, ok := strings.CutPrefix(device, "pulse:"); ok { // a PulseAudio sink, e.g. an echo canceller's
 		cmd = exec.Command("pacat", "-d", sink, "--rate="+strconv.Itoa(o.s.Rate), "--channels=1", "--format=s16le", "--latency-msec=60")
@@ -405,11 +407,12 @@ func (s *Speaker) openRemote(sink func([]byte)) *reply {
 	return r
 }
 
+// open: the reply's player, under s.mu (Write holds it).
 func (s *Speaker) open() *reply {
 	if s.sink != nil {
 		return s.openRemote(s.sink)
 	}
-	o := &localOut{s: s}
+	o := &localOut{s: s, device: s.Device} // under the caller's s.mu
 	if err := o.start(); err != nil {
 		s.Done <- false
 		return nil
