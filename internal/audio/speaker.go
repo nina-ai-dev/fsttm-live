@@ -570,6 +570,29 @@ func (s *Speaker) Pause(on bool) {
 	r.wmu.Unlock()
 }
 
+// Position is how much of the reply playing has been heard, and how much written to it (0, 0: none playing).
+func (s *Speaker) Position() (heard, written time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur == nil {
+		return 0, 0
+	}
+	return s.position(s.cur)
+}
+
+// position: Position's, under s.mu.
+func (s *Speaker) position(r *reply) (heard, written time.Duration) {
+	written = time.Duration(r.written/2) * time.Second / time.Duration(s.Rate)
+	heard = min(time.Since(r.start), written)
+	if !r.base.IsZero() { // where it is heard: underruns and pauses taken out
+		heard = min(r.at, max(0, time.Since(r.base)))
+		if r.paused {
+			heard = r.at
+		}
+	}
+	return heard, written
+}
+
 // Paused reports whether her voice is paused.
 func (s *Speaker) Paused() bool {
 	s.mu.Lock()
@@ -648,14 +671,7 @@ func (s *Speaker) Cut() (heard, written time.Duration) {
 	if r == nil {
 		return 0, 0
 	}
-	written = time.Duration(r.written/2) * time.Second / time.Duration(s.Rate)
-	heard = min(time.Since(r.start), written)
-	if !r.base.IsZero() { // where it is heard: underruns and pauses taken out
-		heard = min(r.at, max(0, time.Since(r.base)))
-		if r.paused {
-			heard = r.at
-		}
-	}
+	heard, written = s.position(r)
 	r.cut = true
 	if r.paused {
 		r.paused = false

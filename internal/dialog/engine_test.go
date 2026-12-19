@@ -72,6 +72,9 @@ type fakeSpk struct {
 	pauses  int
 }
 
+// Position: half her reply heard (a fake speaker plays nothing: Write counts it)
+func (f *fakeSpk) Position() (time.Duration, time.Duration) { return time.Second, 2 * time.Second }
+
 func (f *fakeSpk) Pause(on bool) {
 	if on && !f.paused {
 		f.pauses++
@@ -2009,5 +2012,40 @@ func TestAWithdrawnNoteIsNeverSaidOrKnownAfter(t *testing.T) {
 	r2.e.Withdraw("ask:3")
 	if _, still := km.keyed["ask:3"]; still || len(km.context) != 1 {
 		t.Fatalf("CONTROL: the keyed line gone, the plain one kept: keyed %v, context %v", km.keyed, km.context)
+	}
+}
+
+// While she is paused for it, the person's utterance holds of her only the moment before the pause: their words are
+// judged against her words heard last, not her whole reply (the emulator, 2026-12-19: "What time is it?" over her
+// paused voice taken for her echo of "what" and "time" earlier in her reply; she went on). CONTROL: her own last words
+// said while paused are her echo still (she goes on); and not paused, all she said stands as before.
+func TestWhilePausedOnlyHerLastWordsAreEcho(t *testing.T) {
+	said := "What a time it was for the old keeper. He had been there for years, watching the sea and the ships go by, " +
+		"and every night he climbed the stairs to light the lamp at the top of the tower."
+	start := func() *rig {
+		r := newRig(t, Config{})
+		r.utter("Nina, tell me a story.")
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindSaid, Text: said})
+		r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindAudio, PCM: make([]byte, 4800)})
+		r.e.firstT = time.Now().Add(-time.Second)
+		r.e.onVad(audio.Event{Kind: audio.Start})
+		return r
+	}
+	r := start()
+	r.e.onVad(audio.Event{Kind: audio.Barge})
+	seq := r.e.seq
+	r.e.onVad(audio.Event{Kind: audio.End})
+	r.e.onHeard(live.Heard{Seq: seq, Text: "What time is it?", Final: true})
+	if r.spk.cuts != 1 || len(r.mind.turns) != 2 || !strings.Contains(r.mind.turns[1], "time") {
+		t.Fatalf("the person's question over her pause not taken: cuts %d, turns %v", r.spk.cuts, r.mind.turns)
+	}
+	// CONTROL: her words heard last before the pause (half her reply: "... the sea and the ships go by"), said again
+	r = start()
+	r.e.onVad(audio.Event{Kind: audio.Barge})
+	seq = r.e.seq
+	r.e.onVad(audio.Event{Kind: audio.End})
+	r.e.onHeard(live.Heard{Seq: seq, Text: "watching the sea and the ships", Final: true})
+	if r.spk.cuts != 0 || r.spk.paused || len(r.mind.turns) != 1 {
+		t.Fatalf("her own last words taken: cuts %d, paused %v, turns %v", r.spk.cuts, r.spk.paused, r.mind.turns)
 	}
 }

@@ -366,6 +366,7 @@ type Engine struct {
 	speaking  atomic.Int64    // unix ms when the current reply's audio started, 0 if none
 	duckSeq   int             // the utterance her voice is paused for (Barge), 0 none
 	pausedAt  time.Time       // when it was paused
+	pauseTail string          // her words heard last before the pause: all of her that can be in that utterance
 	name      string          // the persona's name now (SetNames; "": bareName)
 	nameWords map[string]bool // its words, lower case: filler in a barge-in (bargeIn)
 }
@@ -554,7 +555,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		// person alone; no words, and she goes on from where she stopped (resume); words, and they are her next turn
 		if p, ok := e.spk.(interface{ Pause(bool) }); ok && e.open && e.tent[e.seq] && e.speaking.Load() != 0 && e.duckSeq == 0 {
 			p.Pause(true)
-			e.duckSeq, e.pausedAt = e.seq, time.Now()
+			e.duckSeq, e.pausedAt, e.pauseTail = e.seq, time.Now(), e.heardTail()
 			e.Log("barge_pause", map[string]any{"seq": e.seq, "ref": ev.Ref})
 			seq := e.seq
 			time.AfterFunc(maxPause, func() { e.Ctl <- func(e *Engine) { e.unduck(seq, "bound") } })
@@ -684,7 +685,7 @@ func (e *Engine) onHeard(h live.Heard) {
 			delete(e.tent, h.Seq)
 			out := e.outlast[h.Seq]
 			delete(e.outlast, h.Seq)
-			said := e.said.String() + " " + e.prevSaid
+			said := e.echoSaid(h.Seq)
 			// over her "Yes?" to her name alone, the radio playing: new words are what the name was for
 			woken := e.program && e.wakeAsk && e.bargeIn(Novel(h.Text, said))
 			if rest := StripEcho(h.Text, said); (out || woken) && rest != "" {
@@ -966,7 +967,7 @@ var greeting = map[string]bool{"hey": true, "hi": true, "hello": true, "ok": tru
 
 // checkBarge: words in a tentative utterance that Nina is not saying are the person's.
 func (e *Engine) checkBarge(seq int, text string) {
-	novel := Novel(text, e.said.String()+" "+e.prevSaid)
+	novel := Novel(text, e.echoSaid(seq))
 	if !e.bargeIn(novel) {
 		return
 	}
@@ -993,6 +994,41 @@ func (e *Engine) checkBarge(seq int, text string) {
 // cut is the local barge-in: the speaker stops now, the rest of the turn is dropped, the floor
 // goes to the person (SYSTEM →(K,G) BOTHs →(R,K) USER), and the next turn tells the mind
 // what was heard of its reply.
+// pauseTailWords, pauseAheadWords: how much of her, about the pause, can be in the person's utterance as her echo:
+// about four seconds of her speech before it (the detector's pre-roll and the moment before the onset), and a few words
+// past the speaker's reckoning of what was heard (its position is an estimate, the words' timing a proportion).
+const pauseTailWords, pauseAheadWords = 12, 6
+
+// heardTail: her words about the moment she was paused (the speaker's position in her reply, as HeardPart reads it);
+// "" when it cannot be told (then all she said stands, as before).
+func (e *Engine) heardTail() string {
+	sp, ok := e.spk.(interface {
+		Position() (time.Duration, time.Duration)
+	})
+	if !ok {
+		return ""
+	}
+	heard, written := sp.Position()
+	if written <= 0 {
+		return ""
+	}
+	said := strings.TrimSpace(e.said.String())
+	at := len(strings.Fields(strings.TrimSuffix(HeardPart(said, heard.Seconds()/written.Seconds()), " …")))
+	w := strings.Fields(said)
+	at = min(at, len(w))
+	return strings.Join(w[max(0, at-pauseTailWords):min(len(w), at+pauseAheadWords)], " ")
+}
+
+// echoSaid: what of her can be echo in utterance seq: while she is paused for it, only her words heard just before the
+// pause (she is silent since: the emulator, 2026-12-19, "What time is it?" said over her paused voice was taken for her
+// echo of "what" and "time" earlier in her reply, and she went on); else all she said in this reply and the last.
+func (e *Engine) echoSaid(seq int) string {
+	if seq == e.duckSeq && e.pauseTail != "" {
+		return e.pauseTail
+	}
+	return e.said.String() + " " + e.prevSaid
+}
+
 // unduck: she goes on from where she stopped, after a pause for seq that was not a barge-in (no words, her own echo, or
 // the pause's bound): the free floor again, her narration where it was.
 func (e *Engine) unduck(seq int, why string) {
