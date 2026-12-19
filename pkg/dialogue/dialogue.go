@@ -1209,3 +1209,14 @@ func (n *Dialogue) wordNow(cfg *config.Config) (word string, th float32, label s
 	}
 	return cfg.Expand(w.Word), w.Threshold, w.Label, false
 }
+
+// SetClock: the day and time her turns are told (their NOW line), when the host's clock is not the machine's (a
+// harness's simulated day: her voice was told the machine's day and the host's at once, and put "tomorrow" on the
+// machine's); nil: the machine's. Her timing keeps the machine's clock. Set before her voice starts: one clock for
+// the process, as its host has one.
+func SetClock(now func() time.Time) {
+	if now == nil {
+		now = time.Now
+	}
+	live.Clock = now
+}

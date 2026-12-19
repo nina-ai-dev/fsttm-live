@@ -155,7 +155,7 @@ func (m *TextMind) Turn(ctx context.Context, text string) (int, error) {
 	work, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	activity := &textTurn{cancel: cancel, history: m.history}
 	m.activity[id] = activity
-	user := "NOW (the local time, for you; say it only when it is asked for or needed): " + Now().Format("Monday, 2 January 2006, 15:04:05")
+	user := nowLine()
 	if len(m.ctxq) > 0 {
 		var ls []string
 		for _, c := range m.ctxq {

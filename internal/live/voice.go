@@ -52,8 +52,19 @@ type voiceSession interface {
 	Close() error
 }
 
-// Now is the clock her turns carry (a test sets it).
+// Now is the clock her timing reads (a test sets it).
 var Now = time.Now
+
+// Clock is the day and time her turns carry (NOW): the machine's, or a host's own (dialogue.SetClock: a harness's
+// simulated day). Apart from Now: a host's clock may jump (a harness's world loaded), and her timing must not.
+var Clock = time.Now
+
+// nowLine: the NOW line every turn of hers starts with (2026-11-26, pero: "what time is it?" was a web search
+// answered in UTC). One clock with the host's: a harness's day told as the machine's had her put "tomorrow" on
+// the machine's (2026-12-19).
+func nowLine() string {
+	return "NOW (the local time, for you; say it only when it is asked for or needed): " + Clock().Format("Monday, 2 January 2006, 15:04:05")
+}
 
 // Voice is the voice+mind: a native-audio Live session given text turns only (what the ears
 // heard and our attention passed, or a NOTE from SOURCES). Every event carries the id of the
@@ -267,7 +278,7 @@ func (v *Voice) Turn(ctx context.Context, text string) (int, error) {
 	turns := []*genai.Content{}
 	// the clock, with every turn: she had none (2026-11-26, pero: "what time is it?" was a web
 	// search answered in UTC; a timer's time left reckoned wrong)
-	now := "NOW (the local time, for you; say it only when it is asked for or needed): " + Now().Format("Monday, 2 January 2006, 15:04:05")
+	now := nowLine()
 	if len(v.ctxq) > 0 {
 		// silent context: what the home's systems reported meanwhile, ahead of the turn
 		var ls []string
