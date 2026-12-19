@@ -13,6 +13,7 @@ package dialog
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -40,6 +41,11 @@ type Mind interface {
 
 // Models with tools decide deadlines atomically with dispatch and result delivery.
 // A zero reply budget leaves only the tool deadline active.
+// keyedMind: a mind whose silent lines have keys (one per key, the newest; an empty line drops it).
+type keyedMind interface {
+	ContextKey(key, line string)
+}
+
 type expiringMind interface {
 	Expire(turn int, sent time.Time, budget time.Duration) (waited time.Duration, expired bool)
 }
@@ -111,6 +117,10 @@ type Note struct {
 	// Ask: a question the host puts to the person now (a choice it holds open for their answer): speech to them, not
 	// narration, so the narration knob (off included) never filters it. The rule for asleep holds as for any note.
 	Ask bool
+	// Key: the host's handle on it ("": none). Withdraw(key) takes it back while it waits, after a turn that did not
+	// deliver it (it would be retried), and as the silent line it became when filtered: what it said is over (a
+	// question answered another way), so it is never said or known after.
+	Key string
 }
 
 type Config struct {
@@ -1415,11 +1425,32 @@ func (e *Engine) onNote(n Note) {
 	knob := !n.Ask && (e.cfg.Knob == Off || n.Level < Urgent && n.Level < e.cfg.Knob) // a question is not narration
 	if knob || n.Level < Urgent && !e.Attn.Awake() && !n.Asleep {
 		e.Log("note_filtered", map[string]any{"level": n.Level.String(), "text": n.Text, "awake": e.Attn.Awake(), "asleep_mark": n.Asleep, "ask": n.Ask})
-		e.mind.Context(n.Text) // not spoken, still known
+		if km, ok := e.mind.(keyedMind); ok && n.Key != "" {
+			km.ContextKey(n.Key, n.Text) // not spoken, still known, until it is withdrawn
+		} else {
+			e.mind.Context(n.Text) // not spoken, still known
+		}
 		return
 	}
 	e.pending = append(e.pending, n)
 	e.Log("note_queued", map[string]any{"level": n.Level.String(), "text": n.Text, "asleep_mark": n.Asleep, "awake": e.Attn.Awake()})
+}
+
+// Withdraw takes back the notes with the host's key (Note.Key): those waiting, those of a turn that would be retried
+// (one being said goes on, and is not said again), and the silent line one became when filtered.
+func (e *Engine) Withdraw(key string) {
+	if key == "" {
+		return
+	}
+	keep := func(ns []Note) []Note {
+		return slices.DeleteFunc(ns, func(n Note) bool { return n.Key == key })
+	}
+	before := len(e.pending) + len(e.notesInTurn)
+	e.pending, e.notesInTurn = keep(e.pending), keep(e.notesInTurn)
+	if km, ok := e.mind.(keyedMind); ok {
+		km.ContextKey(key, "")
+	}
+	e.Log("note_withdrawn", map[string]any{"key": key, "notes": before - len(e.pending) - len(e.notesInTurn)})
 }
 
 // tryNote: a NOTE takes a free floor (transition 5, G from FREE), never the person's. An

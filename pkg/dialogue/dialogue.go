@@ -881,6 +881,23 @@ func (n *Dialogue) Note(level, text string) error {
 	return nil
 }
 
+// NoteKey is Note with the host's handle on it: Withdraw(key) takes it back while it waits, or would be retried, and
+// as the silent line it became when filtered (a question the person answered another way: never said or known after).
+func (n *Dialogue) NoteKey(key, level, text string) error {
+	note, ok := dialog.ParseNote(level)
+	if !ok || note.Level == dialog.Off || text == "" {
+		return fmt.Errorf("note: level info, important or urgent (+asleep, +ask), and a text")
+	}
+	note.Text, note.Key = text, key
+	n.Engine.Notes <- note
+	return nil
+}
+
+// Withdraw takes back the notes given with key (NoteKey), in the dialog's goroutine.
+func (n *Dialogue) Withdraw(key string) {
+	n.Engine.Ctl <- func(e *dialog.Engine) { e.Withdraw(key) }
+}
+
 // sampleLine: what she says for the bubble's replay when she has said nothing yet
 const sampleLine = "This is how loud I am from here. Is it comfortable?"
 

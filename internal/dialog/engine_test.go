@@ -1948,3 +1948,47 @@ func TestAQuietCallLeftUnsaidIsNotFollowedUp(t *testing.T) {
 		t.Errorf("CONTROL: a silence not by right was told as right: %q", r.mind.context[told:])
 	}
 }
+
+// keyedFakeMind: a mind whose silent lines have keys, as the text mind's do.
+type keyedFakeMind struct {
+	fakeMind
+	keyed map[string]string
+}
+
+func (f *keyedFakeMind) ContextKey(key, line string) {
+	if line == "" {
+		delete(f.keyed, key)
+		return
+	}
+	f.keyed[key] = line
+}
+
+// A host's note with its key is taken back by Withdraw: waiting, after a turn the person cut (it would be retried:
+// the question they answered while she asked it came back later, claudia's addendum 2), and as the silent line it
+// became when filtered. CONTROLs: a note with another key, and one with none, stay.
+func TestAWithdrawnNoteIsNeverSaidOrKnownAfter(t *testing.T) {
+	r := newRig(t, Config{Spoken: true, ReplyTimeout: time.Second})
+	ask := Note{Level: Urgent, Ask: true, Text: "Before the invented step, ask the person now.", Key: "ask:1"}
+	other := Note{Level: Urgent, Text: "The tea timer is up.", Key: "ring:2"}
+	r.e.onNote(ask)
+	r.e.tryNote()
+	r.e.cut() // the person spoke over it: back in the queue, to be said again
+	r.e.onNote(other)
+	r.e.Withdraw("ask:1")
+	if len(r.e.pending) != 1 || r.e.pending[0] != other || len(r.e.notesInTurn) != 0 {
+		t.Fatalf("after the withdrawal: pending %v, in turn %v", r.e.pending, r.e.notesInTurn)
+	}
+
+	km := &keyedFakeMind{keyed: map[string]string{}}
+	r2 := newRig(t, Config{Spoken: true, Knob: Off}) // narration off: a plain note is filtered to a silent line
+	r2.e.mind = km
+	r2.e.onNote(Note{Level: Important, Text: "Before the invented step, ask.", Key: "ask:3"})
+	r2.e.onNote(Note{Level: Important, Text: "The invented parcel came."})
+	if km.keyed["ask:3"] == "" || len(km.context) != 1 {
+		t.Fatalf("filtered: keyed %v, context %v", km.keyed, km.context)
+	}
+	r2.e.Withdraw("ask:3")
+	if _, still := km.keyed["ask:3"]; still || len(km.context) != 1 {
+		t.Fatalf("CONTROL: the keyed line gone, the plain one kept: keyed %v, context %v", km.keyed, km.context)
+	}
+}
