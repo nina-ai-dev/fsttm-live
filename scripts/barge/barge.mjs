@@ -90,14 +90,17 @@ const evs = fetch(panel + "/api/events", { headers: { Accept: "text/event-stream
       let d;
       try { d = JSON.parse(data); } catch { continue; }
       const ev = d.ev ?? (blk.match(/^event: (.*)$/m) || [])[1];
-      if (/barge|echo|^turn$|^heard$|^said$|reply_done|speak_level|mic_level|interim|outlasted/.test(ev || ""))
-        out.events.push({ t: +now().toFixed(3), ev, ...pick(d) });
+      if (/barge|echo|^turn$|^heard$|^said$|reply_done|speak_level|mic_level|interim|outlasted/.test(ev || "")) {
+        out.events.push({ t: +now().toFixed(3), ev, ...pick(d), ...(d.why ? { why: d.why } : {}), ...(d.paused_ms !== undefined ? { paused_ms: d.paused_ms } : {}) });
+        if (ev === "barge_pause") pausedAt = now();
+        if (ev === "barge_resume" || ev === "barge_in") pausedAt = null;
+      }
     }
   }
 }).catch(() => {});
 
 // her voice: 24 kHz s16 frames, queued as a phone's player would, played out at 16 kHz in real time
-let queue = new Float32Array(0), playing = false, cutAt = null, voiceAt = null, lastVoice = null;
+let queue = new Float32Array(0), playing = false, cutAt = null, voiceAt = null, lastVoice = null, pausedAt = null;
 const push = (buf) => {
   const b = Buffer.from(buf), n = b.length >> 1, s = new Float32Array(Math.floor(n * 2 / 3));
   for (let i = 0; i < s.length; i++) { // 24 → 16 kHz, linear
@@ -167,7 +170,9 @@ ws.onopen = async () => {
     ws.send(b);
     // the trial's end: no voice in time, or she has stopped and the clip over her is done
     if (voiceAt === null && t > askAt + ask.length / 16000 + Number(opt.listen)) break;
-    if (voiceAt !== null && lastVoice !== null && t - lastVoice > 4 && (!over || overEnd !== null || overAt === null)) break;
+    // (not while she is paused: she goes on after it, up to the pause's bound)
+    const paused = pausedAt !== null && now() - pausedAt < 12;
+    if (voiceAt !== null && lastVoice !== null && t - lastVoice > 4 && !paused && (!over || overEnd !== null || overAt === null)) break;
     if (t > 120) break;
     const wait = t0 + (k + 1) * 20 - performance.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
