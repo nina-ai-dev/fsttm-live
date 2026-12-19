@@ -1,11 +1,13 @@
 package dialogue
 
 import (
+	"io"
 	"testing"
 	"time"
 
 	"github.com/nina-ai-dev/fsttm-live/internal/audio"
 	"github.com/nina-ai-dev/fsttm-live/internal/dialog"
+	"github.com/nina-ai-dev/fsttm-live/internal/evlog"
 )
 
 // D (the Pixel, 2026-12-05: "mic on/off cleaned my request", "it's also impacting the state"): the app's mic button
@@ -80,5 +82,68 @@ func TestWhatHearsHerNameAsleep(t *testing.T) {
 	n.earsLocal.Store(true)
 	if e := n.Status().Ears; e != "local" {
 		t.Fatalf("the config's local wake word: %q", e)
+	}
+}
+
+// The device's own microphone and speaker, through its application (a phone app's HomeMic, HomeFrame, HomeVoice), are
+// what she has whenever no terminal holds her floor: a terminal that leaves gives her back to them (the emulator,
+// 2026-12-19: a lab terminal on her panel's /api/audio closed, and the phone was deaf and mute until the app started
+// again). While a terminal's microphone is on, the app's frames are not heard with it (never two sounds in one ear).
+// CONTROL: with the app's microphone off, nothing of it is heard, a terminal or not.
+func TestATerminalLeavingGivesHerBackToTheDevice(t *testing.T) {
+	frames := make(chan audio.Frame, 4096)
+	spk := audio.NewSpeaker("", 24000)
+	n := &Dialogue{frames: frames, spk: spk, Engine: dialog.New(dialog.Config{}, nil, nil, nil, nil, func(string, map[string]any) {})}
+	n.Ev = evlog.New(io.Discard)
+	MicOffTail = 0
+	defer func() { MicOffTail = 1500 * time.Millisecond }()
+	app, lab := make([]byte, audio.FrameLen*2), make([]byte, audio.FrameLen*2)
+	for i := range app {
+		app[i], lab[i] = 1, 2
+	}
+	got := func() (a, l int) {
+		for {
+			select {
+			case f := <-frames:
+				switch f.PCM[0] {
+				case 1:
+					a++
+				case 2:
+					l++
+				}
+			default:
+				return
+			}
+		}
+	}
+	appVoice := func([]byte) {}
+	n.HomeVoice(appVoice)
+	n.HomeMic(true)
+	n.HomeFrame(app)
+	if a, _ := got(); a != 1 || !spk.Remote() {
+		t.Fatalf("the app's microphone or speaker not hers: %d frames, remote %v", a, spk.Remote())
+	}
+	// a terminal takes her floor (its microphone and voice), then leaves
+	n.RemoteVoice(func([]byte) {})
+	n.RemoteMic(true)
+	n.HomeFrame(app)
+	n.RemoteFrame(lab)
+	if a, l := got(); a != 0 || l != 1 {
+		t.Fatalf("while a terminal has her ear: app %d, terminal %d frames", a, l)
+	}
+	n.RemoteMic(false)
+	n.RemoteVoice(nil)
+	n.HomeFrame(app)
+	n.RemoteFrame(lab)
+	if a, l := got(); a != 1 || l != 0 || !spk.Remote() {
+		t.Fatalf("after the terminal left: app %d, terminal %d frames, her voice to the app %v", a, l, spk.Remote())
+	}
+	// CONTROL: the app's microphone off
+	n.HomeMic(false)
+	n.HomeFrame(app)
+	n.RemoteMic(true)
+	n.HomeFrame(app)
+	if a, _ := got(); a != 0 {
+		t.Fatalf("CONTROL: the app's microphone off, still heard: %d", a)
 	}
 }

@@ -4,9 +4,9 @@
 // package's init, so the wrapper knows no persona: it is bound together with one
 // (gomobile bind github.com/nina-ai-dev/fsttm-live/pkg/mobile <persona's package>).
 //
-// The persona's dialogue (SetPersona) is fsttm-live's own: the app's mic is its remote microphone
-// (RemoteFrame, on while the app is in front: Listen), her voice its remote listener (RemoteVoice,
-// streamed to Speaker.Voice), her panel the web plugin's page on 127.0.0.1:8770. The app opens her own pages only
+// The persona's dialogue (SetPersona) is fsttm-live's own: the app's mic is its home microphone
+// (HomeFrame, on while the app is in front: Listen), her voice its home speaker (HomeVoice,
+// streamed to Speaker.Voice): what a terminal on her panel's /api/audio gives back when it leaves, her panel the web plugin's page on 127.0.0.1:8770. The app opens her own pages only
 // (the maintainer, 2026-12-05): her setup's guide in her setup mode, else her panel. The plain start page and the
 // developer page (127.0.0.1:8771: keys typed, a level meter, an echo, checks) are gone; her place for the weather is a
 // step of her own setup.
@@ -233,7 +233,7 @@ func run(ctx context.Context, p Persona, files string, sp Speaker) {
 	dlg, status = d, "running"
 	on := listenOn
 	mu.Unlock()
-	d.RemoteVoice(func(pcm []byte) { // the current speaker (the Activity may have been made again since)
+	d.HomeVoice(func(pcm []byte) { // the current speaker (the Activity may have been made again since)
 		mu.Lock()
 		cur := speaker
 		mu.Unlock()
@@ -247,7 +247,7 @@ func run(ctx context.Context, p Persona, files string, sp Speaker) {
 		cur.Voice(pcm)
 	})
 	if on {
-		go func() { time.Sleep(time.Second); d.RemoteMic(true) }() // once its engine runs
+		go func() { time.Sleep(time.Second); d.HomeMic(true) }() // once its engine runs
 	}
 	d.OnHush(appHusher{}) // the app's radio stops while the person and she talk
 	err = d.Run(ctx)
@@ -268,7 +268,7 @@ func Listen(on bool) {
 	d := dlg
 	mu.Unlock()
 	if d != nil {
-		d.RemoteMic(on)
+		d.HomeMic(on)
 	}
 }
 
@@ -310,7 +310,7 @@ func Mic(pcm []byte) {
 	d := dlg
 	mu.Unlock()
 	if d != nil {
-		d.RemoteFrame(pcm)
+		d.HomeFrame(pcm)
 		micLevel(d, pcm)
 	}
 }

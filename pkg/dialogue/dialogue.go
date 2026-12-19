@@ -130,8 +130,13 @@ type Dialogue struct {
 	mu    sync.Mutex
 	prefs config.Prefs
 	muted atomic.Bool
-	// a remote microphone and voice (her screen on a phone, through /api/audio)
+	// a remote microphone and voice (her screen on a phone, through /api/audio): remoteMic, a terminal's or the home's
+	// is on (the room's capture is not heard)
 	remoteMic atomic.Bool
+	termMic   atomic.Bool  // a terminal holding her floor has its microphone on (RemoteMic)
+	homeMic   atomic.Bool  // the device's own microphone, through its application, is on (HomeMic)
+	termVoice bool         // a terminal has her voice (RemoteVoice), under mu
+	homeSink  func([]byte) // the device's own speaker, through its application (HomeVoice), under mu
 	frames    chan audio.Frame
 	fmu       sync.Mutex
 	fclosed   bool
@@ -792,14 +797,31 @@ func firstNonZero(a, b float64) float64 {
 // is ended as a pause would end it (MicOffTail of silence), so a request already heard, or still being said, goes on
 // to her as heard so far.
 func (n *Dialogue) RemoteMic(on bool) {
-	if n.remoteMic.Load() == on {
+	if n.termMic.Load() == on {
 		return
 	}
 	if !on {
 		n.endRemote()
 	}
-	n.remoteMic.Store(on)
+	n.termMic.Store(on)
+	n.remoteMic.Store(on || n.homeMic.Load())
 	n.Ev.Ev("remote", map[string]any{"mic": on})
+}
+
+// HomeMic: the device's own microphone, which reaches her through its application (a phone app's: HomeFrame), is on
+// or off. It is the room's microphone of such a device: what she hears whenever no terminal holding her floor has its
+// own on (a terminal that leaves gives her back to it: the emulator, 2026-12-19, a lab terminal closed left the phone
+// deaf and mute until the app started again). The switch only, as RemoteMic.
+func (n *Dialogue) HomeMic(on bool) {
+	if n.homeMic.Load() == on {
+		return
+	}
+	if !on && !n.termMic.Load() {
+		n.endRemote()
+	}
+	n.homeMic.Store(on)
+	n.remoteMic.Store(on || n.termMic.Load())
+	n.Ev.Ev("home", map[string]any{"mic": on})
 }
 
 // MicOffTail: the silence that ends the remote microphone's last utterance when it is switched off (longer than the
@@ -829,11 +851,25 @@ func (n *Dialogue) endRemote() {
 	}
 }
 
-// RemoteFrame is the remote microphone's sound: s16le mono 16 kHz, any length.
+// RemoteFrame is the remote microphone's sound (a terminal's): s16le mono 16 kHz, any length.
 func (n *Dialogue) RemoteFrame(pcm []byte) {
-	if !n.remoteMic.Load() {
+	if !n.termMic.Load() {
 		return
 	}
+	n.hear(pcm)
+}
+
+// HomeFrame is the device's own microphone's sound (HomeMic), heard while no terminal's microphone has her ear: never
+// mixed with a terminal's.
+func (n *Dialogue) HomeFrame(pcm []byte) {
+	if !n.homeMic.Load() || n.termMic.Load() {
+		return
+	}
+	n.hear(pcm)
+}
+
+// hear: a remote microphone's sound into her frames, 20 ms at a time.
+func (n *Dialogue) hear(pcm []byte) {
 	n.fmu.Lock()
 	defer n.fmu.Unlock()
 	if n.fclosed || n.frames == nil {
@@ -855,6 +891,28 @@ func (n *Dialogue) RemoteFrame(pcm []byte) {
 // of the room's speakers, from her next reply on; nil: the speakers again. While a listener has
 // it, she speaks even with the room's voice switched off.
 func (n *Dialogue) RemoteVoice(sink func([]byte)) {
+	n.mu.Lock()
+	n.termVoice = sink != nil
+	if sink == nil {
+		sink = n.homeSink // the device's own speaker again, where its application has one
+	}
+	n.mu.Unlock()
+	n.voiceTo(sink)
+}
+
+// HomeVoice: her voice to the device's own speaker through its application (a phone app's), whenever no terminal has
+// it: the room's speakers of such a device (nil: none). See HomeMic.
+func (n *Dialogue) HomeVoice(sink func([]byte)) {
+	n.mu.Lock()
+	n.homeSink = sink
+	term := n.termVoice
+	n.mu.Unlock()
+	if !term {
+		n.voiceTo(sink)
+	}
+}
+
+func (n *Dialogue) voiceTo(sink func([]byte)) {
 	if (sink != nil) == n.spk.Remote() {
 		n.spk.SetRemote(sink) // a new listener in its place
 		return
