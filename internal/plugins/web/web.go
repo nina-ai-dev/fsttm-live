@@ -71,7 +71,7 @@ type Web struct {
 	Title string `yaml:"title"`
 	// Grpc: the address her panel is also served on over gRPC (api/panel/v1/panel.proto: the same calls, the same JSON,
 	// through the same checks), e.g. "127.0.0.1:8771"; "" none. Only a build with the tag grpc has it (grpc.go): a
-	// build without says so in its log and serves HTTP alone (nina-live docs/design/qt-view.md, step 3).
+	// build without says so in its log and serves HTTP alone (the qt-view design, step 3).
 	Grpc string `yaml:"grpc"`
 
 	// micDir: where her wake word's sound is kept around each utterance (prefs.mic_dump, a debug switch)

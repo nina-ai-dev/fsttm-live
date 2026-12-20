@@ -1,4 +1,4 @@
-// panel.proto: her panel over gRPC (nina-live docs/design/qt-view.md, step 1). The same calls and the same JSON as
+// panel.proto: her panel over gRPC (the qt-view design, step 1). The same calls and the same JSON as
 // her panel's HTTP (internal/plugins/web: /api/events, /api/state, /api/do, …), for a client that speaks gRPC (a car's
 // Qt/QML head unit, through QtGrpc). One presentation, two transports: each payload is exactly the JSON her panel's
 // HTTP answer carries, as a protobuf Value, so there is no second model to keep in step.

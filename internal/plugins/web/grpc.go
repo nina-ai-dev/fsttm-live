@@ -1,6 +1,6 @@
 //go:build grpc
 
-// grpc.go: her panel over gRPC (api/panel/v1/panel.proto; nina-live docs/design/qt-view.md, step 3), in a build with
+// grpc.go: her panel over gRPC (api/panel/v1/panel.proto; the qt-view design, step 3), in a build with
 // the tag grpc only. Each call is answered by her panel's own HTTP handler, in this process: the same routes, the same
 // JSON, the same checks (her token: the call's "authorization" metadata, as the HTTP header; her writers and guests:
 // the caller's address). So what a browser sees on her panel is what a gRPC client (a car's Qt/QML head unit) gets,
