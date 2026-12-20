@@ -69,6 +69,10 @@ type Web struct {
 	// Title: the name the panel's page shows (its title, heading, and the voice's name in its labels). Default "Nina",
 	// as before; a host names its own.
 	Title string `yaml:"title"`
+	// Grpc: the address her panel is also served on over gRPC (api/panel/v1/panel.proto: the same calls, the same JSON,
+	// through the same checks), e.g. "127.0.0.1:8771"; "" none. Only a build with the tag grpc has it (grpc.go): a
+	// build without says so in its log and serves HTTP alone (nina-live docs/design/qt-view.md, step 3).
+	Grpc string `yaml:"grpc"`
 
 	// micDir: where her wake word's sound is kept around each utterance (prefs.mic_dump, a debug switch)
 	micDir string
@@ -513,10 +517,26 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		w.guestRoutes(mux, g)
 	}
 	h.Log("web", map[string]any{"addr": ln.Addr().String(), "token": token != "", "guests": g != nil})
-	srv := &http.Server{Handler: w.cors(w.guard(token, g, w.writersOnly(mux)))}
+	panel := w.cors(w.guard(token, g, w.writersOnly(mux)))
+	if w.Grpc != "" {
+		if serveGRPC == nil {
+			h.Log("web", map[string]any{"grpc": w.Grpc, "error": "not in this build (go build -tags grpc)"})
+		} else {
+			go func() {
+				if err := serveGRPC(ctx, w.Grpc, panel, h.Log); err != nil {
+					h.Log("web", map[string]any{"grpc": w.Grpc, "error": err.Error()})
+				}
+			}()
+		}
+	}
+	srv := &http.Server{Handler: panel}
 	go func() { <-ctx.Done(); srv.Close() }()
 	return srv.Serve(ln)
 }
+
+// serveGRPC: her panel over gRPC on addr, every call answered by panel (the HTTP handler, its checks included) until
+// ctx ends; nil in a build without the tag grpc (grpc.go sets it).
+var serveGRPC func(ctx context.Context, addr string, panel http.Handler, log func(string, map[string]any)) error
 
 // jsonError: an API's error as JSON ({"error": …}, status 400): her cards read every answer as JSON
 // (a plain-text error was "Unexpected token 's'… is not valid JSON" on the bubble card, 2026-11-26).

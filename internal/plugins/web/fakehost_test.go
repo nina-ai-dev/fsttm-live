@@ -1,0 +1,116 @@
+package web
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nina-ai-dev/fsttm-live/internal/config"
+	"github.com/nina-ai-dev/fsttm-live/internal/plugin"
+)
+
+// fakeHost: her core as the web plugin sees it, for a test that runs the whole plugin: her prefs, a status, the actions
+// done, an event broadcast to every subscriber (the plugin subscribes once for its facts, and once per event stream).
+type fakeHost struct {
+	mu    sync.Mutex
+	prefs config.Prefs
+	done  [][2]string
+	subs  []chan map[string]any
+	logs  []map[string]any
+	logCh chan map[string]any
+}
+
+func newFakeHost() *fakeHost {
+	return &fakeHost{prefs: config.Prefs{Mic: true, Voice: true}, logCh: make(chan map[string]any, 64)}
+}
+
+func (h *fakeHost) Prefs() config.Prefs { h.mu.Lock(); defer h.mu.Unlock(); return h.prefs }
+func (h *fakeHost) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	f(&h.prefs)
+	return h.prefs, nil
+}
+func (h *fakeHost) Status() plugin.Status {
+	return plugin.Status{Floor: "FREEs", Awake: true, Mind: true}
+}
+func (h *fakeHost) Subscribe() (<-chan map[string]any, func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c := make(chan map[string]any, 64)
+	h.subs = append(h.subs, c)
+	return c, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for i, s := range h.subs {
+			if s == c {
+				h.subs = append(h.subs[:i], h.subs[i+1:]...)
+				return
+			}
+		}
+	}
+}
+func (h *fakeHost) Do(action, arg string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.done = append(h.done, [2]string{action, arg})
+	return nil
+}
+func (h *fakeHost) Choices() map[string][]string {
+	return map[string][]string{"local": {"", "paradee"}}
+}
+func (h *fakeHost) Log(kind string, f map[string]any) {
+	e := map[string]any{"kind": kind}
+	for k, v := range f {
+		e[k] = v
+	}
+	h.mu.Lock()
+	h.logs = append(h.logs, e)
+	h.mu.Unlock()
+	h.logCh <- e
+}
+
+// emit: an event of hers, to every subscriber.
+func (h *fakeHost) emit(e map[string]any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, s := range h.subs {
+		s <- e
+	}
+}
+
+func (h *fakeHost) subscribers() int { h.mu.Lock(); defer h.mu.Unlock(); return len(h.subs) }
+
+// logged: the first log line of kind with key, waited for.
+func (h *fakeHost) logged(t *testing.T, kind, key string) map[string]any {
+	t.Helper()
+	h.mu.Lock()
+	for _, e := range h.logs {
+		if e["kind"] == kind && e[key] != nil {
+			h.mu.Unlock()
+			return e
+		}
+	}
+	h.mu.Unlock()
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case e := <-h.logCh:
+			if e["kind"] == kind && e[key] != nil {
+				return e
+			}
+		case <-deadline:
+			t.Fatalf("no %s log with %s", kind, key)
+		}
+	}
+}
+
+// runWeb: the web plugin running on h until the test ends.
+func runWeb(t *testing.T, w *Web, h *fakeHost) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = w.Run(ctx, h) }()
+	t.Cleanup(func() { cancel(); <-done })
+}
