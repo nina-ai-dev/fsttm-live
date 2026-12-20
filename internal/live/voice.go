@@ -90,7 +90,7 @@ type Voice struct {
 	// Window: the conversation's tokens kept beyond the setup (her system instruction and the tools offered): the
 	// sliding window starts above the setup by this much and cuts back to half of it, so the setup's growth never eats
 	// the conversation (0: no window, the server's own limit). The user, 2026-12-20: her voice was a goldfish; a fixed
-	// 24 000-token trigger, set when her setup was small, sat at her setup's size after her tools grew to 19 000, and
+	// 24 000-token trigger, set when the setup was small, sat at the setup's size after her tools grew to 19 000, and
 	// every turn cut the conversation back to the setup and the turn.
 	Window int64
 	Out    chan<- MindEvent

@@ -6,7 +6,7 @@ import (
 	"google.golang.org/genai"
 )
 
-// Tools added while she runs (a plugin installed or turned on: its reads, nina-live pluginreads.go): declared from the
+// Tools added while she runs (a plugin installed or turned on: its reads, the host's plugin reads): declared from the
 // next session on, as a tool set that changed is (Offer): the voice's session is replaced between turns and resumed
 // with its handle, so the conversation goes on; never in the middle of a turn. A name she has already is replaced by
 // the new declaration and function. Before this, her host started her again to declare them (the user, 2026-12-20:

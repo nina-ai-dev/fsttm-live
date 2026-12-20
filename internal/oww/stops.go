@@ -9,7 +9,7 @@ import (
 // (NewWords), and tells each detection at once (On). It hears only what it is given: its host feeds it while her
 // voice plays or is paused. After a gap in what it was given, it starts again from its buffers' first state (the
 // last words heard are no longer in the sound it judges). Where her wake word's detector carries its words too (the
-// user, 2026-12-19: "Wake word is already detector classifier because we have Nina and Hey Nina"), it is given that
+// user, 2026-12-19: the wake word's detector is already a classifier, of her name and of "hey" with it), it is given that
 // detector's scores instead (Ride) and judges no sound itself: one spectrogram and one embedding for all (a second
 // detector beside the wake word's was more than a phone keeps up with, and a detector short of frames hears nothing).
 type Stops struct {

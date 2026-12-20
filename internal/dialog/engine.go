@@ -1824,7 +1824,7 @@ type Status struct {
 func (e *Engine) Status() Status { return e.status.Load().(Status) }
 
 // sounding: her voice is heard now: a reply's audio under way and not paused for a voice over hers (her card's mouth
-// follows it: the Pixel, 2026-12-19, "when nina stops/pauses her lips still moving")
+// follows it: the Pixel, 2026-12-19, "when she stops/pauses her lips still moving")
 func (e *Engine) sounding() bool { return e.speaking.Load() != 0 && e.duckSeq == 0 }
 
 // Do runs f in the dialog's goroutine and waits for it.
@@ -1847,8 +1847,8 @@ func (e *Engine) Wake() {
 
 // Beckon: someone beckoned her without a word (a wave at her camera; the user, 2026-12-19: "if somebody waving, that's
 // wake up"): as her name said alone. Asleep, or the radio playing (she sleeps while it plays, and only her name reached
-// her: "very hard to wake up Nina after she went to sleep when music playing"), what plays stops, she answers her name
-// and listens for the words it was for (programListen, as for "Nina" alone). Awake and nothing playing, she is kept
+// her: "very hard to wake her up after she went to sleep when music playing"), what plays stops, she answers her name
+// and listens for the words it was for (programListen, as for her name alone). Awake and nothing playing, she is kept
 // awake (no "Yes?" at every wave). While she replies or hears an utterance, nothing: that conversation goes on.
 func (e *Engine) Beckon() {
 	if e.replying || e.open {

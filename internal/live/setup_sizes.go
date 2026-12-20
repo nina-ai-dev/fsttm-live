@@ -47,7 +47,7 @@ func setupTokens(system string, tools []*genai.Tool) int64 {
 
 // windowOf: the sliding window's trigger and target for a setup of setup tokens (setupTokens) and a conversation of
 // window tokens: the trigger above the setup by the whole window, the target by half of it, whatever the setup grows
-// to. The estimate is under the model's own count (her setup of 12-19: 20 800 estimated, 23 100 to 23 900 counted), so
+// to. The estimate is under the model's own count (the setup of 12-19: 20 800 estimated, 23 100 to 23 900 counted), so
 // a quarter of the setup more is its floor.
 func windowOf(setup, window int64) (trigger, target int64) {
 	floor := setup + setup/4
@@ -87,7 +87,7 @@ func logSetup(log func(string, map[string]any), last *string, system string, too
 
 // dumpSetup writes the whole setup, as sent, to the file FSTTM_SETUP_FILE names (none: nothing written): its system
 // instruction and every function declaration. A test harness reads it to put the same tools before another model
-// (nina-narratives sitl/llm.py: the SITL's local model is given what her voice is given; the user, 2026-12-19:
+// (the host's SITL llm.py: the SITL's local model is given what her voice is given; the user, 2026-12-19:
 // "Init toolchain should be the same as release"). Only the setup: no word of a conversation is in it.
 func dumpSetup(system string, tools []*genai.Tool) {
 	path := os.Getenv("FSTTM_SETUP_FILE")
