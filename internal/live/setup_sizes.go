@@ -39,6 +39,21 @@ func SetupSizes(system string, tools []*genai.Tool) map[string]any {
 
 func tokensOf(chars int) int { return (chars + 3) / 4 }
 
+// setupTokens: what a setup costs, in tokens by SetupSizes' estimate (its instruction and its tools' declarations).
+func setupTokens(system string, tools []*genai.Tool) int64 {
+	z := SetupSizes(system, tools)
+	return int64(z["system_tokens"].(int) + z["tools_tokens"].(int))
+}
+
+// windowOf: the sliding window's trigger and target for a setup of setup tokens (setupTokens) and a conversation of
+// window tokens: the trigger above the setup by the whole window, the target by half of it, whatever the setup grows
+// to. The estimate is under the model's own count (her setup of 12-19: 20 800 estimated, 23 100 to 23 900 counted), so
+// a quarter of the setup more is its floor.
+func windowOf(setup, window int64) (trigger, target int64) {
+	floor := setup + setup/4
+	return floor + window, floor + window/2
+}
+
 // setupKey tells one setup from another: a persona's charter or another tool set is a new setup, logged again.
 func setupKey(system string, tools []*genai.Tool) string {
 	h := fnv.New64a()
@@ -51,7 +66,7 @@ func setupKey(system string, tools []*genai.Tool) string {
 }
 
 // logSetup logs "voice_setup" (SetupSizes) when this setup was not logged before (last: the key logged last).
-func logSetup(log func(string, map[string]any), last *string, system string, tools []*genai.Tool) {
+func logSetup(log func(string, map[string]any), last *string, system string, tools []*genai.Tool, window ...*genai.ContextWindowCompressionConfig) {
 	if log == nil {
 		return
 	}
@@ -60,7 +75,13 @@ func logSetup(log func(string, map[string]any), last *string, system string, too
 		return
 	}
 	*last = k
-	log("voice_setup", SetupSizes(system, tools))
+	z := SetupSizes(system, tools)
+	for _, w := range window { // the sliding window it was given: where the conversation is cut (Voice.Window)
+		if w != nil && w.TriggerTokens != nil && w.SlidingWindow != nil && w.SlidingWindow.TargetTokens != nil {
+			z["window_trigger"], z["window_target"] = *w.TriggerTokens, *w.SlidingWindow.TargetTokens
+		}
+	}
+	log("voice_setup", z)
 	dumpSetup(system, tools)
 }
 

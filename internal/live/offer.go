@@ -1,6 +1,10 @@
 package live
 
-import "google.golang.org/genai"
+import (
+	"strings"
+
+	"google.golang.org/genai"
+)
 
 // Offered: the tools' declarations that offer admits (nil: all of them, the same slice); a group left with none is left
 // out. The declarations are shared, not copied.
@@ -29,4 +33,21 @@ func Offered(tools []*genai.Tool, offer func(name string) bool) []*genai.Tool {
 		}
 	}
 	return out
+}
+
+// offeredKey: the names of the functions declared, in order (one session's tool set told from another's).
+func offeredKey(tools []*genai.Tool) string {
+	var b strings.Builder
+	for _, t := range tools {
+		if t == nil {
+			continue
+		}
+		for _, f := range t.FunctionDeclarations {
+			if f != nil {
+				b.WriteString(f.Name)
+				b.WriteByte(',')
+			}
+		}
+	}
+	return b.String()
 }

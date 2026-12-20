@@ -86,20 +86,26 @@ type Voice struct {
 	Offer func(name string) bool
 	// Ordered: the tools whose calls in one message run one after another, in the model's order (a call may read
 	// what the one before it told); every other call runs at once, in a goroutine of its own
-	Ordered  map[string]bool
-	Compress int64 // context tokens that trigger the sliding window (0: off)
-	Out      chan<- MindEvent
-	Log      func(string, map[string]any)
+	Ordered map[string]bool
+	// Window: the conversation's tokens kept beyond the setup (her system instruction and the tools offered): the
+	// sliding window starts above the setup by this much and cuts back to half of it, so the setup's growth never eats
+	// the conversation (0: no window, the server's own limit). The user, 2026-12-20: her voice was a goldfish; a fixed
+	// 24 000-token trigger, set when her setup was small, sat at her setup's size after her tools grew to 19 000, and
+	// every turn cut the conversation back to the setup and the turn.
+	Window int64
+	Out    chan<- MindEvent
+	Log    func(string, map[string]any)
 
-	mu     sync.Mutex
-	wmu    sync.Mutex // one write at a time on the session's websocket: a turn and the tool answers (gorilla panics on two)
-	sess   voiceSession
-	gen    int
-	handle string
-	goAway bool
-	nextID int
-	open   []*turnRec // sent and not yet closed, oldest first
-	ctxq   []ctxLine  // what SOURCES reported since the last turn: sent with the next one
+	mu      sync.Mutex
+	wmu     sync.Mutex // one write at a time on the session's websocket: a turn and the tool answers (gorilla panics on two)
+	sess    voiceSession
+	gen     int
+	handle  string
+	goAway  bool
+	offered string // the tools the open session was given (offeredKey): another set offered now replaces it between turns
+	nextID  int
+	open    []*turnRec // sent and not yet closed, oldest first
+	ctxq    []ctxLine  // what SOURCES reported since the last turn: sent with the next one
 	// warming: a session being opened by Warm (closed when it is in place or failed); the lock is
 	// not held while it dials (the dialog must not wait on the network: pero, 2026-11-26, 5.4 s)
 	warming chan struct{}
@@ -129,15 +135,16 @@ func (t *turnRec) stopWork() {
 }
 
 func (v *Voice) config() *genai.LiveConnectConfig {
+	tools := Offered(v.Tools, v.Offer)
 	cfg := &genai.LiveConnectConfig{
 		ResponseModalities:       []genai.Modality{genai.ModalityAudio},
 		OutputAudioTranscription: &genai.AudioTranscriptionConfig{},
 		SystemInstruction:        &genai.Content{Parts: []*genai.Part{{Text: v.System}}},
-		Tools:                    Offered(v.Tools, v.Offer),
+		Tools:                    tools,
 		SessionResumption:        &genai.SessionResumptionConfig{Handle: v.handle},
 	}
-	if v.Compress > 0 {
-		tr, tg := v.Compress, v.Compress/2
+	if v.Window > 0 {
+		tr, tg := windowOf(setupTokens(v.System, tools), v.Window)
 		cfg.ContextWindowCompression = &genai.ContextWindowCompressionConfig{TriggerTokens: &tr,
 			SlidingWindow: &genai.SlidingWindow{TargetTokens: &tg}}
 	}
@@ -155,20 +162,22 @@ func (v *Voice) connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s, err := c.Live.Connect(ctx, v.Model, v.config())
+	cfg := v.config()
+	s, err := c.Live.Connect(ctx, v.Model, cfg)
 	if err != nil && v.handle != "" {
 		// the handle expired (or the setup changed too much to resume): a fresh session
 		v.Log("voice_resume_failed", map[string]any{"err": err.Error()})
 		v.handle = ""
-		s, err = c.Live.Connect(ctx, v.Model, v.config())
+		cfg = v.config()
+		s, err = c.Live.Connect(ctx, v.Model, cfg)
 	}
 	if err != nil {
 		return err
 	}
 	v.gen++
-	v.sess, v.goAway, v.open = s, false, nil
+	v.sess, v.goAway, v.open, v.offered = s, false, nil, offeredKey(cfg.Tools)
 	v.Log("voice_connected", map[string]any{"ms": time.Since(t).Milliseconds(), "model": v.Model, "resumed": v.handle != ""})
-	logSetup(v.Log, &v.setup, v.System, Offered(v.Tools, v.Offer))
+	logSetup(v.Log, &v.setup, v.System, cfg.Tools, cfg.ContextWindowCompression)
 	go v.receive(ctx, s, v.gen)
 	return nil
 }
@@ -216,9 +225,9 @@ func (v *Voice) Warm(ctx context.Context) {
 			return
 		}
 		v.gen++
-		v.sess, v.goAway, v.open = s, false, nil
+		v.sess, v.goAway, v.open, v.offered = s, false, nil, offeredKey(cfg.Tools)
 		v.Log("voice_connected", map[string]any{"ms": time.Since(t).Milliseconds(), "model": v.Model, "resumed": resumed, "warm": true})
-		logSetup(v.Log, &v.setup, v.System, Offered(v.Tools, v.Offer))
+		logSetup(v.Log, &v.setup, v.System, cfg.Tools, cfg.ContextWindowCompression)
 		go v.receive(ctx, s, v.gen)
 	}()
 }
@@ -240,10 +249,10 @@ func (v *Voice) Turn(ctx context.Context, text string) (int, error) {
 	defer deadline.Stop()
 	for {
 		v.mu.Lock()
-		if v.sess != nil && v.goAway && len(v.open) == 0 && v.warming == nil {
-			// a session told to go away is replaced between turns (the handle keeps the context)
-			v.sess.Close()
-			v.sess = nil
+		if v.sess != nil && len(v.open) == 0 && v.warming == nil && (v.goAway || v.offerChanged()) {
+			// a session told to go away, or given tools other than those offered now (a plugin turned on or off), is
+			// replaced between turns (the handle keeps the context); its receiver ends without a voice_closed
+			v.closeLocked()
 		}
 		if v.sess != nil && v.warming == nil {
 			break // held: the turn goes out below
@@ -516,7 +525,7 @@ func (v *Voice) callTool(ctx context.Context, s voiceSession, gen int, turn *tur
 	var res map[string]any
 	if !active {
 		res = map[string]any{"status": "cancelled", "text": "This turn has ended."}
-	} else if f := v.Funcs[fc.Name]; f != nil {
+	} else if f := v.Funcs[fc.Name]; f != nil && (v.Offer == nil || v.Offer(fc.Name)) {
 		if turn.work != nil {
 			ctx = turn.work
 		}
@@ -575,6 +584,11 @@ func (v *Voice) closeLocked() {
 		v.open = nil
 		v.Log("voice_session_closed", map[string]any{"handle": v.handle != ""})
 	}
+}
+
+// offerChanged: the tools offered now are not those the open session was given. Called with v.mu held.
+func (v *Voice) offerChanged() bool {
+	return v.Offer != nil && offeredKey(Offered(v.Tools, v.Offer)) != v.offered
 }
 
 func (v *Voice) Connected() bool { v.mu.Lock(); defer v.mu.Unlock(); return v.sess != nil }

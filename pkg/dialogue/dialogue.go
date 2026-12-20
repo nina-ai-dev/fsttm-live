@@ -167,6 +167,10 @@ type Dialogue struct {
 	filterAvail, filterOn atomic.Bool
 }
 
+// voiceWindow: the conversation her voice keeps beyond its setup, in tokens (live.Voice.Window): its model holds about
+// 500 000 (the user, 2026-12-20: "it will not slow down significant"), and the setup's own size is added to it.
+const voiceWindow = 128_000
+
 func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (*Dialogue, error) {
 	// the key is read for each session: she starts without one (her setup asks for it), and a new one needs no restart
 	open := func(ctx context.Context) (*genai.Client, error) { return live.NewClient(ctx, cfg.Expand(cfg.Key)) }
@@ -183,7 +187,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 		n.Mind = text
 	} else {
 		voice = &live.Voice{Open: open, Model: cfg.Models.Mind, VoiceName: cfg.Prefs.VoiceName, System: string(sys),
-			Tools: tools.Decls, Funcs: tools.Funcs, Offer: tools.Offer, Ordered: tools.Ordered, Compress: 24000, Log: log.Ev}
+			Tools: tools.Decls, Funcs: tools.Funcs, Offer: tools.Offer, Ordered: tools.Ordered, Window: voiceWindow, Log: log.Ev}
 		n.Mind = voice
 	}
 	if len(cfg.Models.Vocab) > 0 {
