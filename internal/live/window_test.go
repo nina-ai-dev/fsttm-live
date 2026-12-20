@@ -145,3 +145,49 @@ func TestATextMindsNewConversationDropsItsHistory(t *testing.T) {
 		t.Fatalf("after a new conversation the history is %v", m.history)
 	}
 }
+
+// A new conversation sent right after her reply (Pocket 204, nina-controller 12-20: conversation_reset 0.05 s after
+// reply_done, then voice_connected resumed:true warm:true): the old session, still open until her next turn replaces
+// it, gets the server's resumption update after the reset. A forgotten session's handle is not taken, so the next
+// session resumes nothing. CONTROL: with no reset, the same late update is the handle.
+func TestANewConversationRightAfterAReplyTakesNoLateHandle(t *testing.T) {
+	late := func(forget bool) string {
+		s := &testVoiceSession{in: make(chan *genai.LiveServerMessage, 1)}
+		v := &Voice{sess: s, gen: 1, handle: "kept", Out: make(chan MindEvent, 4), Log: func(string, map[string]any) {}}
+		if forget {
+			v.Forget()
+		}
+		s.in <- &genai.LiveServerMessage{SessionResumptionUpdate: &genai.LiveServerSessionResumptionUpdate{Resumable: true, NewHandle: "late"}}
+		close(s.in)
+		v.receive(context.Background(), s, 1) // the old session's receiver: the update, then its end
+		v.mu.Lock()
+		defer v.mu.Unlock()
+		if got := v.config().SessionResumption.Handle; got != v.handle {
+			t.Fatalf("the next session would resume %q, the handle is %q", got, v.handle)
+		}
+		return v.handle
+	}
+	if h := late(false); h != "late" {
+		t.Fatalf("CONTROL: no reset, the late update gave the handle %q", h)
+	}
+	if h := late(true); h != "" {
+		t.Fatalf("a reset right after her reply: the old session's late update gave the handle %q (the next session resumes it)", h)
+	}
+}
+
+// A session warming on the old handle when the conversation is forgotten is not taken, even if a handle was given
+// again meanwhile (a newer one is not the one it resumes). CONTROL: with no reset, the warmed session is taken.
+func TestASessionWarmingBeforeANewConversationIsNotTaken(t *testing.T) {
+	v := &Voice{gen: 1, handle: "kept", forgets: 0}
+	if !v.warmTakes(true, 0) {
+		t.Fatal("CONTROL: no reset, a warmed resumed session was not taken")
+	}
+	v.Forget()
+	v.handle = "newer"
+	if v.warmTakes(true, 0) {
+		t.Fatal("a session warmed on the forgotten conversation's handle was taken")
+	}
+	if !v.warmTakes(false, 0) {
+		t.Fatal("a fresh warmed session (no handle) was refused after a reset")
+	}
+}

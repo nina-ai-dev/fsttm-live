@@ -96,12 +96,16 @@ type Voice struct {
 	Out    chan<- MindEvent
 	Log    func(string, map[string]any)
 
-	mu      sync.Mutex
-	wmu     sync.Mutex // one write at a time on the session's websocket: a turn and the tool answers (gorilla panics on two)
-	sess    voiceSession
-	gen     int
-	handle  string
-	goAway  bool
+	mu     sync.Mutex
+	wmu    sync.Mutex // one write at a time on the session's websocket: a turn and the tool answers (gorilla panics on two)
+	sess   voiceSession
+	gen    int
+	handle string
+	goAway bool
+	// forgot: the newest session (its gen) of a conversation forgotten (Forget); its resumption updates after the reset
+	// are not taken. forgets: how many times; a session warming across one is not taken (warmTakes).
+	forgot  int
+	forgets int
 	offered string // the tools the open session was given (offeredKey): another set offered now replaces it between turns
 	nextID  int
 	open    []*turnRec // sent and not yet closed, oldest first
@@ -193,7 +197,7 @@ func (v *Voice) Warm(ctx context.Context) {
 	}
 	done := make(chan struct{})
 	v.warming = done
-	cfg, resumed := v.config(), v.handle != ""
+	cfg, resumed, forgets := v.config(), v.handle != "", v.forgets
 	v.mu.Unlock()
 	go func() {
 		defer close(done)
@@ -220,7 +224,7 @@ func (v *Voice) Warm(ctx context.Context) {
 			return
 		}
 		v.warmErr = nil
-		if v.sess != nil || resumed && v.handle == "" { // opened meanwhile, or the conversation it resumes forgotten
+		if v.sess != nil || !v.warmTakes(resumed, forgets) { // opened meanwhile, or the conversation it resumes forgotten
 			s.Close()
 			return
 		}
@@ -230,6 +234,12 @@ func (v *Voice) Warm(ctx context.Context) {
 		logSetup(v.Log, &v.setup, v.System, cfg.Tools, cfg.ContextWindowCompression)
 		go v.receive(ctx, s, v.gen)
 	}()
+}
+
+// warmTakes: a session Warm opened is put in place unless it resumes a conversation forgotten since it began dialling
+// (forgets then); a fresh one is always taken. Called with v.mu held.
+func (v *Voice) warmTakes(resumed bool, forgets int) bool {
+	return !resumed || v.forgets == forgets && v.handle != ""
 }
 
 func (v *Voice) Connect(ctx context.Context) error {
@@ -376,7 +386,9 @@ func (v *Voice) receive(ctx context.Context, s voiceSession, gen int) {
 			}
 			return
 		}
-		if u := m.SessionResumptionUpdate; u != nil && u.Resumable && u.NewHandle != "" {
+		// a forgotten conversation's session still open (her next turn replaces it) gets the server's update after the
+		// reset, at about reply_done: not taken, or the next session resumes what was forgotten (Pocket 204, 12-20)
+		if u := m.SessionResumptionUpdate; u != nil && u.Resumable && u.NewHandle != "" && gen > v.forgot {
 			v.handle = u.NewHandle
 		}
 		if m.GoAway != nil {
@@ -624,6 +636,7 @@ func (v *Voice) Forget() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.handle, v.goAway = "", true
+	v.forgot, v.forgets = v.gen, v.forgets+1
 }
 
 type ctxLine struct{ key, text string }
