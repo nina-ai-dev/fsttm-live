@@ -99,6 +99,18 @@ func (m *TextMind) ContextKey(key, line string) {
 	}
 }
 
+// Forget starts a new conversation: the history is dropped, and a turn still open does not bring its own back.
+func (m *TextMind) Forget() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.history = nil
+	for _, a := range m.activity {
+		if a != nil {
+			a.history = nil
+		}
+	}
+}
+
 // Cancel stops delivering a turn's output.
 func (m *TextMind) Cancel(id int) {
 	m.mu.Lock()

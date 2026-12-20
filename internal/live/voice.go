@@ -220,7 +220,7 @@ func (v *Voice) Warm(ctx context.Context) {
 			return
 		}
 		v.warmErr = nil
-		if v.sess != nil { // opened meanwhile: this one is not needed
+		if v.sess != nil || resumed && v.handle == "" { // opened meanwhile, or the conversation it resumes forgotten
 			s.Close()
 			return
 		}
@@ -615,6 +615,15 @@ func (v *Voice) SetSystem(text string) {
 		return
 	}
 	v.System, v.handle, v.goAway = text, "", true
+}
+
+// Forget starts a new conversation: nothing said before is resumed. The session is replaced between turns and opened
+// anew with no handle (as SetSystem does, its instructions kept); a session warming meanwhile on the old handle is
+// not taken (Warm). The silent context's keyed lines are the host's, not the conversation's, and stay.
+func (v *Voice) Forget() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.handle, v.goAway = "", true
 }
 
 type ctxLine struct{ key, text string }

@@ -57,7 +57,10 @@ func TestAToolNoLongerOfferedReplacesTheSessionBetweenTurns(t *testing.T) {
 	dialled := 0
 	v := &Voice{sess: old, gen: 1, handle: "kept", Tools: windowTools("recall", "kitchen_stock"), Offer: offer,
 		Out: make(chan MindEvent, 4), Log: func(string, map[string]any) {}, ConnectWait: time.Second,
-		Open: func(context.Context) (*genai.Client, error) { dialled++; return nil, errors.New("no network in a test") }}
+		Open: func(context.Context) (*genai.Client, error) {
+			dialled++
+			return nil, errors.New("no network in a test")
+		}}
 	v.offered = offeredKey(Offered(v.Tools, v.Offer))
 
 	if _, err := v.Turn(ctx, "What is in the pantry?"); err != nil || old.closed {
@@ -85,7 +88,10 @@ func TestACallToAToolNoLongerOfferedDoesNothing(t *testing.T) {
 	s := &testVoiceSession{in: make(chan *genai.LiveServerMessage, 1), sent: make(chan *genai.FunctionResponse, 2)}
 	ran := map[string]bool{}
 	tool := func(name string) ToolFunc {
-		return func(context.Context, map[string]any) map[string]any { ran[name] = true; return map[string]any{"status": "done"} }
+		return func(context.Context, map[string]any) map[string]any {
+			ran[name] = true
+			return map[string]any{"status": "done"}
+		}
 	}
 	v := &Voice{sess: s, gen: 1, Out: make(chan MindEvent, 4), Log: func(string, map[string]any) {},
 		Funcs: map[string]ToolFunc{"recall": tool("recall"), "kitchen_stock": tool("kitchen_stock")},
@@ -99,5 +105,43 @@ func TestACallToAToolNoLongerOfferedDoesNothing(t *testing.T) {
 	v.callTool(context.Background(), s, 1, turn, &genai.FunctionCall{ID: "2", Name: "recall"})
 	if <-s.sent; !ran["recall"] {
 		t.Fatal("CONTROL: a tool offered did not run")
+	}
+}
+
+// A new conversation (the panel's new_conversation: a tester's run starts clean; sleep keeps the conversation): the
+// session is replaced between turns and opened anew with no handle, so nothing said before is resumed. CONTROL: with
+// no reset, the next turn keeps the session and its handle.
+func TestANewConversationResumesNothing(t *testing.T) {
+	ctx := context.Background()
+	old := &testVoiceSession{in: make(chan *genai.LiveServerMessage, 1)}
+	var handles []string
+	v := &Voice{sess: old, gen: 1, handle: "kept", Tools: windowTools("recall"),
+		Out: make(chan MindEvent, 4), Log: func(string, map[string]any) {}, ConnectWait: time.Second,
+		Open: func(context.Context) (*genai.Client, error) {
+			return nil, errors.New("no network in a test")
+		}}
+	v.offered = offeredKey(Offered(v.Tools, v.Offer))
+	if _, err := v.Turn(ctx, "My invented guest arrives on Thursday."); err != nil || old.closed || v.handle != "kept" {
+		t.Fatalf("CONTROL: no reset, yet the session or its handle went (err %v, handle %q)", err, v.handle)
+	}
+	v.mu.Lock()
+	v.open = nil
+	v.mu.Unlock()
+	v.Forget()
+	handles = append(handles, v.config().SessionResumption.Handle)
+	v.Turn(ctx, "When does my guest arrive?")
+	if !old.closed || v.handle != "" || handles[0] != "" {
+		t.Fatalf("after a new conversation: session closed %v, handle %q, the next session asked to resume %q", old.closed, v.handle, handles[0])
+	}
+}
+
+// The text mind's new conversation: its history dropped, and a turn still open does not bring it back when cancelled.
+func TestATextMindsNewConversationDropsItsHistory(t *testing.T) {
+	a := &textTurn{cancel: func() {}, history: []map[string]any{{"role": "user", "content": "before"}}}
+	m := &TextMind{history: []map[string]any{{"role": "user", "content": "before"}}, activity: map[int]*textTurn{1: a}, cancelled: map[int]bool{}, nextID: 1}
+	m.Forget()
+	m.Cancel(1)
+	if len(m.history) != 0 {
+		t.Fatalf("after a new conversation the history is %v", m.history)
 	}
 }

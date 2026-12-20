@@ -523,6 +523,14 @@ func (n *Dialogue) Do(action, arg string) error {
 		e.Do((*dialog.Engine).Beckon)
 	case "sleep":
 		e.Do((*dialog.Engine).Sleep)
+	case "new_conversation": // nothing said before is resumed (sleep keeps it): her mind's history dropped, the next
+		// turn opens a session anew (voice_connected resumed:false); a tester's run starts clean with it
+		m, ok := n.Mind.(interface{ Forget() })
+		if !ok {
+			return fmt.Errorf("new_conversation: this mind keeps no conversation to forget")
+		}
+		m.Forget()
+		n.Ev.Ev("conversation_reset", map[string]any{})
 	case "stop":
 		e.Do((*dialog.Engine).Stop)
 	case "program": // program audio plays (a video with its sound, the radio) or not: her name for every turn
