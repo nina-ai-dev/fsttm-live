@@ -36,6 +36,7 @@ type TextMind struct {
 	Log       func(string, map[string]any)
 
 	mu        sync.Mutex
+	fmu       sync.RWMutex // Tools and Funcs, as AddTools replaces them while she runs (taken after mu, never before it)
 	key       string
 	connected bool
 	nextID    int
@@ -184,7 +185,10 @@ func (m *TextMind) Turn(ctx context.Context, text string) (int, error) {
 
 func (m *TextMind) tools() []map[string]any {
 	var out []map[string]any
-	for _, t := range Offered(m.Tools, m.Offer) {
+	m.fmu.RLock()
+	all := m.Tools
+	m.fmu.RUnlock()
+	for _, t := range Offered(all, m.Offer) {
 		for _, f := range t.FunctionDeclarations {
 			params := any(map[string]any{"type": "object", "properties": map[string]any{}})
 			if f.ParametersJsonSchema != nil {
@@ -267,13 +271,13 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 			}
 			activity.start(1)
 			m.mu.Unlock()
-			if m.Funcs[name] != nil { // a tool she was not given is no tool used (as the voice's)
+			if m.fn(name) != nil { // a tool she was not given is no tool used (as the voice's)
 				m.deliver(MindEvent{Turn: id, Kind: MindTool, Text: name})
 			}
 			result := map[string]any{"status": "error", "text": "no such tool here: " + name + ": nothing was done"}
 			t0 := time.Now()
 			toolCtx := ctx
-			if f := m.Funcs[name]; f != nil {
+			if f := m.fn(name); f != nil {
 				m.mu.Lock()
 				cancelled := m.cancelled[id]
 				m.mu.Unlock()

@@ -1284,6 +1284,32 @@ func (n *Dialogue) SetPersona(system string, names []string, voice string) error
 	return nil
 }
 
+// AddTools declares tools to her mind while she runs (a plugin installed or turned on), from its next turn on: her
+// voice's session is replaced between turns and resumed, so the conversation goes on and she is not started again.
+// A name she has is replaced. An error when her mind takes no tools while it runs.
+func (n *Dialogue) AddTools(t Tools) error {
+	m, ok := n.Mind.(interface {
+		AddTools([]*genai.FunctionDeclaration, map[string]live.ToolFunc)
+	})
+	if !ok {
+		return fmt.Errorf("tools: this mind takes no tools while it runs")
+	}
+	var decls []*genai.FunctionDeclaration
+	var names []string
+	for _, g := range t.Decls {
+		for _, d := range g.FunctionDeclarations {
+			decls = append(decls, d)
+			names = append(names, d.Name)
+		}
+	}
+	if len(decls) == 0 {
+		return nil
+	}
+	m.AddTools(decls, t.Funcs)
+	n.Ev.Ev("tools_added", map[string]any{"names": names})
+	return nil
+}
+
 // SetWakeWord: the word her own wake word listens for (another persona's openWakeWord classifier, its label and
 // threshold; model "" the config's own): the microphone's listener swapped in place. Nothing on a device that does
 // not listen for her name itself (her names in the cloud's transcript still wake her: SetPersona).

@@ -97,7 +97,8 @@ type Voice struct {
 	Log    func(string, map[string]any)
 
 	mu     sync.Mutex
-	wmu    sync.Mutex // one write at a time on the session's websocket: a turn and the tool answers (gorilla panics on two)
+	fmu    sync.RWMutex // Funcs, as AddTools replaces it while she runs (taken after mu, never before it)
+	wmu    sync.Mutex   // one write at a time on the session's websocket: a turn and the tool answers (gorilla panics on two)
 	sess   voiceSession
 	gen    int
 	handle string
@@ -428,7 +429,7 @@ func (v *Voice) receive(ctx context.Context, s voiceSession, gen int) {
 			for _, fc := range tc.FunctionCalls {
 				// a tool she was not given is no tool used: nothing was done, and nothing is hers to tell (the user,
 				// 2026-12-14: "TV: play" in her narration, then "tell the person what you did", where there is no TV)
-				if v.Funcs[fc.Name] != nil {
+				if v.fn(fc.Name) != nil {
 					deliver(MindEvent{Kind: MindTool, Text: fc.Name})
 				}
 			}
@@ -537,7 +538,7 @@ func (v *Voice) callTool(ctx context.Context, s voiceSession, gen int, turn *tur
 	var res map[string]any
 	if !active {
 		res = map[string]any{"status": "cancelled", "text": "This turn has ended."}
-	} else if f := v.Funcs[fc.Name]; f != nil && (v.Offer == nil || v.Offer(fc.Name)) {
+	} else if f := v.fn(fc.Name); f != nil && (v.Offer == nil || v.Offer(fc.Name)) {
 		if turn.work != nil {
 			ctx = turn.work
 		}

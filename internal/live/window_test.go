@@ -191,3 +191,61 @@ func TestASessionWarmingBeforeANewConversationIsNotTaken(t *testing.T) {
 		t.Fatal("a fresh warmed session (no handle) was refused after a reset")
 	}
 }
+
+// A tool added while she runs (a plugin installed: its reads) is declared from the next session on: the session is
+// replaced between turns and resumed with its handle, never in the middle of a turn, and the new tool's call reaches
+// its function. A name she had is replaced. CONTROL: with nothing added, a turn keeps the session.
+func TestAToolAddedWhileSheRunsIsDeclaredBetweenTurns(t *testing.T) {
+	ctx := context.Background()
+	old := &testVoiceSession{in: make(chan *genai.LiveServerMessage, 1)}
+	dialled := 0
+	v := &Voice{sess: old, gen: 1, handle: "kept", Tools: windowTools("recall"),
+		Funcs: map[string]ToolFunc{"recall": func(context.Context, map[string]any) map[string]any { return nil }},
+		Out:   make(chan MindEvent, 4), Log: func(string, map[string]any) {}, ConnectWait: time.Second,
+		Open: func(context.Context) (*genai.Client, error) {
+			dialled++
+			return nil, errors.New("no network in a test")
+		}}
+	if _, err := v.Turn(ctx, "What did I say?"); err != nil || old.closed {
+		t.Fatalf("CONTROL: nothing added, yet the session was replaced (err %v)", err)
+	}
+	called := ""
+	v.AddTools(windowTools("kitchen_stock")[0].FunctionDeclarations, map[string]ToolFunc{
+		"kitchen_stock": func(context.Context, map[string]any) map[string]any { called = "kitchen_stock"; return nil }})
+	if _, err := v.Turn(ctx, "And the pantry?"); err != nil || old.closed {
+		t.Fatalf("the session was replaced in the middle of a turn (err %v)", err)
+	}
+	v.mu.Lock()
+	v.open = nil
+	v.mu.Unlock()
+	v.Turn(ctx, "What is in the pantry?")
+	if !old.closed || dialled == 0 || v.handle != "kept" {
+		t.Fatalf("a tool added, and the session kept or not resumed (closed %v, dialled %d, handle %q)", old.closed, dialled, v.handle)
+	}
+	names := map[string]bool{}
+	for _, tl := range v.config().Tools {
+		for _, d := range tl.FunctionDeclarations {
+			names[d.Name] = true
+		}
+	}
+	if !names["kitchen_stock"] || !names["recall"] {
+		t.Fatalf("the next session declares %v", names)
+	}
+	v.fn("kitchen_stock")(ctx, nil)
+	if called != "kitchen_stock" {
+		t.Fatal("the added tool's call did not reach its function")
+	}
+	v.AddTools(windowTools("recall")[0].FunctionDeclarations, map[string]ToolFunc{
+		"recall": func(context.Context, map[string]any) map[string]any { called = "new recall"; return nil }})
+	n := 0
+	for _, tl := range v.Tools {
+		for _, d := range tl.FunctionDeclarations {
+			if d.Name == "recall" {
+				n++
+			}
+		}
+	}
+	if v.fn("recall")(ctx, nil); n != 1 || called != "new recall" {
+		t.Fatalf("a name she had, added again: declared %d times, called %q", n, called)
+	}
+}
