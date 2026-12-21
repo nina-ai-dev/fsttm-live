@@ -167,6 +167,17 @@ func typedEvent(e map[string]any) *panelv1.Event {
 		if read(body, x) == nil {
 			return &panelv1.Event{Kind: &panelv1.Event_Tool{Tool: x}}
 		}
+	case "plugin": // a plugin's event: typed when it is its card ("ui_card", step 5)
+		if e["event"] != "ui_card" {
+			return nil
+		}
+		name, _ := e["plugin"].(string)
+		delete(body, "plugin")
+		delete(body, "event")
+		x := &panelv1.Card{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_UiCard{UiCard: &panelv1.PluginCard{Plugin: name, Card: x}}}
+		}
 	case "explanation":
 		x := &panelv1.Explanation{}
 		if read(body, x) == nil {

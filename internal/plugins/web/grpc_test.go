@@ -268,3 +268,55 @@ func TestATypedRequestIsHerPanelsJSON(t *testing.T) {
 		t.Errorf("%s", j)
 	}
 }
+
+// aPluginCard: a plugin's card as data, as the host plugin answers it (nina-host-plugin plugin/testdata/card.golden.json,
+// a copy: its settings, its sensors, a phone paired, a pairing open).
+const aPluginCard = `{"alert":false,"content":[{"row":{"items":[{"toggle":{"name":"supervise","on":true}},{"text":{"text":"watch its temperature: for a machine with no protection of its own (a Raspberry Pi); a PC or laptop protects itself"}}],"label":"Supervise"}},{"row":{"items":[{"field":{"max":120,"min":30,"name":"limit","step":0.5,"type":"number","value":"75"}},{"text":{"text":"°C: she says so (a Raspberry Pi 4 slows itself down at 80)"}}],"label":"Warn at"}},{"row":{"items":[{"field":{"max":120,"min":30,"name":"stop","step":0.5,"type":"number","value":"85"}},{"text":{"text":"°C: the machine's guard stops her (above the warning)"}}],"label":"Stop at"}},{"row":{"items":[{"field":{"max":86400,"min":5,"name":"every","step":1,"type":"number","value":"30"}},{"text":{"text":"seconds between readings"}}],"label":"Every"}},{"row":{"items":[{"field":{"name":"zone","options":[{"text":"the warmest","value":""},{"text":"coretemp Package id 0","value":"coretemp Package id 0"},{"text":"acpitz","value":"acpitz"},{"text":"nvme Composite","value":"nvme Composite"}],"type":"select","value":""}}],"label":"Sensor"}},{"row":{"items":[{"button":{"act":{"path":"/ui/settings"},"text":"Save"}},{"button":{"act":{"path":"/ui/read"},"ghost":true,"text":"Read now"}}]}},{"heading":{"text":"Its sensors"}},{"list":{"items":[{"mark":"chosen","text":"72.5 °C","what":"coretemp Package id 0"},{"text":"48.0 °C","what":"acpitz"},{"text":"39.9 °C","what":"nvme Composite"}]}},{"heading":{"text":"The owner's phone"}},{"note":{"text":"A phone with Nina Pocket paired here is this place's owner: while it is near, her rules may take its owner's presence as their approval. Pair it here, then scan the code with Nina Pocket."}},{"list":{"items":[{"button":{"act":{"args":{"name":"Ana's phone"},"path":"/ui/unpair"},"ghost":true,"text":"Remove"},"text":"not heard yet","what":"Ana's phone"}]}},{"row":{"items":[{"field":{"max_length":40,"name":"name","placeholder":"whose phone","type":"text"}},{"button":{"act":{"path":"/ui/pair"},"text":"Pair"}}],"label":"Phone"}},{"code":{"event":"host_pairing"}},{"button":{"act":{"path":"/ui/paired"},"text":"Done"}},{"note":{"text":"near: heard at -75 dBm or stronger · this place: nina"}}],"icon":"mdi:thermometer","scene":"weather","sub":"72.5 °C (coretemp Package id 0), warns at 75 °C, stops at 85 °C","title":"This machine"}`
+
+// A plugin's card (step 5) is read with no key dropped: every element and field it uses is in panel.proto's Card; and
+// it comes over gRPC as a typed event, its elements typed.
+func TestAPluginsCardIsTyped(t *testing.T) {
+	var card map[string]any
+	if err := json.Unmarshal([]byte(aPluginCard), &card); err != nil {
+		t.Fatal(err)
+	}
+	typedStrict(t, "a plugin's card", card, &panelv1.Card{})
+	h, _, c := both(t, &Web{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	evs, err := c.Stream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs.Recv() // her status
+	for h.subscribers() < 2 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	e := map[string]any{"ev": "plugin", "plugin": "host", "event": "host_state", "celsius": 50}
+	h.emit(e) // its state: not a card, not typed
+	e = map[string]any{"ev": "plugin", "plugin": "host", "event": "ui_card"}
+	for k, v := range card {
+		e[k] = v
+	}
+	h.emit(e)
+	got, err := evs.Recv()
+	pc := got.GetUiCard()
+	if err != nil || pc.GetPlugin() != "host" || pc.GetCard().GetTitle() != "This machine" {
+		t.Fatalf("its card: %v %v", got, err)
+	}
+	var toggle *panelv1.Toggle
+	var save *panelv1.Act
+	for _, el := range pc.GetCard().GetContent() {
+		for _, it := range el.GetRow().GetItems() {
+			if x := it.GetToggle(); x != nil {
+				toggle = x
+			}
+			if b := it.GetButton(); b.GetText() == "Save" {
+				save = b.GetAct()
+			}
+		}
+	}
+	if toggle.GetName() != "supervise" || !toggle.GetOn() || save.GetPath() != "/ui/settings" {
+		t.Errorf("its elements, typed: %v %v", toggle, save)
+	}
+}

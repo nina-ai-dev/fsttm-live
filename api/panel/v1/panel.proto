@@ -158,6 +158,139 @@ message Explanation {
   string text = 1;
 }
 
+// Card: a plugin's card as data (the qt-view design, step 5): its head and a tree of her catalog's elements (her
+// screens' catalog of elements, by name), with what each tap does. A plugin answers it (its /ui/card, and a plugin event "ui_card" when
+// its state changes); each view draws it its own way (the web with her sheet, Qt with a QML component per element),
+// so a plugin's card works on any of her screens with no code of the plugin's there.
+message Card {
+  string title = 1;
+  string sub = 2;
+  string icon = 3;     // an mdi: icon name
+  string scene = 4;    // one of her scenes (its frames behind the card)
+  bool alert = 5;      // drawn in her warning style (a machine over its warning)
+  repeated Element content = 6;
+}
+
+// Act: what a tap does: a call to the plugin (plugin_call, its path) with the card's named values (each field's,
+// toggle's, choice's, as strings) and its own args over them. Its answer: the plugin's card again, as an event.
+message Act {
+  string path = 1;
+  map<string, string> args = 2;
+}
+
+message Element {
+  oneof kind {
+    Row row = 1;
+    Field field = 2;
+    Slider slider = 3;
+    Toggle toggle = 4;
+    Choice choice = 5;
+    Switch switch = 6;
+    Button button = 7;
+    Note note = 8;
+    Warn warn = 9;
+    Heading heading = 10;
+    Text text = 11;
+    List list = 12;
+    Pill pill = 13;
+    Empty empty = 14;
+    Image image = 15;
+    Code code = 16;
+  }
+}
+
+message Row {           // a line of a form: its label, then its elements
+  string label = 1;
+  repeated Element items = 2;
+}
+message Option {
+  string value = 1;
+  string text = 2;
+  bool on = 3;          // chosen (a choice)
+}
+message Field {         // a text, number, URL or secret field; a choice from a list ("select", its options)
+  string name = 1;
+  string type = 2;      // text, number, url, secret, select
+  string value = 3;
+  string placeholder = 4;
+  optional double min = 5;
+  optional double max = 6;
+  optional double step = 7;
+  int32 max_length = 8 [json_name = "max_length"];
+  repeated Option options = 9;
+}
+message Slider {        // a value on a scale, its number beside it
+  string name = 1;
+  double min = 2;
+  double max = 3;
+  double step = 4;
+  double value = 5;
+}
+message Toggle {        // on or off, sent with the card's values ("true" or "false")
+  string name = 1;
+  bool on = 2;
+}
+message Choice {        // one of a few options (or several: multi), each with its words
+  string name = 1;
+  bool multi = 2;
+  repeated Option options = 3;
+}
+message Switch {        // on or off at once, at a tap
+  bool on = 1;
+  string label = 2;
+  Act act = 3;
+}
+message Button {
+  string text = 1;
+  bool ghost = 2;       // a second action beside the first
+  Act act = 3;
+}
+message Note {          // a small explanation or a result
+  string text = 1;
+  bool error = 2;
+}
+message Warn {          // a caution: what leaves the device, what may cost
+  string text = 1;
+}
+message Heading {
+  string text = 1;
+}
+message Text {          // words in a row, after its controls
+  string text = 1;
+}
+message ListItem {
+  int64 at = 1;         // its time (Unix s), drawn in the view's own time of day ("when")
+  string what = 2;      // its name
+  string text = 3;
+  string mark = 4;      // "chosen", "over" (her warning style), ""
+  Button button = 5;    // its own action (Remove)
+}
+message List {          // things, each with a time, scrolling past its height
+  repeated ListItem items = 1;
+}
+message Pill {          // a state beside a name
+  string text = 1;
+  string state = 2;     // "", open, ruled, ok
+}
+message Empty {         // nothing to show yet
+  string text = 1;
+}
+message Image {
+  string src = 1;       // a data URL, or a path of the plugin's web folder
+  string alt = 2;
+}
+// Code: an image and its text the plugin sends apart, in its own event (event: its kind, data {qr, text}; empty: none),
+// never in its card, its state or its log (a pairing key while a phone reads it)
+message Code {
+  string event = 1;
+}
+
+// PluginCard: a plugin's card, as its event brings it ({"ev": "plugin", "plugin", "event": "ui_card", ...the card}).
+message PluginCard {
+  string plugin = 1;
+  Card card = 2;
+}
+
 // Event: one event of her panel's stream (/api/events): her status, or one of her events her pages are shown, of the
 // kinds typed here (the rest stay on HTTP).
 message Event {
@@ -169,6 +302,7 @@ message Event {
     Reply reply_done = 5;      // her reply, said
     Tool tool = 6;             // a tool she called, and its result
     Explanation explanation = 7;
+    PluginCard ui_card = 8;    // a plugin's card, as data (step 5)
   }
 }
 

@@ -1235,6 +1235,1533 @@ func (x *Explanation) GetText() string {
 	return ""
 }
 
+// Card: a plugin's card as data (the qt-view design, step 5): its head and a tree of her catalog's elements (her
+// screens' catalog of elements, by name), with what each tap does. A plugin answers it (its /ui/card, and a plugin event "ui_card" when
+// its state changes); each view draws it its own way (the web with her sheet, Qt with a QML component per element),
+// so a plugin's card works on any of her screens with no code of the plugin's there.
+type Card struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	Sub           string                 `protobuf:"bytes,2,opt,name=sub,proto3" json:"sub,omitempty"`
+	Icon          string                 `protobuf:"bytes,3,opt,name=icon,proto3" json:"icon,omitempty"`    // an mdi: icon name
+	Scene         string                 `protobuf:"bytes,4,opt,name=scene,proto3" json:"scene,omitempty"`  // one of her scenes (its frames behind the card)
+	Alert         bool                   `protobuf:"varint,5,opt,name=alert,proto3" json:"alert,omitempty"` // drawn in her warning style (a machine over its warning)
+	Content       []*Element             `protobuf:"bytes,6,rep,name=content,proto3" json:"content,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Card) Reset() {
+	*x = Card{}
+	mi := &file_panel_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Card) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Card) ProtoMessage() {}
+
+func (x *Card) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Card.ProtoReflect.Descriptor instead.
+func (*Card) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *Card) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *Card) GetSub() string {
+	if x != nil {
+		return x.Sub
+	}
+	return ""
+}
+
+func (x *Card) GetIcon() string {
+	if x != nil {
+		return x.Icon
+	}
+	return ""
+}
+
+func (x *Card) GetScene() string {
+	if x != nil {
+		return x.Scene
+	}
+	return ""
+}
+
+func (x *Card) GetAlert() bool {
+	if x != nil {
+		return x.Alert
+	}
+	return false
+}
+
+func (x *Card) GetContent() []*Element {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+// Act: what a tap does: a call to the plugin (plugin_call, its path) with the card's named values (each field's,
+// toggle's, choice's, as strings) and its own args over them. Its answer: the plugin's card again, as an event.
+type Act struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Args          map[string]string      `protobuf:"bytes,2,rep,name=args,proto3" json:"args,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Act) Reset() {
+	*x = Act{}
+	mi := &file_panel_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Act) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Act) ProtoMessage() {}
+
+func (x *Act) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Act.ProtoReflect.Descriptor instead.
+func (*Act) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *Act) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *Act) GetArgs() map[string]string {
+	if x != nil {
+		return x.Args
+	}
+	return nil
+}
+
+type Element struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Kind:
+	//
+	//	*Element_Row
+	//	*Element_Field
+	//	*Element_Slider
+	//	*Element_Toggle
+	//	*Element_Choice
+	//	*Element_Switch
+	//	*Element_Button
+	//	*Element_Note
+	//	*Element_Warn
+	//	*Element_Heading
+	//	*Element_Text
+	//	*Element_List
+	//	*Element_Pill
+	//	*Element_Empty
+	//	*Element_Image
+	//	*Element_Code
+	Kind          isElement_Kind `protobuf_oneof:"kind"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Element) Reset() {
+	*x = Element{}
+	mi := &file_panel_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Element) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Element) ProtoMessage() {}
+
+func (x *Element) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Element.ProtoReflect.Descriptor instead.
+func (*Element) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *Element) GetKind() isElement_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return nil
+}
+
+func (x *Element) GetRow() *Row {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Row); ok {
+			return x.Row
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetField() *Field {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Field); ok {
+			return x.Field
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetSlider() *Slider {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Slider); ok {
+			return x.Slider
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetToggle() *Toggle {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Toggle); ok {
+			return x.Toggle
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetChoice() *Choice {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Choice); ok {
+			return x.Choice
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetSwitch() *Switch {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Switch); ok {
+			return x.Switch
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetButton() *Button {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Button); ok {
+			return x.Button
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetNote() *Note {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Note); ok {
+			return x.Note
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetWarn() *Warn {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Warn); ok {
+			return x.Warn
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetHeading() *Heading {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Heading); ok {
+			return x.Heading
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetText() *Text {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Text); ok {
+			return x.Text
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetList() *List {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_List); ok {
+			return x.List
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetPill() *Pill {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Pill); ok {
+			return x.Pill
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetEmpty() *Empty {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Empty); ok {
+			return x.Empty
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetImage() *Image {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Image); ok {
+			return x.Image
+		}
+	}
+	return nil
+}
+
+func (x *Element) GetCode() *Code {
+	if x != nil {
+		if x, ok := x.Kind.(*Element_Code); ok {
+			return x.Code
+		}
+	}
+	return nil
+}
+
+type isElement_Kind interface {
+	isElement_Kind()
+}
+
+type Element_Row struct {
+	Row *Row `protobuf:"bytes,1,opt,name=row,proto3,oneof"`
+}
+
+type Element_Field struct {
+	Field *Field `protobuf:"bytes,2,opt,name=field,proto3,oneof"`
+}
+
+type Element_Slider struct {
+	Slider *Slider `protobuf:"bytes,3,opt,name=slider,proto3,oneof"`
+}
+
+type Element_Toggle struct {
+	Toggle *Toggle `protobuf:"bytes,4,opt,name=toggle,proto3,oneof"`
+}
+
+type Element_Choice struct {
+	Choice *Choice `protobuf:"bytes,5,opt,name=choice,proto3,oneof"`
+}
+
+type Element_Switch struct {
+	Switch *Switch `protobuf:"bytes,6,opt,name=switch,proto3,oneof"`
+}
+
+type Element_Button struct {
+	Button *Button `protobuf:"bytes,7,opt,name=button,proto3,oneof"`
+}
+
+type Element_Note struct {
+	Note *Note `protobuf:"bytes,8,opt,name=note,proto3,oneof"`
+}
+
+type Element_Warn struct {
+	Warn *Warn `protobuf:"bytes,9,opt,name=warn,proto3,oneof"`
+}
+
+type Element_Heading struct {
+	Heading *Heading `protobuf:"bytes,10,opt,name=heading,proto3,oneof"`
+}
+
+type Element_Text struct {
+	Text *Text `protobuf:"bytes,11,opt,name=text,proto3,oneof"`
+}
+
+type Element_List struct {
+	List *List `protobuf:"bytes,12,opt,name=list,proto3,oneof"`
+}
+
+type Element_Pill struct {
+	Pill *Pill `protobuf:"bytes,13,opt,name=pill,proto3,oneof"`
+}
+
+type Element_Empty struct {
+	Empty *Empty `protobuf:"bytes,14,opt,name=empty,proto3,oneof"`
+}
+
+type Element_Image struct {
+	Image *Image `protobuf:"bytes,15,opt,name=image,proto3,oneof"`
+}
+
+type Element_Code struct {
+	Code *Code `protobuf:"bytes,16,opt,name=code,proto3,oneof"`
+}
+
+func (*Element_Row) isElement_Kind() {}
+
+func (*Element_Field) isElement_Kind() {}
+
+func (*Element_Slider) isElement_Kind() {}
+
+func (*Element_Toggle) isElement_Kind() {}
+
+func (*Element_Choice) isElement_Kind() {}
+
+func (*Element_Switch) isElement_Kind() {}
+
+func (*Element_Button) isElement_Kind() {}
+
+func (*Element_Note) isElement_Kind() {}
+
+func (*Element_Warn) isElement_Kind() {}
+
+func (*Element_Heading) isElement_Kind() {}
+
+func (*Element_Text) isElement_Kind() {}
+
+func (*Element_List) isElement_Kind() {}
+
+func (*Element_Pill) isElement_Kind() {}
+
+func (*Element_Empty) isElement_Kind() {}
+
+func (*Element_Image) isElement_Kind() {}
+
+func (*Element_Code) isElement_Kind() {}
+
+type Row struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Label         string                 `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
+	Items         []*Element             `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Row) Reset() {
+	*x = Row{}
+	mi := &file_panel_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Row) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Row) ProtoMessage() {}
+
+func (x *Row) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Row.ProtoReflect.Descriptor instead.
+func (*Row) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *Row) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *Row) GetItems() []*Element {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type Option struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Value         string                 `protobuf:"bytes,1,opt,name=value,proto3" json:"value,omitempty"`
+	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	On            bool                   `protobuf:"varint,3,opt,name=on,proto3" json:"on,omitempty"` // chosen (a choice)
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Option) Reset() {
+	*x = Option{}
+	mi := &file_panel_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Option) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Option) ProtoMessage() {}
+
+func (x *Option) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Option.ProtoReflect.Descriptor instead.
+func (*Option) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *Option) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *Option) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *Option) GetOn() bool {
+	if x != nil {
+		return x.On
+	}
+	return false
+}
+
+type Field struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Type          string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"` // text, number, url, secret, select
+	Value         string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`
+	Placeholder   string                 `protobuf:"bytes,4,opt,name=placeholder,proto3" json:"placeholder,omitempty"`
+	Min           *float64               `protobuf:"fixed64,5,opt,name=min,proto3,oneof" json:"min,omitempty"`
+	Max           *float64               `protobuf:"fixed64,6,opt,name=max,proto3,oneof" json:"max,omitempty"`
+	Step          *float64               `protobuf:"fixed64,7,opt,name=step,proto3,oneof" json:"step,omitempty"`
+	MaxLength     int32                  `protobuf:"varint,8,opt,name=max_length,proto3" json:"max_length,omitempty"`
+	Options       []*Option              `protobuf:"bytes,9,rep,name=options,proto3" json:"options,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Field) Reset() {
+	*x = Field{}
+	mi := &file_panel_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Field) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Field) ProtoMessage() {}
+
+func (x *Field) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Field.ProtoReflect.Descriptor instead.
+func (*Field) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *Field) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Field) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *Field) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *Field) GetPlaceholder() string {
+	if x != nil {
+		return x.Placeholder
+	}
+	return ""
+}
+
+func (x *Field) GetMin() float64 {
+	if x != nil && x.Min != nil {
+		return *x.Min
+	}
+	return 0
+}
+
+func (x *Field) GetMax() float64 {
+	if x != nil && x.Max != nil {
+		return *x.Max
+	}
+	return 0
+}
+
+func (x *Field) GetStep() float64 {
+	if x != nil && x.Step != nil {
+		return *x.Step
+	}
+	return 0
+}
+
+func (x *Field) GetMaxLength() int32 {
+	if x != nil {
+		return x.MaxLength
+	}
+	return 0
+}
+
+func (x *Field) GetOptions() []*Option {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+type Slider struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Min           float64                `protobuf:"fixed64,2,opt,name=min,proto3" json:"min,omitempty"`
+	Max           float64                `protobuf:"fixed64,3,opt,name=max,proto3" json:"max,omitempty"`
+	Step          float64                `protobuf:"fixed64,4,opt,name=step,proto3" json:"step,omitempty"`
+	Value         float64                `protobuf:"fixed64,5,opt,name=value,proto3" json:"value,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Slider) Reset() {
+	*x = Slider{}
+	mi := &file_panel_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Slider) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Slider) ProtoMessage() {}
+
+func (x *Slider) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Slider.ProtoReflect.Descriptor instead.
+func (*Slider) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *Slider) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Slider) GetMin() float64 {
+	if x != nil {
+		return x.Min
+	}
+	return 0
+}
+
+func (x *Slider) GetMax() float64 {
+	if x != nil {
+		return x.Max
+	}
+	return 0
+}
+
+func (x *Slider) GetStep() float64 {
+	if x != nil {
+		return x.Step
+	}
+	return 0
+}
+
+func (x *Slider) GetValue() float64 {
+	if x != nil {
+		return x.Value
+	}
+	return 0
+}
+
+type Toggle struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	On            bool                   `protobuf:"varint,2,opt,name=on,proto3" json:"on,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Toggle) Reset() {
+	*x = Toggle{}
+	mi := &file_panel_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Toggle) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Toggle) ProtoMessage() {}
+
+func (x *Toggle) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Toggle.ProtoReflect.Descriptor instead.
+func (*Toggle) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *Toggle) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Toggle) GetOn() bool {
+	if x != nil {
+		return x.On
+	}
+	return false
+}
+
+type Choice struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Multi         bool                   `protobuf:"varint,2,opt,name=multi,proto3" json:"multi,omitempty"`
+	Options       []*Option              `protobuf:"bytes,3,rep,name=options,proto3" json:"options,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Choice) Reset() {
+	*x = Choice{}
+	mi := &file_panel_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Choice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Choice) ProtoMessage() {}
+
+func (x *Choice) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Choice.ProtoReflect.Descriptor instead.
+func (*Choice) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *Choice) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Choice) GetMulti() bool {
+	if x != nil {
+		return x.Multi
+	}
+	return false
+}
+
+func (x *Choice) GetOptions() []*Option {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+type Switch struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	On            bool                   `protobuf:"varint,1,opt,name=on,proto3" json:"on,omitempty"`
+	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Act           *Act                   `protobuf:"bytes,3,opt,name=act,proto3" json:"act,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Switch) Reset() {
+	*x = Switch{}
+	mi := &file_panel_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Switch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Switch) ProtoMessage() {}
+
+func (x *Switch) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Switch.ProtoReflect.Descriptor instead.
+func (*Switch) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *Switch) GetOn() bool {
+	if x != nil {
+		return x.On
+	}
+	return false
+}
+
+func (x *Switch) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *Switch) GetAct() *Act {
+	if x != nil {
+		return x.Act
+	}
+	return nil
+}
+
+type Button struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	Ghost         bool                   `protobuf:"varint,2,opt,name=ghost,proto3" json:"ghost,omitempty"` // a second action beside the first
+	Act           *Act                   `protobuf:"bytes,3,opt,name=act,proto3" json:"act,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Button) Reset() {
+	*x = Button{}
+	mi := &file_panel_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Button) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Button) ProtoMessage() {}
+
+func (x *Button) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Button.ProtoReflect.Descriptor instead.
+func (*Button) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *Button) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *Button) GetGhost() bool {
+	if x != nil {
+		return x.Ghost
+	}
+	return false
+}
+
+func (x *Button) GetAct() *Act {
+	if x != nil {
+		return x.Act
+	}
+	return nil
+}
+
+type Note struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	Error         bool                   `protobuf:"varint,2,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Note) Reset() {
+	*x = Note{}
+	mi := &file_panel_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Note) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Note) ProtoMessage() {}
+
+func (x *Note) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Note.ProtoReflect.Descriptor instead.
+func (*Note) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *Note) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *Note) GetError() bool {
+	if x != nil {
+		return x.Error
+	}
+	return false
+}
+
+type Warn struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Warn) Reset() {
+	*x = Warn{}
+	mi := &file_panel_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Warn) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Warn) ProtoMessage() {}
+
+func (x *Warn) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Warn.ProtoReflect.Descriptor instead.
+func (*Warn) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *Warn) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+type Heading struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Heading) Reset() {
+	*x = Heading{}
+	mi := &file_panel_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Heading) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Heading) ProtoMessage() {}
+
+func (x *Heading) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Heading.ProtoReflect.Descriptor instead.
+func (*Heading) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *Heading) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+type Text struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Text) Reset() {
+	*x = Text{}
+	mi := &file_panel_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Text) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Text) ProtoMessage() {}
+
+func (x *Text) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Text.ProtoReflect.Descriptor instead.
+func (*Text) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *Text) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+type ListItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	At            int64                  `protobuf:"varint,1,opt,name=at,proto3" json:"at,omitempty"`    // its time (Unix s), drawn in the view's own time of day ("when")
+	What          string                 `protobuf:"bytes,2,opt,name=what,proto3" json:"what,omitempty"` // its name
+	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	Mark          string                 `protobuf:"bytes,4,opt,name=mark,proto3" json:"mark,omitempty"`     // "chosen", "over" (her warning style), ""
+	Button        *Button                `protobuf:"bytes,5,opt,name=button,proto3" json:"button,omitempty"` // its own action (Remove)
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListItem) Reset() {
+	*x = ListItem{}
+	mi := &file_panel_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListItem) ProtoMessage() {}
+
+func (x *ListItem) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListItem.ProtoReflect.Descriptor instead.
+func (*ListItem) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ListItem) GetAt() int64 {
+	if x != nil {
+		return x.At
+	}
+	return 0
+}
+
+func (x *ListItem) GetWhat() string {
+	if x != nil {
+		return x.What
+	}
+	return ""
+}
+
+func (x *ListItem) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *ListItem) GetMark() string {
+	if x != nil {
+		return x.Mark
+	}
+	return ""
+}
+
+func (x *ListItem) GetButton() *Button {
+	if x != nil {
+		return x.Button
+	}
+	return nil
+}
+
+type List struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*ListItem            `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *List) Reset() {
+	*x = List{}
+	mi := &file_panel_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *List) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*List) ProtoMessage() {}
+
+func (x *List) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use List.ProtoReflect.Descriptor instead.
+func (*List) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *List) GetItems() []*ListItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type Pill struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"` // "", open, ruled, ok
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Pill) Reset() {
+	*x = Pill{}
+	mi := &file_panel_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Pill) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Pill) ProtoMessage() {}
+
+func (x *Pill) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Pill.ProtoReflect.Descriptor instead.
+func (*Pill) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *Pill) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *Pill) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+type Empty struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Empty) Reset() {
+	*x = Empty{}
+	mi := &file_panel_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Empty) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Empty) ProtoMessage() {}
+
+func (x *Empty) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Empty.ProtoReflect.Descriptor instead.
+func (*Empty) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *Empty) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+type Image struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Src           string                 `protobuf:"bytes,1,opt,name=src,proto3" json:"src,omitempty"` // a data URL, or a path of the plugin's web folder
+	Alt           string                 `protobuf:"bytes,2,opt,name=alt,proto3" json:"alt,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Image) Reset() {
+	*x = Image{}
+	mi := &file_panel_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Image) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Image) ProtoMessage() {}
+
+func (x *Image) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Image.ProtoReflect.Descriptor instead.
+func (*Image) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *Image) GetSrc() string {
+	if x != nil {
+		return x.Src
+	}
+	return ""
+}
+
+func (x *Image) GetAlt() string {
+	if x != nil {
+		return x.Alt
+	}
+	return ""
+}
+
+// Code: an image and its text the plugin sends apart, in its own event (event: its kind, data {qr, text}; empty: none),
+// never in its card, its state or its log (a pairing key while a phone reads it)
+type Code struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Event         string                 `protobuf:"bytes,1,opt,name=event,proto3" json:"event,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Code) Reset() {
+	*x = Code{}
+	mi := &file_panel_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Code) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Code) ProtoMessage() {}
+
+func (x *Code) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Code.ProtoReflect.Descriptor instead.
+func (*Code) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *Code) GetEvent() string {
+	if x != nil {
+		return x.Event
+	}
+	return ""
+}
+
+// PluginCard: a plugin's card, as its event brings it ({"ev": "plugin", "plugin", "event": "ui_card", ...the card}).
+type PluginCard struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Plugin        string                 `protobuf:"bytes,1,opt,name=plugin,proto3" json:"plugin,omitempty"`
+	Card          *Card                  `protobuf:"bytes,2,opt,name=card,proto3" json:"card,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PluginCard) Reset() {
+	*x = PluginCard{}
+	mi := &file_panel_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PluginCard) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PluginCard) ProtoMessage() {}
+
+func (x *PluginCard) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PluginCard.ProtoReflect.Descriptor instead.
+func (*PluginCard) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *PluginCard) GetPlugin() string {
+	if x != nil {
+		return x.Plugin
+	}
+	return ""
+}
+
+func (x *PluginCard) GetCard() *Card {
+	if x != nil {
+		return x.Card
+	}
+	return nil
+}
+
 // Event: one event of her panel's stream (/api/events): her status, or one of her events her pages are shown, of the
 // kinds typed here (the rest stay on HTTP).
 type Event struct {
@@ -1248,6 +2775,7 @@ type Event struct {
 	//	*Event_ReplyDone
 	//	*Event_Tool
 	//	*Event_Explanation
+	//	*Event_UiCard
 	Kind          isEvent_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1255,7 +2783,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_panel_proto_msgTypes[16]
+	mi := &file_panel_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1267,7 +2795,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[16]
+	mi := &file_panel_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1280,7 +2808,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{16}
+	return file_panel_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *Event) GetKind() isEvent_Kind {
@@ -1353,6 +2881,15 @@ func (x *Event) GetExplanation() *Explanation {
 	return nil
 }
 
+func (x *Event) GetUiCard() *PluginCard {
+	if x != nil {
+		if x, ok := x.Kind.(*Event_UiCard); ok {
+			return x.UiCard
+		}
+	}
+	return nil
+}
+
 type isEvent_Kind interface {
 	isEvent_Kind()
 }
@@ -1385,6 +2922,10 @@ type Event_Explanation struct {
 	Explanation *Explanation `protobuf:"bytes,7,opt,name=explanation,proto3,oneof"`
 }
 
+type Event_UiCard struct {
+	UiCard *PluginCard `protobuf:"bytes,8,opt,name=ui_card,json=uiCard,proto3,oneof"` // a plugin's card, as data (step 5)
+}
+
 func (*Event_Status) isEvent_Kind() {}
 
 func (*Event_Screen) isEvent_Kind() {}
@@ -1399,6 +2940,8 @@ func (*Event_Tool) isEvent_Kind() {}
 
 func (*Event_Explanation) isEvent_Kind() {}
 
+func (*Event_UiCard) isEvent_Kind() {}
+
 // Events: a list of her events (her conversation so far; what she did lately), of the kinds typed in Event.
 type Events struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1409,7 +2952,7 @@ type Events struct {
 
 func (x *Events) Reset() {
 	*x = Events{}
-	mi := &file_panel_proto_msgTypes[17]
+	mi := &file_panel_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1421,7 +2964,7 @@ func (x *Events) String() string {
 func (*Events) ProtoMessage() {}
 
 func (x *Events) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[17]
+	mi := &file_panel_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1434,7 +2977,7 @@ func (x *Events) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Events.ProtoReflect.Descriptor instead.
 func (*Events) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{17}
+	return file_panel_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *Events) GetEvents() []*Event {
@@ -1590,7 +3133,113 @@ const file_panel_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"!\n" +
 	"\vExplanation\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"\xf3\x02\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"\xa1\x01\n" +
+	"\x04Card\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x12\x10\n" +
+	"\x03sub\x18\x02 \x01(\tR\x03sub\x12\x12\n" +
+	"\x04icon\x18\x03 \x01(\tR\x04icon\x12\x14\n" +
+	"\x05scene\x18\x04 \x01(\tR\x05scene\x12\x14\n" +
+	"\x05alert\x18\x05 \x01(\bR\x05alert\x121\n" +
+	"\acontent\x18\x06 \x03(\v2\x17.fsttm.panel.v1.ElementR\acontent\"\x85\x01\n" +
+	"\x03Act\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x121\n" +
+	"\x04args\x18\x02 \x03(\v2\x1d.fsttm.panel.v1.Act.ArgsEntryR\x04args\x1a7\n" +
+	"\tArgsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xfe\x05\n" +
+	"\aElement\x12'\n" +
+	"\x03row\x18\x01 \x01(\v2\x13.fsttm.panel.v1.RowH\x00R\x03row\x12-\n" +
+	"\x05field\x18\x02 \x01(\v2\x15.fsttm.panel.v1.FieldH\x00R\x05field\x120\n" +
+	"\x06slider\x18\x03 \x01(\v2\x16.fsttm.panel.v1.SliderH\x00R\x06slider\x120\n" +
+	"\x06toggle\x18\x04 \x01(\v2\x16.fsttm.panel.v1.ToggleH\x00R\x06toggle\x120\n" +
+	"\x06choice\x18\x05 \x01(\v2\x16.fsttm.panel.v1.ChoiceH\x00R\x06choice\x120\n" +
+	"\x06switch\x18\x06 \x01(\v2\x16.fsttm.panel.v1.SwitchH\x00R\x06switch\x120\n" +
+	"\x06button\x18\a \x01(\v2\x16.fsttm.panel.v1.ButtonH\x00R\x06button\x12*\n" +
+	"\x04note\x18\b \x01(\v2\x14.fsttm.panel.v1.NoteH\x00R\x04note\x12*\n" +
+	"\x04warn\x18\t \x01(\v2\x14.fsttm.panel.v1.WarnH\x00R\x04warn\x123\n" +
+	"\aheading\x18\n" +
+	" \x01(\v2\x17.fsttm.panel.v1.HeadingH\x00R\aheading\x12*\n" +
+	"\x04text\x18\v \x01(\v2\x14.fsttm.panel.v1.TextH\x00R\x04text\x12*\n" +
+	"\x04list\x18\f \x01(\v2\x14.fsttm.panel.v1.ListH\x00R\x04list\x12*\n" +
+	"\x04pill\x18\r \x01(\v2\x14.fsttm.panel.v1.PillH\x00R\x04pill\x12-\n" +
+	"\x05empty\x18\x0e \x01(\v2\x15.fsttm.panel.v1.EmptyH\x00R\x05empty\x12-\n" +
+	"\x05image\x18\x0f \x01(\v2\x15.fsttm.panel.v1.ImageH\x00R\x05image\x12*\n" +
+	"\x04code\x18\x10 \x01(\v2\x14.fsttm.panel.v1.CodeH\x00R\x04codeB\x06\n" +
+	"\x04kind\"J\n" +
+	"\x03Row\x12\x14\n" +
+	"\x05label\x18\x01 \x01(\tR\x05label\x12-\n" +
+	"\x05items\x18\x02 \x03(\v2\x17.fsttm.panel.v1.ElementR\x05items\"B\n" +
+	"\x06Option\x12\x14\n" +
+	"\x05value\x18\x01 \x01(\tR\x05value\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12\x0e\n" +
+	"\x02on\x18\x03 \x01(\bR\x02on\"\x99\x02\n" +
+	"\x05Field\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04type\x18\x02 \x01(\tR\x04type\x12\x14\n" +
+	"\x05value\x18\x03 \x01(\tR\x05value\x12 \n" +
+	"\vplaceholder\x18\x04 \x01(\tR\vplaceholder\x12\x15\n" +
+	"\x03min\x18\x05 \x01(\x01H\x00R\x03min\x88\x01\x01\x12\x15\n" +
+	"\x03max\x18\x06 \x01(\x01H\x01R\x03max\x88\x01\x01\x12\x17\n" +
+	"\x04step\x18\a \x01(\x01H\x02R\x04step\x88\x01\x01\x12\x1e\n" +
+	"\n" +
+	"max_length\x18\b \x01(\x05R\n" +
+	"max_length\x120\n" +
+	"\aoptions\x18\t \x03(\v2\x16.fsttm.panel.v1.OptionR\aoptionsB\x06\n" +
+	"\x04_minB\x06\n" +
+	"\x04_maxB\a\n" +
+	"\x05_step\"j\n" +
+	"\x06Slider\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
+	"\x03min\x18\x02 \x01(\x01R\x03min\x12\x10\n" +
+	"\x03max\x18\x03 \x01(\x01R\x03max\x12\x12\n" +
+	"\x04step\x18\x04 \x01(\x01R\x04step\x12\x14\n" +
+	"\x05value\x18\x05 \x01(\x01R\x05value\",\n" +
+	"\x06Toggle\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x0e\n" +
+	"\x02on\x18\x02 \x01(\bR\x02on\"d\n" +
+	"\x06Choice\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05multi\x18\x02 \x01(\bR\x05multi\x120\n" +
+	"\aoptions\x18\x03 \x03(\v2\x16.fsttm.panel.v1.OptionR\aoptions\"U\n" +
+	"\x06Switch\x12\x0e\n" +
+	"\x02on\x18\x01 \x01(\bR\x02on\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12%\n" +
+	"\x03act\x18\x03 \x01(\v2\x13.fsttm.panel.v1.ActR\x03act\"Y\n" +
+	"\x06Button\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x14\n" +
+	"\x05ghost\x18\x02 \x01(\bR\x05ghost\x12%\n" +
+	"\x03act\x18\x03 \x01(\v2\x13.fsttm.panel.v1.ActR\x03act\"0\n" +
+	"\x04Note\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x14\n" +
+	"\x05error\x18\x02 \x01(\bR\x05error\"\x1a\n" +
+	"\x04Warn\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"\x1d\n" +
+	"\aHeading\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"\x1a\n" +
+	"\x04Text\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"\x86\x01\n" +
+	"\bListItem\x12\x0e\n" +
+	"\x02at\x18\x01 \x01(\x03R\x02at\x12\x12\n" +
+	"\x04what\x18\x02 \x01(\tR\x04what\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12\x12\n" +
+	"\x04mark\x18\x04 \x01(\tR\x04mark\x12.\n" +
+	"\x06button\x18\x05 \x01(\v2\x16.fsttm.panel.v1.ButtonR\x06button\"6\n" +
+	"\x04List\x12.\n" +
+	"\x05items\x18\x01 \x03(\v2\x18.fsttm.panel.v1.ListItemR\x05items\"0\n" +
+	"\x04Pill\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\"\x1b\n" +
+	"\x05Empty\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"+\n" +
+	"\x05Image\x12\x10\n" +
+	"\x03src\x18\x01 \x01(\tR\x03src\x12\x10\n" +
+	"\x03alt\x18\x02 \x01(\tR\x03alt\"\x1c\n" +
+	"\x04Code\x12\x14\n" +
+	"\x05event\x18\x01 \x01(\tR\x05event\"N\n" +
+	"\n" +
+	"PluginCard\x12\x16\n" +
+	"\x06plugin\x18\x01 \x01(\tR\x06plugin\x12(\n" +
+	"\x04card\x18\x02 \x01(\v2\x14.fsttm.panel.v1.CardR\x04card\"\xaa\x03\n" +
 	"\x05Event\x120\n" +
 	"\x06status\x18\x01 \x01(\v2\x16.fsttm.panel.v1.StatusH\x00R\x06status\x120\n" +
 	"\x06screen\x18\x02 \x01(\v2\x16.fsttm.panel.v1.ScreenH\x00R\x06screen\x12-\n" +
@@ -1599,7 +3248,8 @@ const file_panel_proto_rawDesc = "" +
 	"\n" +
 	"reply_done\x18\x05 \x01(\v2\x15.fsttm.panel.v1.ReplyH\x00R\treplyDone\x12*\n" +
 	"\x04tool\x18\x06 \x01(\v2\x14.fsttm.panel.v1.ToolH\x00R\x04tool\x12?\n" +
-	"\vexplanation\x18\a \x01(\v2\x1b.fsttm.panel.v1.ExplanationH\x00R\vexplanationB\x06\n" +
+	"\vexplanation\x18\a \x01(\v2\x1b.fsttm.panel.v1.ExplanationH\x00R\vexplanation\x125\n" +
+	"\aui_card\x18\b \x01(\v2\x1a.fsttm.panel.v1.PluginCardH\x00R\x06uiCardB\x06\n" +
 	"\x04kind\"7\n" +
 	"\x06Events\x12-\n" +
 	"\x06events\x18\x01 \x03(\v2\x15.fsttm.panel.v1.EventR\x06events2\xb5\x03\n" +
@@ -1624,7 +3274,7 @@ func file_panel_proto_rawDescGZIP() []byte {
 	return file_panel_proto_rawDescData
 }
 
-var file_panel_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_panel_proto_msgTypes = make([]protoimpl.MessageInfo, 47)
 var file_panel_proto_goTypes = []any{
 	(*Status)(nil),        // 0: fsttm.panel.v1.Status
 	(*Prefs)(nil),         // 1: fsttm.panel.v1.Prefs
@@ -1642,61 +3292,111 @@ var file_panel_proto_goTypes = []any{
 	(*ToolResult)(nil),    // 13: fsttm.panel.v1.ToolResult
 	(*Tool)(nil),          // 14: fsttm.panel.v1.Tool
 	(*Explanation)(nil),   // 15: fsttm.panel.v1.Explanation
-	(*Event)(nil),         // 16: fsttm.panel.v1.Event
-	(*Events)(nil),        // 17: fsttm.panel.v1.Events
-	nil,                   // 18: fsttm.panel.v1.State.ChoicesEntry
-	nil,                   // 19: fsttm.panel.v1.Guest.ArgsEntry
-	nil,                   // 20: fsttm.panel.v1.Stage.OEntry
-	nil,                   // 21: fsttm.panel.v1.Screen.GuestsEntry
-	nil,                   // 22: fsttm.panel.v1.ScreenWrite.GuestsEntry
-	nil,                   // 23: fsttm.panel.v1.Tool.ArgsEntry
-	(*emptypb.Empty)(nil), // 24: google.protobuf.Empty
+	(*Card)(nil),          // 16: fsttm.panel.v1.Card
+	(*Act)(nil),           // 17: fsttm.panel.v1.Act
+	(*Element)(nil),       // 18: fsttm.panel.v1.Element
+	(*Row)(nil),           // 19: fsttm.panel.v1.Row
+	(*Option)(nil),        // 20: fsttm.panel.v1.Option
+	(*Field)(nil),         // 21: fsttm.panel.v1.Field
+	(*Slider)(nil),        // 22: fsttm.panel.v1.Slider
+	(*Toggle)(nil),        // 23: fsttm.panel.v1.Toggle
+	(*Choice)(nil),        // 24: fsttm.panel.v1.Choice
+	(*Switch)(nil),        // 25: fsttm.panel.v1.Switch
+	(*Button)(nil),        // 26: fsttm.panel.v1.Button
+	(*Note)(nil),          // 27: fsttm.panel.v1.Note
+	(*Warn)(nil),          // 28: fsttm.panel.v1.Warn
+	(*Heading)(nil),       // 29: fsttm.panel.v1.Heading
+	(*Text)(nil),          // 30: fsttm.panel.v1.Text
+	(*ListItem)(nil),      // 31: fsttm.panel.v1.ListItem
+	(*List)(nil),          // 32: fsttm.panel.v1.List
+	(*Pill)(nil),          // 33: fsttm.panel.v1.Pill
+	(*Empty)(nil),         // 34: fsttm.panel.v1.Empty
+	(*Image)(nil),         // 35: fsttm.panel.v1.Image
+	(*Code)(nil),          // 36: fsttm.panel.v1.Code
+	(*PluginCard)(nil),    // 37: fsttm.panel.v1.PluginCard
+	(*Event)(nil),         // 38: fsttm.panel.v1.Event
+	(*Events)(nil),        // 39: fsttm.panel.v1.Events
+	nil,                   // 40: fsttm.panel.v1.State.ChoicesEntry
+	nil,                   // 41: fsttm.panel.v1.Guest.ArgsEntry
+	nil,                   // 42: fsttm.panel.v1.Stage.OEntry
+	nil,                   // 43: fsttm.panel.v1.Screen.GuestsEntry
+	nil,                   // 44: fsttm.panel.v1.ScreenWrite.GuestsEntry
+	nil,                   // 45: fsttm.panel.v1.Tool.ArgsEntry
+	nil,                   // 46: fsttm.panel.v1.Act.ArgsEntry
+	(*emptypb.Empty)(nil), // 47: google.protobuf.Empty
 }
 var file_panel_proto_depIdxs = []int32{
 	7,  // 0: fsttm.panel.v1.Facts.screen:type_name -> fsttm.panel.v1.Screen
 	1,  // 1: fsttm.panel.v1.State.prefs:type_name -> fsttm.panel.v1.Prefs
 	0,  // 2: fsttm.panel.v1.State.status:type_name -> fsttm.panel.v1.Status
-	18, // 3: fsttm.panel.v1.State.choices:type_name -> fsttm.panel.v1.State.ChoicesEntry
+	40, // 3: fsttm.panel.v1.State.choices:type_name -> fsttm.panel.v1.State.ChoicesEntry
 	3,  // 4: fsttm.panel.v1.State.facts:type_name -> fsttm.panel.v1.Facts
-	19, // 5: fsttm.panel.v1.Guest.args:type_name -> fsttm.panel.v1.Guest.ArgsEntry
-	20, // 6: fsttm.panel.v1.Stage.o:type_name -> fsttm.panel.v1.Stage.OEntry
-	21, // 7: fsttm.panel.v1.Screen.guests:type_name -> fsttm.panel.v1.Screen.GuestsEntry
+	41, // 5: fsttm.panel.v1.Guest.args:type_name -> fsttm.panel.v1.Guest.ArgsEntry
+	42, // 6: fsttm.panel.v1.Stage.o:type_name -> fsttm.panel.v1.Stage.OEntry
+	43, // 7: fsttm.panel.v1.Screen.guests:type_name -> fsttm.panel.v1.Screen.GuestsEntry
 	6,  // 8: fsttm.panel.v1.Screen.stg:type_name -> fsttm.panel.v1.Stage
-	22, // 9: fsttm.panel.v1.ScreenWrite.guests:type_name -> fsttm.panel.v1.ScreenWrite.GuestsEntry
+	44, // 9: fsttm.panel.v1.ScreenWrite.guests:type_name -> fsttm.panel.v1.ScreenWrite.GuestsEntry
 	6,  // 10: fsttm.panel.v1.ScreenWrite.stg:type_name -> fsttm.panel.v1.Stage
 	7,  // 11: fsttm.panel.v1.ScreenAnswer.screen:type_name -> fsttm.panel.v1.Screen
-	23, // 12: fsttm.panel.v1.Tool.args:type_name -> fsttm.panel.v1.Tool.ArgsEntry
+	45, // 12: fsttm.panel.v1.Tool.args:type_name -> fsttm.panel.v1.Tool.ArgsEntry
 	13, // 13: fsttm.panel.v1.Tool.result:type_name -> fsttm.panel.v1.ToolResult
-	0,  // 14: fsttm.panel.v1.Event.status:type_name -> fsttm.panel.v1.Status
-	7,  // 15: fsttm.panel.v1.Event.screen:type_name -> fsttm.panel.v1.Screen
-	1,  // 16: fsttm.panel.v1.Event.prefs:type_name -> fsttm.panel.v1.Prefs
-	11, // 17: fsttm.panel.v1.Event.turn:type_name -> fsttm.panel.v1.Turn
-	12, // 18: fsttm.panel.v1.Event.reply_done:type_name -> fsttm.panel.v1.Reply
-	14, // 19: fsttm.panel.v1.Event.tool:type_name -> fsttm.panel.v1.Tool
-	15, // 20: fsttm.panel.v1.Event.explanation:type_name -> fsttm.panel.v1.Explanation
-	16, // 21: fsttm.panel.v1.Events.events:type_name -> fsttm.panel.v1.Event
-	2,  // 22: fsttm.panel.v1.State.ChoicesEntry.value:type_name -> fsttm.panel.v1.Choices
-	5,  // 23: fsttm.panel.v1.Screen.GuestsEntry.value:type_name -> fsttm.panel.v1.Guest
-	5,  // 24: fsttm.panel.v1.ScreenWrite.GuestsEntry.value:type_name -> fsttm.panel.v1.Guest
-	24, // 25: fsttm.panel.v1.Panel.Stream:input_type -> google.protobuf.Empty
-	24, // 26: fsttm.panel.v1.Panel.GetState:input_type -> google.protobuf.Empty
-	24, // 27: fsttm.panel.v1.Panel.GetConversation:input_type -> google.protobuf.Empty
-	24, // 28: fsttm.panel.v1.Panel.GetRecent:input_type -> google.protobuf.Empty
-	10, // 29: fsttm.panel.v1.Panel.Do:input_type -> fsttm.panel.v1.Action
-	1,  // 30: fsttm.panel.v1.Panel.SetPrefs:input_type -> fsttm.panel.v1.Prefs
-	8,  // 31: fsttm.panel.v1.Panel.SetScreen:input_type -> fsttm.panel.v1.ScreenWrite
-	16, // 32: fsttm.panel.v1.Panel.Stream:output_type -> fsttm.panel.v1.Event
-	4,  // 33: fsttm.panel.v1.Panel.GetState:output_type -> fsttm.panel.v1.State
-	17, // 34: fsttm.panel.v1.Panel.GetConversation:output_type -> fsttm.panel.v1.Events
-	17, // 35: fsttm.panel.v1.Panel.GetRecent:output_type -> fsttm.panel.v1.Events
-	0,  // 36: fsttm.panel.v1.Panel.Do:output_type -> fsttm.panel.v1.Status
-	1,  // 37: fsttm.panel.v1.Panel.SetPrefs:output_type -> fsttm.panel.v1.Prefs
-	9,  // 38: fsttm.panel.v1.Panel.SetScreen:output_type -> fsttm.panel.v1.ScreenAnswer
-	32, // [32:39] is the sub-list for method output_type
-	25, // [25:32] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	18, // 14: fsttm.panel.v1.Card.content:type_name -> fsttm.panel.v1.Element
+	46, // 15: fsttm.panel.v1.Act.args:type_name -> fsttm.panel.v1.Act.ArgsEntry
+	19, // 16: fsttm.panel.v1.Element.row:type_name -> fsttm.panel.v1.Row
+	21, // 17: fsttm.panel.v1.Element.field:type_name -> fsttm.panel.v1.Field
+	22, // 18: fsttm.panel.v1.Element.slider:type_name -> fsttm.panel.v1.Slider
+	23, // 19: fsttm.panel.v1.Element.toggle:type_name -> fsttm.panel.v1.Toggle
+	24, // 20: fsttm.panel.v1.Element.choice:type_name -> fsttm.panel.v1.Choice
+	25, // 21: fsttm.panel.v1.Element.switch:type_name -> fsttm.panel.v1.Switch
+	26, // 22: fsttm.panel.v1.Element.button:type_name -> fsttm.panel.v1.Button
+	27, // 23: fsttm.panel.v1.Element.note:type_name -> fsttm.panel.v1.Note
+	28, // 24: fsttm.panel.v1.Element.warn:type_name -> fsttm.panel.v1.Warn
+	29, // 25: fsttm.panel.v1.Element.heading:type_name -> fsttm.panel.v1.Heading
+	30, // 26: fsttm.panel.v1.Element.text:type_name -> fsttm.panel.v1.Text
+	32, // 27: fsttm.panel.v1.Element.list:type_name -> fsttm.panel.v1.List
+	33, // 28: fsttm.panel.v1.Element.pill:type_name -> fsttm.panel.v1.Pill
+	34, // 29: fsttm.panel.v1.Element.empty:type_name -> fsttm.panel.v1.Empty
+	35, // 30: fsttm.panel.v1.Element.image:type_name -> fsttm.panel.v1.Image
+	36, // 31: fsttm.panel.v1.Element.code:type_name -> fsttm.panel.v1.Code
+	18, // 32: fsttm.panel.v1.Row.items:type_name -> fsttm.panel.v1.Element
+	20, // 33: fsttm.panel.v1.Field.options:type_name -> fsttm.panel.v1.Option
+	20, // 34: fsttm.panel.v1.Choice.options:type_name -> fsttm.panel.v1.Option
+	17, // 35: fsttm.panel.v1.Switch.act:type_name -> fsttm.panel.v1.Act
+	17, // 36: fsttm.panel.v1.Button.act:type_name -> fsttm.panel.v1.Act
+	26, // 37: fsttm.panel.v1.ListItem.button:type_name -> fsttm.panel.v1.Button
+	31, // 38: fsttm.panel.v1.List.items:type_name -> fsttm.panel.v1.ListItem
+	16, // 39: fsttm.panel.v1.PluginCard.card:type_name -> fsttm.panel.v1.Card
+	0,  // 40: fsttm.panel.v1.Event.status:type_name -> fsttm.panel.v1.Status
+	7,  // 41: fsttm.panel.v1.Event.screen:type_name -> fsttm.panel.v1.Screen
+	1,  // 42: fsttm.panel.v1.Event.prefs:type_name -> fsttm.panel.v1.Prefs
+	11, // 43: fsttm.panel.v1.Event.turn:type_name -> fsttm.panel.v1.Turn
+	12, // 44: fsttm.panel.v1.Event.reply_done:type_name -> fsttm.panel.v1.Reply
+	14, // 45: fsttm.panel.v1.Event.tool:type_name -> fsttm.panel.v1.Tool
+	15, // 46: fsttm.panel.v1.Event.explanation:type_name -> fsttm.panel.v1.Explanation
+	37, // 47: fsttm.panel.v1.Event.ui_card:type_name -> fsttm.panel.v1.PluginCard
+	38, // 48: fsttm.panel.v1.Events.events:type_name -> fsttm.panel.v1.Event
+	2,  // 49: fsttm.panel.v1.State.ChoicesEntry.value:type_name -> fsttm.panel.v1.Choices
+	5,  // 50: fsttm.panel.v1.Screen.GuestsEntry.value:type_name -> fsttm.panel.v1.Guest
+	5,  // 51: fsttm.panel.v1.ScreenWrite.GuestsEntry.value:type_name -> fsttm.panel.v1.Guest
+	47, // 52: fsttm.panel.v1.Panel.Stream:input_type -> google.protobuf.Empty
+	47, // 53: fsttm.panel.v1.Panel.GetState:input_type -> google.protobuf.Empty
+	47, // 54: fsttm.panel.v1.Panel.GetConversation:input_type -> google.protobuf.Empty
+	47, // 55: fsttm.panel.v1.Panel.GetRecent:input_type -> google.protobuf.Empty
+	10, // 56: fsttm.panel.v1.Panel.Do:input_type -> fsttm.panel.v1.Action
+	1,  // 57: fsttm.panel.v1.Panel.SetPrefs:input_type -> fsttm.panel.v1.Prefs
+	8,  // 58: fsttm.panel.v1.Panel.SetScreen:input_type -> fsttm.panel.v1.ScreenWrite
+	38, // 59: fsttm.panel.v1.Panel.Stream:output_type -> fsttm.panel.v1.Event
+	4,  // 60: fsttm.panel.v1.Panel.GetState:output_type -> fsttm.panel.v1.State
+	39, // 61: fsttm.panel.v1.Panel.GetConversation:output_type -> fsttm.panel.v1.Events
+	39, // 62: fsttm.panel.v1.Panel.GetRecent:output_type -> fsttm.panel.v1.Events
+	0,  // 63: fsttm.panel.v1.Panel.Do:output_type -> fsttm.panel.v1.Status
+	1,  // 64: fsttm.panel.v1.Panel.SetPrefs:output_type -> fsttm.panel.v1.Prefs
+	9,  // 65: fsttm.panel.v1.Panel.SetScreen:output_type -> fsttm.panel.v1.ScreenAnswer
+	59, // [59:66] is the sub-list for method output_type
+	52, // [52:59] is the sub-list for method input_type
+	52, // [52:52] is the sub-list for extension type_name
+	52, // [52:52] is the sub-list for extension extendee
+	0,  // [0:52] is the sub-list for field type_name
 }
 
 func init() { file_panel_proto_init() }
@@ -1706,7 +3406,26 @@ func file_panel_proto_init() {
 	}
 	file_panel_proto_msgTypes[1].OneofWrappers = []any{}
 	file_panel_proto_msgTypes[8].OneofWrappers = []any{}
-	file_panel_proto_msgTypes[16].OneofWrappers = []any{
+	file_panel_proto_msgTypes[18].OneofWrappers = []any{
+		(*Element_Row)(nil),
+		(*Element_Field)(nil),
+		(*Element_Slider)(nil),
+		(*Element_Toggle)(nil),
+		(*Element_Choice)(nil),
+		(*Element_Switch)(nil),
+		(*Element_Button)(nil),
+		(*Element_Note)(nil),
+		(*Element_Warn)(nil),
+		(*Element_Heading)(nil),
+		(*Element_Text)(nil),
+		(*Element_List)(nil),
+		(*Element_Pill)(nil),
+		(*Element_Empty)(nil),
+		(*Element_Image)(nil),
+		(*Element_Code)(nil),
+	}
+	file_panel_proto_msgTypes[21].OneofWrappers = []any{}
+	file_panel_proto_msgTypes[38].OneofWrappers = []any{
 		(*Event_Status)(nil),
 		(*Event_Screen)(nil),
 		(*Event_Prefs)(nil),
@@ -1714,6 +3433,7 @@ func file_panel_proto_init() {
 		(*Event_ReplyDone)(nil),
 		(*Event_Tool)(nil),
 		(*Event_Explanation)(nil),
+		(*Event_UiCard)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1721,7 +3441,7 @@ func file_panel_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_panel_proto_rawDesc), len(file_panel_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   24,
+			NumMessages:   47,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
