@@ -10,6 +10,11 @@
 // which the tests use); this one only in a build with the tag grpc (go build -tags grpc), so a build without it
 // carries no gRPC. Both run at once on the same core (internal/plugin: each a plugin with the same Host).
 //
+// No maps (2026-12-21, a car client's review): QtGrpc makes a proto map a QHash that QML cannot read, so each of her JSON's
+// objects keyed by a name is here a list of a message with a string field key: an Arg (a key and its value), a
+// Choices, a Guest. The adapter reads her object into the list and writes the list back as her object (an entry of two
+// fields holds its value in the other one; any other message is the object, its key added). A test refuses any map.
+//
 // Not typed yet, so HTTP only: the guest tickets (/api/guest), the audio (/api/audio, a WebSocket), the debug and static
 // files; in her state's facts every sticky kind but screen (persona, surprises, settings, whatsapp, view, personas,
 // narration); in prefs bubble_points (her voice's distance calibration); and every event kind but those in Event.
@@ -305,17 +310,71 @@ func (x *Prefs) GetBubbleOffset() float64 {
 	return 0
 }
 
-// Choices: what a preference may be (her state's choices: {"local": ["", "paradee"]} has them as a list each).
+// Arg: one of a tool's or an action's own values, by its key: a string, or the JSON text of a value.
+type Arg struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Arg) Reset() {
+	*x = Arg{}
+	mi := &file_panel_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Arg) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Arg) ProtoMessage() {}
+
+func (x *Arg) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Arg.ProtoReflect.Descriptor instead.
+func (*Arg) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *Arg) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *Arg) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+// Choices: what a preference may be (her state's choices: {"local": ["", "paradee"]}: key "local", its values).
 type Choices struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Values        []string               `protobuf:"bytes,2,rep,name=values,proto3" json:"values,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Choices) Reset() {
 	*x = Choices{}
-	mi := &file_panel_proto_msgTypes[2]
+	mi := &file_panel_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -327,7 +386,7 @@ func (x *Choices) String() string {
 func (*Choices) ProtoMessage() {}
 
 func (x *Choices) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[2]
+	mi := &file_panel_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -340,7 +399,14 @@ func (x *Choices) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Choices.ProtoReflect.Descriptor instead.
 func (*Choices) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{2}
+	return file_panel_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Choices) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
 }
 
 func (x *Choices) GetValues() []string {
@@ -360,7 +426,7 @@ type Facts struct {
 
 func (x *Facts) Reset() {
 	*x = Facts{}
-	mi := &file_panel_proto_msgTypes[3]
+	mi := &file_panel_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -372,7 +438,7 @@ func (x *Facts) String() string {
 func (*Facts) ProtoMessage() {}
 
 func (x *Facts) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[3]
+	mi := &file_panel_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -385,7 +451,7 @@ func (x *Facts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Facts.ProtoReflect.Descriptor instead.
 func (*Facts) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{3}
+	return file_panel_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *Facts) GetScreen() *Screen {
@@ -399,7 +465,7 @@ type State struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Prefs         *Prefs                 `protobuf:"bytes,1,opt,name=prefs,proto3" json:"prefs,omitempty"`
 	Status        *Status                `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
-	Choices       map[string]*Choices    `protobuf:"bytes,3,rep,name=choices,proto3" json:"choices,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Choices       []*Choices             `protobuf:"bytes,3,rep,name=choices,proto3" json:"choices,omitempty"`
 	Facts         *Facts                 `protobuf:"bytes,4,opt,name=facts,proto3" json:"facts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -407,7 +473,7 @@ type State struct {
 
 func (x *State) Reset() {
 	*x = State{}
-	mi := &file_panel_proto_msgTypes[4]
+	mi := &file_panel_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -419,7 +485,7 @@ func (x *State) String() string {
 func (*State) ProtoMessage() {}
 
 func (x *State) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[4]
+	mi := &file_panel_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -432,7 +498,7 @@ func (x *State) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use State.ProtoReflect.Descriptor instead.
 func (*State) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{4}
+	return file_panel_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *State) GetPrefs() *Prefs {
@@ -449,7 +515,7 @@ func (x *State) GetStatus() *Status {
 	return nil
 }
 
-func (x *State) GetChoices() map[string]*Choices {
+func (x *State) GetChoices() []*Choices {
 	if x != nil {
 		return x.Choices
 	}
@@ -476,17 +542,18 @@ type Guest struct {
 	Graph bool                   `protobuf:"varint,8,opt,name=graph,proto3" json:"graph,omitempty"` // the weather's, with the forecast graph
 	Tool  string                 `protobuf:"bytes,9,opt,name=tool,proto3" json:"tool,omitempty"`    // the tool that showed it: its page beside her
 	// args: the tool's own arguments, each a string or the JSON text of a value (a tool's own data, not her panel's)
-	Args          map[string]string `protobuf:"bytes,10,rep,name=args,proto3" json:"args,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Station       string            `protobuf:"bytes,11,opt,name=station,proto3" json:"station,omitempty"` // the radio's
-	End           int64             `protobuf:"varint,12,opt,name=end,proto3" json:"end,omitempty"`        // a timer's end (Unix ms)
-	Alarm         bool              `protobuf:"varint,13,opt,name=alarm,proto3" json:"alarm,omitempty"`
+	Args          []*Arg `protobuf:"bytes,10,rep,name=args,proto3" json:"args,omitempty"`
+	Station       string `protobuf:"bytes,11,opt,name=station,proto3" json:"station,omitempty"` // the radio's
+	End           int64  `protobuf:"varint,12,opt,name=end,proto3" json:"end,omitempty"`        // a timer's end (Unix ms)
+	Alarm         bool   `protobuf:"varint,13,opt,name=alarm,proto3" json:"alarm,omitempty"`
+	Key           string `protobuf:"bytes,14,opt,name=key,proto3" json:"key,omitempty"` // its key in her screens' record (a kind, or an info card's own)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Guest) Reset() {
 	*x = Guest{}
-	mi := &file_panel_proto_msgTypes[5]
+	mi := &file_panel_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -498,7 +565,7 @@ func (x *Guest) String() string {
 func (*Guest) ProtoMessage() {}
 
 func (x *Guest) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[5]
+	mi := &file_panel_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -511,7 +578,7 @@ func (x *Guest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Guest.ProtoReflect.Descriptor instead.
 func (*Guest) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{5}
+	return file_panel_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Guest) GetKind() string {
@@ -577,7 +644,7 @@ func (x *Guest) GetTool() string {
 	return ""
 }
 
-func (x *Guest) GetArgs() map[string]string {
+func (x *Guest) GetArgs() []*Arg {
 	if x != nil {
 		return x.Args
 	}
@@ -605,19 +672,26 @@ func (x *Guest) GetAlarm() bool {
 	return false
 }
 
+func (x *Guest) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
 // Stage: what her stage shows (videos, photos, the weather). Written with no "what": no stage.
 type Stage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	What          string                 `protobuf:"bytes,1,opt,name=what,proto3" json:"what,omitempty"`
-	O             map[string]string      `protobuf:"bytes,2,rep,name=o,proto3" json:"o,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // its options (found videos, an album…), each a string or a value's JSON text
-	Min           bool                   `protobuf:"varint,3,opt,name=min,proto3" json:"min,omitempty"`                                                                      // docked to its glyph
+	O             []*Arg                 `protobuf:"bytes,2,rep,name=o,proto3" json:"o,omitempty"`      // its options (found videos, an album…), each a string or a value's JSON text
+	Min           bool                   `protobuf:"varint,3,opt,name=min,proto3" json:"min,omitempty"` // docked to its glyph
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Stage) Reset() {
 	*x = Stage{}
-	mi := &file_panel_proto_msgTypes[6]
+	mi := &file_panel_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -629,7 +703,7 @@ func (x *Stage) String() string {
 func (*Stage) ProtoMessage() {}
 
 func (x *Stage) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[6]
+	mi := &file_panel_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -642,7 +716,7 @@ func (x *Stage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Stage.ProtoReflect.Descriptor instead.
 func (*Stage) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{6}
+	return file_panel_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Stage) GetWhat() string {
@@ -652,7 +726,7 @@ func (x *Stage) GetWhat() string {
 	return ""
 }
 
-func (x *Stage) GetO() map[string]string {
+func (x *Stage) GetO() []*Arg {
 	if x != nil {
 		return x.O
 	}
@@ -673,7 +747,7 @@ type Screen struct {
 	Epoch         int64                  `protobuf:"varint,2,opt,name=epoch,proto3" json:"epoch,omitempty"` // when her panel started (Unix ms): a restart told from a change
 	At            int64                  `protobuf:"varint,3,opt,name=at,proto3" json:"at,omitempty"`       // its last write (Unix s)
 	From          string                 `protobuf:"bytes,4,opt,name=from,proto3" json:"from,omitempty"`    // who wrote it last ("": her core)
-	Guests        map[string]*Guest      `protobuf:"bytes,5,rep,name=guests,proto3" json:"guests,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Guests        []*Guest               `protobuf:"bytes,5,rep,name=guests,proto3" json:"guests,omitempty"`
 	OpenGuest     string                 `protobuf:"bytes,6,opt,name=open_guest,json=openGuest,proto3" json:"open_guest,omitempty"` // json openGuest: the card open ("": none)
 	Stg           *Stage                 `protobuf:"bytes,7,opt,name=stg,proto3" json:"stg,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -682,7 +756,7 @@ type Screen struct {
 
 func (x *Screen) Reset() {
 	*x = Screen{}
-	mi := &file_panel_proto_msgTypes[7]
+	mi := &file_panel_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -694,7 +768,7 @@ func (x *Screen) String() string {
 func (*Screen) ProtoMessage() {}
 
 func (x *Screen) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[7]
+	mi := &file_panel_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -707,7 +781,7 @@ func (x *Screen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Screen.ProtoReflect.Descriptor instead.
 func (*Screen) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{7}
+	return file_panel_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Screen) GetRev() int64 {
@@ -738,7 +812,7 @@ func (x *Screen) GetFrom() string {
 	return ""
 }
 
-func (x *Screen) GetGuests() map[string]*Guest {
+func (x *Screen) GetGuests() []*Guest {
 	if x != nil {
 		return x.Guests
 	}
@@ -764,16 +838,16 @@ type ScreenWrite struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Rev           *int64                 `protobuf:"varint,1,opt,name=rev,proto3,oneof" json:"rev,omitempty"` // the revision it was made from: refused when not the last (ScreenAnswer.error)
 	From          *string                `protobuf:"bytes,2,opt,name=from,proto3,oneof" json:"from,omitempty"`
-	Guests        map[string]*Guest      `protobuf:"bytes,3,rep,name=guests,proto3" json:"guests,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // replaces them all when any is given
-	OpenGuest     *string                `protobuf:"bytes,4,opt,name=open_guest,json=openGuest,proto3,oneof" json:"open_guest,omitempty"`                                              // "": none open
-	Stg           *Stage                 `protobuf:"bytes,5,opt,name=stg,proto3,oneof" json:"stg,omitempty"`                                                                           // a Stage with no "what": none
+	Guests        []*Guest               `protobuf:"bytes,3,rep,name=guests,proto3" json:"guests,omitempty"`                              // replaces them all when any is given
+	OpenGuest     *string                `protobuf:"bytes,4,opt,name=open_guest,json=openGuest,proto3,oneof" json:"open_guest,omitempty"` // "": none open
+	Stg           *Stage                 `protobuf:"bytes,5,opt,name=stg,proto3,oneof" json:"stg,omitempty"`                              // a Stage with no "what": none
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ScreenWrite) Reset() {
 	*x = ScreenWrite{}
-	mi := &file_panel_proto_msgTypes[8]
+	mi := &file_panel_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -785,7 +859,7 @@ func (x *ScreenWrite) String() string {
 func (*ScreenWrite) ProtoMessage() {}
 
 func (x *ScreenWrite) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[8]
+	mi := &file_panel_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -798,7 +872,7 @@ func (x *ScreenWrite) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScreenWrite.ProtoReflect.Descriptor instead.
 func (*ScreenWrite) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{8}
+	return file_panel_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ScreenWrite) GetRev() int64 {
@@ -815,7 +889,7 @@ func (x *ScreenWrite) GetFrom() string {
 	return ""
 }
 
-func (x *ScreenWrite) GetGuests() map[string]*Guest {
+func (x *ScreenWrite) GetGuests() []*Guest {
 	if x != nil {
 		return x.Guests
 	}
@@ -849,7 +923,7 @@ type ScreenAnswer struct {
 
 func (x *ScreenAnswer) Reset() {
 	*x = ScreenAnswer{}
-	mi := &file_panel_proto_msgTypes[9]
+	mi := &file_panel_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -861,7 +935,7 @@ func (x *ScreenAnswer) String() string {
 func (*ScreenAnswer) ProtoMessage() {}
 
 func (x *ScreenAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[9]
+	mi := &file_panel_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -874,7 +948,7 @@ func (x *ScreenAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ScreenAnswer.ProtoReflect.Descriptor instead.
 func (*ScreenAnswer) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{9}
+	return file_panel_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ScreenAnswer) GetOk() bool {
@@ -917,7 +991,7 @@ type Action struct {
 
 func (x *Action) Reset() {
 	*x = Action{}
-	mi := &file_panel_proto_msgTypes[10]
+	mi := &file_panel_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -929,7 +1003,7 @@ func (x *Action) String() string {
 func (*Action) ProtoMessage() {}
 
 func (x *Action) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[10]
+	mi := &file_panel_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -942,7 +1016,7 @@ func (x *Action) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Action.ProtoReflect.Descriptor instead.
 func (*Action) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{10}
+	return file_panel_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Action) GetAction() string {
@@ -971,7 +1045,7 @@ type Turn struct {
 
 func (x *Turn) Reset() {
 	*x = Turn{}
-	mi := &file_panel_proto_msgTypes[11]
+	mi := &file_panel_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -983,7 +1057,7 @@ func (x *Turn) String() string {
 func (*Turn) ProtoMessage() {}
 
 func (x *Turn) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[11]
+	mi := &file_panel_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -996,7 +1070,7 @@ func (x *Turn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Turn.ProtoReflect.Descriptor instead.
 func (*Turn) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{11}
+	return file_panel_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Turn) GetTurn() int64 {
@@ -1037,7 +1111,7 @@ type Reply struct {
 
 func (x *Reply) Reset() {
 	*x = Reply{}
-	mi := &file_panel_proto_msgTypes[12]
+	mi := &file_panel_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1049,7 +1123,7 @@ func (x *Reply) String() string {
 func (*Reply) ProtoMessage() {}
 
 func (x *Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[12]
+	mi := &file_panel_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1062,7 +1136,7 @@ func (x *Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Reply.ProtoReflect.Descriptor instead.
 func (*Reply) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{12}
+	return file_panel_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Reply) GetSaid() string {
@@ -1089,7 +1163,7 @@ type ToolResult struct {
 
 func (x *ToolResult) Reset() {
 	*x = ToolResult{}
-	mi := &file_panel_proto_msgTypes[13]
+	mi := &file_panel_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1101,7 +1175,7 @@ func (x *ToolResult) String() string {
 func (*ToolResult) ProtoMessage() {}
 
 func (x *ToolResult) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[13]
+	mi := &file_panel_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1114,7 +1188,7 @@ func (x *ToolResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolResult.ProtoReflect.Descriptor instead.
 func (*ToolResult) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{13}
+	return file_panel_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ToolResult) GetStatus() string {
@@ -1134,7 +1208,7 @@ func (x *ToolResult) GetText() string {
 type Tool struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Args          map[string]string      `protobuf:"bytes,2,rep,name=args,proto3" json:"args,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // each a string or a value's JSON text
+	Args          []*Arg                 `protobuf:"bytes,2,rep,name=args,proto3" json:"args,omitempty"` // each a string or a value's JSON text
 	Result        *ToolResult            `protobuf:"bytes,3,opt,name=result,proto3" json:"result,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1142,7 +1216,7 @@ type Tool struct {
 
 func (x *Tool) Reset() {
 	*x = Tool{}
-	mi := &file_panel_proto_msgTypes[14]
+	mi := &file_panel_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1154,7 +1228,7 @@ func (x *Tool) String() string {
 func (*Tool) ProtoMessage() {}
 
 func (x *Tool) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[14]
+	mi := &file_panel_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1167,7 +1241,7 @@ func (x *Tool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Tool.ProtoReflect.Descriptor instead.
 func (*Tool) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{14}
+	return file_panel_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Tool) GetName() string {
@@ -1177,7 +1251,7 @@ func (x *Tool) GetName() string {
 	return ""
 }
 
-func (x *Tool) GetArgs() map[string]string {
+func (x *Tool) GetArgs() []*Arg {
 	if x != nil {
 		return x.Args
 	}
@@ -1200,7 +1274,7 @@ type Explanation struct {
 
 func (x *Explanation) Reset() {
 	*x = Explanation{}
-	mi := &file_panel_proto_msgTypes[15]
+	mi := &file_panel_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1212,7 +1286,7 @@ func (x *Explanation) String() string {
 func (*Explanation) ProtoMessage() {}
 
 func (x *Explanation) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[15]
+	mi := &file_panel_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1225,7 +1299,7 @@ func (x *Explanation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Explanation.ProtoReflect.Descriptor instead.
 func (*Explanation) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{15}
+	return file_panel_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Explanation) GetText() string {
@@ -1253,7 +1327,7 @@ type Card struct {
 
 func (x *Card) Reset() {
 	*x = Card{}
-	mi := &file_panel_proto_msgTypes[16]
+	mi := &file_panel_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1265,7 +1339,7 @@ func (x *Card) String() string {
 func (*Card) ProtoMessage() {}
 
 func (x *Card) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[16]
+	mi := &file_panel_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1278,7 +1352,7 @@ func (x *Card) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Card.ProtoReflect.Descriptor instead.
 func (*Card) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{16}
+	return file_panel_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Card) GetTitle() string {
@@ -1328,14 +1402,14 @@ func (x *Card) GetContent() []*Element {
 type Act struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	Args          map[string]string      `protobuf:"bytes,2,rep,name=args,proto3" json:"args,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Args          []*Arg                 `protobuf:"bytes,2,rep,name=args,proto3" json:"args,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Act) Reset() {
 	*x = Act{}
-	mi := &file_panel_proto_msgTypes[17]
+	mi := &file_panel_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1347,7 +1421,7 @@ func (x *Act) String() string {
 func (*Act) ProtoMessage() {}
 
 func (x *Act) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[17]
+	mi := &file_panel_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1360,7 +1434,7 @@ func (x *Act) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Act.ProtoReflect.Descriptor instead.
 func (*Act) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{17}
+	return file_panel_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Act) GetPath() string {
@@ -1370,7 +1444,7 @@ func (x *Act) GetPath() string {
 	return ""
 }
 
-func (x *Act) GetArgs() map[string]string {
+func (x *Act) GetArgs() []*Arg {
 	if x != nil {
 		return x.Args
 	}
@@ -1404,7 +1478,7 @@ type Element struct {
 
 func (x *Element) Reset() {
 	*x = Element{}
-	mi := &file_panel_proto_msgTypes[18]
+	mi := &file_panel_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1416,7 +1490,7 @@ func (x *Element) String() string {
 func (*Element) ProtoMessage() {}
 
 func (x *Element) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[18]
+	mi := &file_panel_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1429,7 +1503,7 @@ func (x *Element) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Element.ProtoReflect.Descriptor instead.
 func (*Element) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{18}
+	return file_panel_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Element) GetKind() isElement_Kind {
@@ -1693,7 +1767,7 @@ type Row struct {
 
 func (x *Row) Reset() {
 	*x = Row{}
-	mi := &file_panel_proto_msgTypes[19]
+	mi := &file_panel_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1705,7 +1779,7 @@ func (x *Row) String() string {
 func (*Row) ProtoMessage() {}
 
 func (x *Row) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[19]
+	mi := &file_panel_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1718,7 +1792,7 @@ func (x *Row) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Row.ProtoReflect.Descriptor instead.
 func (*Row) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{19}
+	return file_panel_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Row) GetLabel() string {
@@ -1746,7 +1820,7 @@ type Option struct {
 
 func (x *Option) Reset() {
 	*x = Option{}
-	mi := &file_panel_proto_msgTypes[20]
+	mi := &file_panel_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1758,7 +1832,7 @@ func (x *Option) String() string {
 func (*Option) ProtoMessage() {}
 
 func (x *Option) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[20]
+	mi := &file_panel_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1771,7 +1845,7 @@ func (x *Option) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Option.ProtoReflect.Descriptor instead.
 func (*Option) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{20}
+	return file_panel_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Option) GetValue() string {
@@ -1812,7 +1886,7 @@ type Field struct {
 
 func (x *Field) Reset() {
 	*x = Field{}
-	mi := &file_panel_proto_msgTypes[21]
+	mi := &file_panel_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1824,7 +1898,7 @@ func (x *Field) String() string {
 func (*Field) ProtoMessage() {}
 
 func (x *Field) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[21]
+	mi := &file_panel_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1837,7 +1911,7 @@ func (x *Field) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Field.ProtoReflect.Descriptor instead.
 func (*Field) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{21}
+	return file_panel_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *Field) GetName() string {
@@ -1916,7 +1990,7 @@ type Slider struct {
 
 func (x *Slider) Reset() {
 	*x = Slider{}
-	mi := &file_panel_proto_msgTypes[22]
+	mi := &file_panel_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1928,7 +2002,7 @@ func (x *Slider) String() string {
 func (*Slider) ProtoMessage() {}
 
 func (x *Slider) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[22]
+	mi := &file_panel_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1941,7 +2015,7 @@ func (x *Slider) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Slider.ProtoReflect.Descriptor instead.
 func (*Slider) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{22}
+	return file_panel_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *Slider) GetName() string {
@@ -1989,7 +2063,7 @@ type Toggle struct {
 
 func (x *Toggle) Reset() {
 	*x = Toggle{}
-	mi := &file_panel_proto_msgTypes[23]
+	mi := &file_panel_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2001,7 +2075,7 @@ func (x *Toggle) String() string {
 func (*Toggle) ProtoMessage() {}
 
 func (x *Toggle) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[23]
+	mi := &file_panel_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2014,7 +2088,7 @@ func (x *Toggle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Toggle.ProtoReflect.Descriptor instead.
 func (*Toggle) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{23}
+	return file_panel_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *Toggle) GetName() string {
@@ -2042,7 +2116,7 @@ type Choice struct {
 
 func (x *Choice) Reset() {
 	*x = Choice{}
-	mi := &file_panel_proto_msgTypes[24]
+	mi := &file_panel_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2054,7 +2128,7 @@ func (x *Choice) String() string {
 func (*Choice) ProtoMessage() {}
 
 func (x *Choice) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[24]
+	mi := &file_panel_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2067,7 +2141,7 @@ func (x *Choice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Choice.ProtoReflect.Descriptor instead.
 func (*Choice) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{24}
+	return file_panel_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Choice) GetName() string {
@@ -2102,7 +2176,7 @@ type Switch struct {
 
 func (x *Switch) Reset() {
 	*x = Switch{}
-	mi := &file_panel_proto_msgTypes[25]
+	mi := &file_panel_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2114,7 +2188,7 @@ func (x *Switch) String() string {
 func (*Switch) ProtoMessage() {}
 
 func (x *Switch) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[25]
+	mi := &file_panel_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2127,7 +2201,7 @@ func (x *Switch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Switch.ProtoReflect.Descriptor instead.
 func (*Switch) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{25}
+	return file_panel_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Switch) GetOn() bool {
@@ -2162,7 +2236,7 @@ type Button struct {
 
 func (x *Button) Reset() {
 	*x = Button{}
-	mi := &file_panel_proto_msgTypes[26]
+	mi := &file_panel_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2174,7 +2248,7 @@ func (x *Button) String() string {
 func (*Button) ProtoMessage() {}
 
 func (x *Button) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[26]
+	mi := &file_panel_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2187,7 +2261,7 @@ func (x *Button) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Button.ProtoReflect.Descriptor instead.
 func (*Button) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{26}
+	return file_panel_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *Button) GetText() string {
@@ -2221,7 +2295,7 @@ type Note struct {
 
 func (x *Note) Reset() {
 	*x = Note{}
-	mi := &file_panel_proto_msgTypes[27]
+	mi := &file_panel_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2233,7 +2307,7 @@ func (x *Note) String() string {
 func (*Note) ProtoMessage() {}
 
 func (x *Note) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[27]
+	mi := &file_panel_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2246,7 +2320,7 @@ func (x *Note) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Note.ProtoReflect.Descriptor instead.
 func (*Note) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{27}
+	return file_panel_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *Note) GetText() string {
@@ -2272,7 +2346,7 @@ type Warn struct {
 
 func (x *Warn) Reset() {
 	*x = Warn{}
-	mi := &file_panel_proto_msgTypes[28]
+	mi := &file_panel_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2284,7 +2358,7 @@ func (x *Warn) String() string {
 func (*Warn) ProtoMessage() {}
 
 func (x *Warn) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[28]
+	mi := &file_panel_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2297,7 +2371,7 @@ func (x *Warn) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Warn.ProtoReflect.Descriptor instead.
 func (*Warn) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{28}
+	return file_panel_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *Warn) GetText() string {
@@ -2316,7 +2390,7 @@ type Heading struct {
 
 func (x *Heading) Reset() {
 	*x = Heading{}
-	mi := &file_panel_proto_msgTypes[29]
+	mi := &file_panel_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2328,7 +2402,7 @@ func (x *Heading) String() string {
 func (*Heading) ProtoMessage() {}
 
 func (x *Heading) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[29]
+	mi := &file_panel_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2341,7 +2415,7 @@ func (x *Heading) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heading.ProtoReflect.Descriptor instead.
 func (*Heading) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{29}
+	return file_panel_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Heading) GetText() string {
@@ -2360,7 +2434,7 @@ type Text struct {
 
 func (x *Text) Reset() {
 	*x = Text{}
-	mi := &file_panel_proto_msgTypes[30]
+	mi := &file_panel_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2372,7 +2446,7 @@ func (x *Text) String() string {
 func (*Text) ProtoMessage() {}
 
 func (x *Text) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[30]
+	mi := &file_panel_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2385,7 +2459,7 @@ func (x *Text) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Text.ProtoReflect.Descriptor instead.
 func (*Text) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{30}
+	return file_panel_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *Text) GetText() string {
@@ -2408,7 +2482,7 @@ type ListItem struct {
 
 func (x *ListItem) Reset() {
 	*x = ListItem{}
-	mi := &file_panel_proto_msgTypes[31]
+	mi := &file_panel_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2420,7 +2494,7 @@ func (x *ListItem) String() string {
 func (*ListItem) ProtoMessage() {}
 
 func (x *ListItem) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[31]
+	mi := &file_panel_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2433,7 +2507,7 @@ func (x *ListItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListItem.ProtoReflect.Descriptor instead.
 func (*ListItem) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{31}
+	return file_panel_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListItem) GetAt() int64 {
@@ -2480,7 +2554,7 @@ type List struct {
 
 func (x *List) Reset() {
 	*x = List{}
-	mi := &file_panel_proto_msgTypes[32]
+	mi := &file_panel_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2492,7 +2566,7 @@ func (x *List) String() string {
 func (*List) ProtoMessage() {}
 
 func (x *List) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[32]
+	mi := &file_panel_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2505,7 +2579,7 @@ func (x *List) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use List.ProtoReflect.Descriptor instead.
 func (*List) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{32}
+	return file_panel_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *List) GetItems() []*ListItem {
@@ -2525,7 +2599,7 @@ type Pill struct {
 
 func (x *Pill) Reset() {
 	*x = Pill{}
-	mi := &file_panel_proto_msgTypes[33]
+	mi := &file_panel_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2537,7 +2611,7 @@ func (x *Pill) String() string {
 func (*Pill) ProtoMessage() {}
 
 func (x *Pill) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[33]
+	mi := &file_panel_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2550,7 +2624,7 @@ func (x *Pill) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pill.ProtoReflect.Descriptor instead.
 func (*Pill) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{33}
+	return file_panel_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *Pill) GetText() string {
@@ -2576,7 +2650,7 @@ type Empty struct {
 
 func (x *Empty) Reset() {
 	*x = Empty{}
-	mi := &file_panel_proto_msgTypes[34]
+	mi := &file_panel_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2588,7 +2662,7 @@ func (x *Empty) String() string {
 func (*Empty) ProtoMessage() {}
 
 func (x *Empty) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[34]
+	mi := &file_panel_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2601,7 +2675,7 @@ func (x *Empty) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Empty.ProtoReflect.Descriptor instead.
 func (*Empty) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{34}
+	return file_panel_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *Empty) GetText() string {
@@ -2621,7 +2695,7 @@ type Image struct {
 
 func (x *Image) Reset() {
 	*x = Image{}
-	mi := &file_panel_proto_msgTypes[35]
+	mi := &file_panel_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2633,7 +2707,7 @@ func (x *Image) String() string {
 func (*Image) ProtoMessage() {}
 
 func (x *Image) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[35]
+	mi := &file_panel_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2646,7 +2720,7 @@ func (x *Image) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Image.ProtoReflect.Descriptor instead.
 func (*Image) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{35}
+	return file_panel_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *Image) GetSrc() string {
@@ -2674,7 +2748,7 @@ type Code struct {
 
 func (x *Code) Reset() {
 	*x = Code{}
-	mi := &file_panel_proto_msgTypes[36]
+	mi := &file_panel_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2686,7 +2760,7 @@ func (x *Code) String() string {
 func (*Code) ProtoMessage() {}
 
 func (x *Code) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[36]
+	mi := &file_panel_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2699,7 +2773,7 @@ func (x *Code) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Code.ProtoReflect.Descriptor instead.
 func (*Code) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{36}
+	return file_panel_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *Code) GetEvent() string {
@@ -2720,7 +2794,7 @@ type PluginCard struct {
 
 func (x *PluginCard) Reset() {
 	*x = PluginCard{}
-	mi := &file_panel_proto_msgTypes[37]
+	mi := &file_panel_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2732,7 +2806,7 @@ func (x *PluginCard) String() string {
 func (*PluginCard) ProtoMessage() {}
 
 func (x *PluginCard) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[37]
+	mi := &file_panel_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2745,7 +2819,7 @@ func (x *PluginCard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginCard.ProtoReflect.Descriptor instead.
 func (*PluginCard) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{37}
+	return file_panel_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *PluginCard) GetPlugin() string {
@@ -2783,7 +2857,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_panel_proto_msgTypes[38]
+	mi := &file_panel_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2795,7 +2869,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[38]
+	mi := &file_panel_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2808,7 +2882,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{38}
+	return file_panel_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *Event) GetKind() isEvent_Kind {
@@ -2952,7 +3026,7 @@ type Events struct {
 
 func (x *Events) Reset() {
 	*x = Events{}
-	mi := &file_panel_proto_msgTypes[39]
+	mi := &file_panel_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2964,7 +3038,7 @@ func (x *Events) String() string {
 func (*Events) ProtoMessage() {}
 
 func (x *Events) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[39]
+	mi := &file_panel_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2977,7 +3051,7 @@ func (x *Events) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Events.ProtoReflect.Descriptor instead.
 func (*Events) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{39}
+	return file_panel_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *Events) GetEvents() []*Event {
@@ -3041,19 +3115,20 @@ const file_panel_proto_rawDesc = "" +
 	"\t_mic_dumpB\t\n" +
 	"\a_bubbleB\x0f\n" +
 	"\r_bubble_slopeB\x10\n" +
-	"\x0e_bubble_offset\"!\n" +
-	"\aChoices\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"7\n" +
+	"\x0e_bubble_offset\"-\n" +
+	"\x03Arg\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"3\n" +
+	"\aChoices\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06values\x18\x02 \x03(\tR\x06values\"7\n" +
 	"\x05Facts\x12.\n" +
-	"\x06screen\x18\x01 \x01(\v2\x16.fsttm.panel.v1.ScreenR\x06screen\"\xa4\x02\n" +
+	"\x06screen\x18\x01 \x01(\v2\x16.fsttm.panel.v1.ScreenR\x06screen\"\xc4\x01\n" +
 	"\x05State\x12+\n" +
 	"\x05prefs\x18\x01 \x01(\v2\x15.fsttm.panel.v1.PrefsR\x05prefs\x12.\n" +
-	"\x06status\x18\x02 \x01(\v2\x16.fsttm.panel.v1.StatusR\x06status\x12<\n" +
-	"\achoices\x18\x03 \x03(\v2\".fsttm.panel.v1.State.ChoicesEntryR\achoices\x12+\n" +
-	"\x05facts\x18\x04 \x01(\v2\x15.fsttm.panel.v1.FactsR\x05facts\x1aS\n" +
-	"\fChoicesEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
-	"\x05value\x18\x02 \x01(\v2\x17.fsttm.panel.v1.ChoicesR\x05value:\x028\x01\"\xed\x02\n" +
+	"\x06status\x18\x02 \x01(\v2\x16.fsttm.panel.v1.StatusR\x06status\x121\n" +
+	"\achoices\x18\x03 \x03(\v2\x17.fsttm.panel.v1.ChoicesR\achoices\x12+\n" +
+	"\x05facts\x18\x04 \x01(\v2\x15.fsttm.panel.v1.FactsR\x05facts\"\xba\x02\n" +
 	"\x05Guest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05scene\x18\x02 \x01(\tR\x05scene\x12\x14\n" +
@@ -3063,44 +3138,33 @@ const file_panel_proto_rawDesc = "" +
 	"\x02at\x18\x06 \x01(\x03R\x02at\x12\x14\n" +
 	"\x05asked\x18\a \x01(\bR\x05asked\x12\x14\n" +
 	"\x05graph\x18\b \x01(\bR\x05graph\x12\x12\n" +
-	"\x04tool\x18\t \x01(\tR\x04tool\x123\n" +
+	"\x04tool\x18\t \x01(\tR\x04tool\x12'\n" +
 	"\x04args\x18\n" +
-	" \x03(\v2\x1f.fsttm.panel.v1.Guest.ArgsEntryR\x04args\x12\x18\n" +
+	" \x03(\v2\x13.fsttm.panel.v1.ArgR\x04args\x12\x18\n" +
 	"\astation\x18\v \x01(\tR\astation\x12\x10\n" +
 	"\x03end\x18\f \x01(\x03R\x03end\x12\x14\n" +
-	"\x05alarm\x18\r \x01(\bR\x05alarm\x1a7\n" +
-	"\tArgsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8f\x01\n" +
+	"\x05alarm\x18\r \x01(\bR\x05alarm\x12\x10\n" +
+	"\x03key\x18\x0e \x01(\tR\x03key\"P\n" +
 	"\x05Stage\x12\x12\n" +
-	"\x04what\x18\x01 \x01(\tR\x04what\x12*\n" +
-	"\x01o\x18\x02 \x03(\v2\x1c.fsttm.panel.v1.Stage.OEntryR\x01o\x12\x10\n" +
-	"\x03min\x18\x03 \x01(\bR\x03min\x1a4\n" +
-	"\x06OEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xaa\x02\n" +
+	"\x04what\x18\x01 \x01(\tR\x04what\x12!\n" +
+	"\x01o\x18\x02 \x03(\v2\x13.fsttm.panel.v1.ArgR\x01o\x12\x10\n" +
+	"\x03min\x18\x03 \x01(\bR\x03min\"\xcb\x01\n" +
 	"\x06Screen\x12\x10\n" +
 	"\x03rev\x18\x01 \x01(\x03R\x03rev\x12\x14\n" +
 	"\x05epoch\x18\x02 \x01(\x03R\x05epoch\x12\x0e\n" +
 	"\x02at\x18\x03 \x01(\x03R\x02at\x12\x12\n" +
-	"\x04from\x18\x04 \x01(\tR\x04from\x12:\n" +
-	"\x06guests\x18\x05 \x03(\v2\".fsttm.panel.v1.Screen.GuestsEntryR\x06guests\x12\x1d\n" +
+	"\x04from\x18\x04 \x01(\tR\x04from\x12-\n" +
+	"\x06guests\x18\x05 \x03(\v2\x15.fsttm.panel.v1.GuestR\x06guests\x12\x1d\n" +
 	"\n" +
 	"open_guest\x18\x06 \x01(\tR\topenGuest\x12'\n" +
-	"\x03stg\x18\a \x01(\v2\x15.fsttm.panel.v1.StageR\x03stg\x1aP\n" +
-	"\vGuestsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12+\n" +
-	"\x05value\x18\x02 \x01(\v2\x15.fsttm.panel.v1.GuestR\x05value:\x028\x01\"\xca\x02\n" +
+	"\x03stg\x18\a \x01(\v2\x15.fsttm.panel.v1.StageR\x03stg\"\xe6\x01\n" +
 	"\vScreenWrite\x12\x15\n" +
 	"\x03rev\x18\x01 \x01(\x03H\x00R\x03rev\x88\x01\x01\x12\x17\n" +
-	"\x04from\x18\x02 \x01(\tH\x01R\x04from\x88\x01\x01\x12?\n" +
-	"\x06guests\x18\x03 \x03(\v2'.fsttm.panel.v1.ScreenWrite.GuestsEntryR\x06guests\x12\"\n" +
+	"\x04from\x18\x02 \x01(\tH\x01R\x04from\x88\x01\x01\x12-\n" +
+	"\x06guests\x18\x03 \x03(\v2\x15.fsttm.panel.v1.GuestR\x06guests\x12\"\n" +
 	"\n" +
 	"open_guest\x18\x04 \x01(\tH\x02R\topenGuest\x88\x01\x01\x12,\n" +
-	"\x03stg\x18\x05 \x01(\v2\x15.fsttm.panel.v1.StageH\x03R\x03stg\x88\x01\x01\x1aP\n" +
-	"\vGuestsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12+\n" +
-	"\x05value\x18\x02 \x01(\v2\x15.fsttm.panel.v1.GuestR\x05value:\x028\x01B\x06\n" +
+	"\x03stg\x18\x05 \x01(\v2\x15.fsttm.panel.v1.StageH\x03R\x03stg\x88\x01\x01B\x06\n" +
 	"\x04_revB\a\n" +
 	"\x05_fromB\r\n" +
 	"\v_open_guestB\x06\n" +
@@ -3124,14 +3188,11 @@ const file_panel_proto_rawDesc = "" +
 	"\n" +
 	"ToolResult\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\xbb\x01\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"w\n" +
 	"\x04Tool\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x122\n" +
-	"\x04args\x18\x02 \x03(\v2\x1e.fsttm.panel.v1.Tool.ArgsEntryR\x04args\x122\n" +
-	"\x06result\x18\x03 \x01(\v2\x1a.fsttm.panel.v1.ToolResultR\x06result\x1a7\n" +
-	"\tArgsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"!\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12'\n" +
+	"\x04args\x18\x02 \x03(\v2\x13.fsttm.panel.v1.ArgR\x04args\x122\n" +
+	"\x06result\x18\x03 \x01(\v2\x1a.fsttm.panel.v1.ToolResultR\x06result\"!\n" +
 	"\vExplanation\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\"\xa1\x01\n" +
 	"\x04Card\x12\x14\n" +
@@ -3140,13 +3201,10 @@ const file_panel_proto_rawDesc = "" +
 	"\x04icon\x18\x03 \x01(\tR\x04icon\x12\x14\n" +
 	"\x05scene\x18\x04 \x01(\tR\x05scene\x12\x14\n" +
 	"\x05alert\x18\x05 \x01(\bR\x05alert\x121\n" +
-	"\acontent\x18\x06 \x03(\v2\x17.fsttm.panel.v1.ElementR\acontent\"\x85\x01\n" +
+	"\acontent\x18\x06 \x03(\v2\x17.fsttm.panel.v1.ElementR\acontent\"B\n" +
 	"\x03Act\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path\x121\n" +
-	"\x04args\x18\x02 \x03(\v2\x1d.fsttm.panel.v1.Act.ArgsEntryR\x04args\x1a7\n" +
-	"\tArgsEntry\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xfe\x05\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12'\n" +
+	"\x04args\x18\x02 \x03(\v2\x13.fsttm.panel.v1.ArgR\x04args\"\xfe\x05\n" +
 	"\aElement\x12'\n" +
 	"\x03row\x18\x01 \x01(\v2\x13.fsttm.panel.v1.RowH\x00R\x03row\x12-\n" +
 	"\x05field\x18\x02 \x01(\v2\x15.fsttm.panel.v1.FieldH\x00R\x05field\x120\n" +
@@ -3274,129 +3332,120 @@ func file_panel_proto_rawDescGZIP() []byte {
 	return file_panel_proto_rawDescData
 }
 
-var file_panel_proto_msgTypes = make([]protoimpl.MessageInfo, 47)
+var file_panel_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_panel_proto_goTypes = []any{
 	(*Status)(nil),        // 0: fsttm.panel.v1.Status
 	(*Prefs)(nil),         // 1: fsttm.panel.v1.Prefs
-	(*Choices)(nil),       // 2: fsttm.panel.v1.Choices
-	(*Facts)(nil),         // 3: fsttm.panel.v1.Facts
-	(*State)(nil),         // 4: fsttm.panel.v1.State
-	(*Guest)(nil),         // 5: fsttm.panel.v1.Guest
-	(*Stage)(nil),         // 6: fsttm.panel.v1.Stage
-	(*Screen)(nil),        // 7: fsttm.panel.v1.Screen
-	(*ScreenWrite)(nil),   // 8: fsttm.panel.v1.ScreenWrite
-	(*ScreenAnswer)(nil),  // 9: fsttm.panel.v1.ScreenAnswer
-	(*Action)(nil),        // 10: fsttm.panel.v1.Action
-	(*Turn)(nil),          // 11: fsttm.panel.v1.Turn
-	(*Reply)(nil),         // 12: fsttm.panel.v1.Reply
-	(*ToolResult)(nil),    // 13: fsttm.panel.v1.ToolResult
-	(*Tool)(nil),          // 14: fsttm.panel.v1.Tool
-	(*Explanation)(nil),   // 15: fsttm.panel.v1.Explanation
-	(*Card)(nil),          // 16: fsttm.panel.v1.Card
-	(*Act)(nil),           // 17: fsttm.panel.v1.Act
-	(*Element)(nil),       // 18: fsttm.panel.v1.Element
-	(*Row)(nil),           // 19: fsttm.panel.v1.Row
-	(*Option)(nil),        // 20: fsttm.panel.v1.Option
-	(*Field)(nil),         // 21: fsttm.panel.v1.Field
-	(*Slider)(nil),        // 22: fsttm.panel.v1.Slider
-	(*Toggle)(nil),        // 23: fsttm.panel.v1.Toggle
-	(*Choice)(nil),        // 24: fsttm.panel.v1.Choice
-	(*Switch)(nil),        // 25: fsttm.panel.v1.Switch
-	(*Button)(nil),        // 26: fsttm.panel.v1.Button
-	(*Note)(nil),          // 27: fsttm.panel.v1.Note
-	(*Warn)(nil),          // 28: fsttm.panel.v1.Warn
-	(*Heading)(nil),       // 29: fsttm.panel.v1.Heading
-	(*Text)(nil),          // 30: fsttm.panel.v1.Text
-	(*ListItem)(nil),      // 31: fsttm.panel.v1.ListItem
-	(*List)(nil),          // 32: fsttm.panel.v1.List
-	(*Pill)(nil),          // 33: fsttm.panel.v1.Pill
-	(*Empty)(nil),         // 34: fsttm.panel.v1.Empty
-	(*Image)(nil),         // 35: fsttm.panel.v1.Image
-	(*Code)(nil),          // 36: fsttm.panel.v1.Code
-	(*PluginCard)(nil),    // 37: fsttm.panel.v1.PluginCard
-	(*Event)(nil),         // 38: fsttm.panel.v1.Event
-	(*Events)(nil),        // 39: fsttm.panel.v1.Events
-	nil,                   // 40: fsttm.panel.v1.State.ChoicesEntry
-	nil,                   // 41: fsttm.panel.v1.Guest.ArgsEntry
-	nil,                   // 42: fsttm.panel.v1.Stage.OEntry
-	nil,                   // 43: fsttm.panel.v1.Screen.GuestsEntry
-	nil,                   // 44: fsttm.panel.v1.ScreenWrite.GuestsEntry
-	nil,                   // 45: fsttm.panel.v1.Tool.ArgsEntry
-	nil,                   // 46: fsttm.panel.v1.Act.ArgsEntry
-	(*emptypb.Empty)(nil), // 47: google.protobuf.Empty
+	(*Arg)(nil),           // 2: fsttm.panel.v1.Arg
+	(*Choices)(nil),       // 3: fsttm.panel.v1.Choices
+	(*Facts)(nil),         // 4: fsttm.panel.v1.Facts
+	(*State)(nil),         // 5: fsttm.panel.v1.State
+	(*Guest)(nil),         // 6: fsttm.panel.v1.Guest
+	(*Stage)(nil),         // 7: fsttm.panel.v1.Stage
+	(*Screen)(nil),        // 8: fsttm.panel.v1.Screen
+	(*ScreenWrite)(nil),   // 9: fsttm.panel.v1.ScreenWrite
+	(*ScreenAnswer)(nil),  // 10: fsttm.panel.v1.ScreenAnswer
+	(*Action)(nil),        // 11: fsttm.panel.v1.Action
+	(*Turn)(nil),          // 12: fsttm.panel.v1.Turn
+	(*Reply)(nil),         // 13: fsttm.panel.v1.Reply
+	(*ToolResult)(nil),    // 14: fsttm.panel.v1.ToolResult
+	(*Tool)(nil),          // 15: fsttm.panel.v1.Tool
+	(*Explanation)(nil),   // 16: fsttm.panel.v1.Explanation
+	(*Card)(nil),          // 17: fsttm.panel.v1.Card
+	(*Act)(nil),           // 18: fsttm.panel.v1.Act
+	(*Element)(nil),       // 19: fsttm.panel.v1.Element
+	(*Row)(nil),           // 20: fsttm.panel.v1.Row
+	(*Option)(nil),        // 21: fsttm.panel.v1.Option
+	(*Field)(nil),         // 22: fsttm.panel.v1.Field
+	(*Slider)(nil),        // 23: fsttm.panel.v1.Slider
+	(*Toggle)(nil),        // 24: fsttm.panel.v1.Toggle
+	(*Choice)(nil),        // 25: fsttm.panel.v1.Choice
+	(*Switch)(nil),        // 26: fsttm.panel.v1.Switch
+	(*Button)(nil),        // 27: fsttm.panel.v1.Button
+	(*Note)(nil),          // 28: fsttm.panel.v1.Note
+	(*Warn)(nil),          // 29: fsttm.panel.v1.Warn
+	(*Heading)(nil),       // 30: fsttm.panel.v1.Heading
+	(*Text)(nil),          // 31: fsttm.panel.v1.Text
+	(*ListItem)(nil),      // 32: fsttm.panel.v1.ListItem
+	(*List)(nil),          // 33: fsttm.panel.v1.List
+	(*Pill)(nil),          // 34: fsttm.panel.v1.Pill
+	(*Empty)(nil),         // 35: fsttm.panel.v1.Empty
+	(*Image)(nil),         // 36: fsttm.panel.v1.Image
+	(*Code)(nil),          // 37: fsttm.panel.v1.Code
+	(*PluginCard)(nil),    // 38: fsttm.panel.v1.PluginCard
+	(*Event)(nil),         // 39: fsttm.panel.v1.Event
+	(*Events)(nil),        // 40: fsttm.panel.v1.Events
+	(*emptypb.Empty)(nil), // 41: google.protobuf.Empty
 }
 var file_panel_proto_depIdxs = []int32{
-	7,  // 0: fsttm.panel.v1.Facts.screen:type_name -> fsttm.panel.v1.Screen
+	8,  // 0: fsttm.panel.v1.Facts.screen:type_name -> fsttm.panel.v1.Screen
 	1,  // 1: fsttm.panel.v1.State.prefs:type_name -> fsttm.panel.v1.Prefs
 	0,  // 2: fsttm.panel.v1.State.status:type_name -> fsttm.panel.v1.Status
-	40, // 3: fsttm.panel.v1.State.choices:type_name -> fsttm.panel.v1.State.ChoicesEntry
-	3,  // 4: fsttm.panel.v1.State.facts:type_name -> fsttm.panel.v1.Facts
-	41, // 5: fsttm.panel.v1.Guest.args:type_name -> fsttm.panel.v1.Guest.ArgsEntry
-	42, // 6: fsttm.panel.v1.Stage.o:type_name -> fsttm.panel.v1.Stage.OEntry
-	43, // 7: fsttm.panel.v1.Screen.guests:type_name -> fsttm.panel.v1.Screen.GuestsEntry
-	6,  // 8: fsttm.panel.v1.Screen.stg:type_name -> fsttm.panel.v1.Stage
-	44, // 9: fsttm.panel.v1.ScreenWrite.guests:type_name -> fsttm.panel.v1.ScreenWrite.GuestsEntry
-	6,  // 10: fsttm.panel.v1.ScreenWrite.stg:type_name -> fsttm.panel.v1.Stage
-	7,  // 11: fsttm.panel.v1.ScreenAnswer.screen:type_name -> fsttm.panel.v1.Screen
-	45, // 12: fsttm.panel.v1.Tool.args:type_name -> fsttm.panel.v1.Tool.ArgsEntry
-	13, // 13: fsttm.panel.v1.Tool.result:type_name -> fsttm.panel.v1.ToolResult
-	18, // 14: fsttm.panel.v1.Card.content:type_name -> fsttm.panel.v1.Element
-	46, // 15: fsttm.panel.v1.Act.args:type_name -> fsttm.panel.v1.Act.ArgsEntry
-	19, // 16: fsttm.panel.v1.Element.row:type_name -> fsttm.panel.v1.Row
-	21, // 17: fsttm.panel.v1.Element.field:type_name -> fsttm.panel.v1.Field
-	22, // 18: fsttm.panel.v1.Element.slider:type_name -> fsttm.panel.v1.Slider
-	23, // 19: fsttm.panel.v1.Element.toggle:type_name -> fsttm.panel.v1.Toggle
-	24, // 20: fsttm.panel.v1.Element.choice:type_name -> fsttm.panel.v1.Choice
-	25, // 21: fsttm.panel.v1.Element.switch:type_name -> fsttm.panel.v1.Switch
-	26, // 22: fsttm.panel.v1.Element.button:type_name -> fsttm.panel.v1.Button
-	27, // 23: fsttm.panel.v1.Element.note:type_name -> fsttm.panel.v1.Note
-	28, // 24: fsttm.panel.v1.Element.warn:type_name -> fsttm.panel.v1.Warn
-	29, // 25: fsttm.panel.v1.Element.heading:type_name -> fsttm.panel.v1.Heading
-	30, // 26: fsttm.panel.v1.Element.text:type_name -> fsttm.panel.v1.Text
-	32, // 27: fsttm.panel.v1.Element.list:type_name -> fsttm.panel.v1.List
-	33, // 28: fsttm.panel.v1.Element.pill:type_name -> fsttm.panel.v1.Pill
-	34, // 29: fsttm.panel.v1.Element.empty:type_name -> fsttm.panel.v1.Empty
-	35, // 30: fsttm.panel.v1.Element.image:type_name -> fsttm.panel.v1.Image
-	36, // 31: fsttm.panel.v1.Element.code:type_name -> fsttm.panel.v1.Code
-	18, // 32: fsttm.panel.v1.Row.items:type_name -> fsttm.panel.v1.Element
-	20, // 33: fsttm.panel.v1.Field.options:type_name -> fsttm.panel.v1.Option
-	20, // 34: fsttm.panel.v1.Choice.options:type_name -> fsttm.panel.v1.Option
-	17, // 35: fsttm.panel.v1.Switch.act:type_name -> fsttm.panel.v1.Act
-	17, // 36: fsttm.panel.v1.Button.act:type_name -> fsttm.panel.v1.Act
-	26, // 37: fsttm.panel.v1.ListItem.button:type_name -> fsttm.panel.v1.Button
-	31, // 38: fsttm.panel.v1.List.items:type_name -> fsttm.panel.v1.ListItem
-	16, // 39: fsttm.panel.v1.PluginCard.card:type_name -> fsttm.panel.v1.Card
+	3,  // 3: fsttm.panel.v1.State.choices:type_name -> fsttm.panel.v1.Choices
+	4,  // 4: fsttm.panel.v1.State.facts:type_name -> fsttm.panel.v1.Facts
+	2,  // 5: fsttm.panel.v1.Guest.args:type_name -> fsttm.panel.v1.Arg
+	2,  // 6: fsttm.panel.v1.Stage.o:type_name -> fsttm.panel.v1.Arg
+	6,  // 7: fsttm.panel.v1.Screen.guests:type_name -> fsttm.panel.v1.Guest
+	7,  // 8: fsttm.panel.v1.Screen.stg:type_name -> fsttm.panel.v1.Stage
+	6,  // 9: fsttm.panel.v1.ScreenWrite.guests:type_name -> fsttm.panel.v1.Guest
+	7,  // 10: fsttm.panel.v1.ScreenWrite.stg:type_name -> fsttm.panel.v1.Stage
+	8,  // 11: fsttm.panel.v1.ScreenAnswer.screen:type_name -> fsttm.panel.v1.Screen
+	2,  // 12: fsttm.panel.v1.Tool.args:type_name -> fsttm.panel.v1.Arg
+	14, // 13: fsttm.panel.v1.Tool.result:type_name -> fsttm.panel.v1.ToolResult
+	19, // 14: fsttm.panel.v1.Card.content:type_name -> fsttm.panel.v1.Element
+	2,  // 15: fsttm.panel.v1.Act.args:type_name -> fsttm.panel.v1.Arg
+	20, // 16: fsttm.panel.v1.Element.row:type_name -> fsttm.panel.v1.Row
+	22, // 17: fsttm.panel.v1.Element.field:type_name -> fsttm.panel.v1.Field
+	23, // 18: fsttm.panel.v1.Element.slider:type_name -> fsttm.panel.v1.Slider
+	24, // 19: fsttm.panel.v1.Element.toggle:type_name -> fsttm.panel.v1.Toggle
+	25, // 20: fsttm.panel.v1.Element.choice:type_name -> fsttm.panel.v1.Choice
+	26, // 21: fsttm.panel.v1.Element.switch:type_name -> fsttm.panel.v1.Switch
+	27, // 22: fsttm.panel.v1.Element.button:type_name -> fsttm.panel.v1.Button
+	28, // 23: fsttm.panel.v1.Element.note:type_name -> fsttm.panel.v1.Note
+	29, // 24: fsttm.panel.v1.Element.warn:type_name -> fsttm.panel.v1.Warn
+	30, // 25: fsttm.panel.v1.Element.heading:type_name -> fsttm.panel.v1.Heading
+	31, // 26: fsttm.panel.v1.Element.text:type_name -> fsttm.panel.v1.Text
+	33, // 27: fsttm.panel.v1.Element.list:type_name -> fsttm.panel.v1.List
+	34, // 28: fsttm.panel.v1.Element.pill:type_name -> fsttm.panel.v1.Pill
+	35, // 29: fsttm.panel.v1.Element.empty:type_name -> fsttm.panel.v1.Empty
+	36, // 30: fsttm.panel.v1.Element.image:type_name -> fsttm.panel.v1.Image
+	37, // 31: fsttm.panel.v1.Element.code:type_name -> fsttm.panel.v1.Code
+	19, // 32: fsttm.panel.v1.Row.items:type_name -> fsttm.panel.v1.Element
+	21, // 33: fsttm.panel.v1.Field.options:type_name -> fsttm.panel.v1.Option
+	21, // 34: fsttm.panel.v1.Choice.options:type_name -> fsttm.panel.v1.Option
+	18, // 35: fsttm.panel.v1.Switch.act:type_name -> fsttm.panel.v1.Act
+	18, // 36: fsttm.panel.v1.Button.act:type_name -> fsttm.panel.v1.Act
+	27, // 37: fsttm.panel.v1.ListItem.button:type_name -> fsttm.panel.v1.Button
+	32, // 38: fsttm.panel.v1.List.items:type_name -> fsttm.panel.v1.ListItem
+	17, // 39: fsttm.panel.v1.PluginCard.card:type_name -> fsttm.panel.v1.Card
 	0,  // 40: fsttm.panel.v1.Event.status:type_name -> fsttm.panel.v1.Status
-	7,  // 41: fsttm.panel.v1.Event.screen:type_name -> fsttm.panel.v1.Screen
+	8,  // 41: fsttm.panel.v1.Event.screen:type_name -> fsttm.panel.v1.Screen
 	1,  // 42: fsttm.panel.v1.Event.prefs:type_name -> fsttm.panel.v1.Prefs
-	11, // 43: fsttm.panel.v1.Event.turn:type_name -> fsttm.panel.v1.Turn
-	12, // 44: fsttm.panel.v1.Event.reply_done:type_name -> fsttm.panel.v1.Reply
-	14, // 45: fsttm.panel.v1.Event.tool:type_name -> fsttm.panel.v1.Tool
-	15, // 46: fsttm.panel.v1.Event.explanation:type_name -> fsttm.panel.v1.Explanation
-	37, // 47: fsttm.panel.v1.Event.ui_card:type_name -> fsttm.panel.v1.PluginCard
-	38, // 48: fsttm.panel.v1.Events.events:type_name -> fsttm.panel.v1.Event
-	2,  // 49: fsttm.panel.v1.State.ChoicesEntry.value:type_name -> fsttm.panel.v1.Choices
-	5,  // 50: fsttm.panel.v1.Screen.GuestsEntry.value:type_name -> fsttm.panel.v1.Guest
-	5,  // 51: fsttm.panel.v1.ScreenWrite.GuestsEntry.value:type_name -> fsttm.panel.v1.Guest
-	47, // 52: fsttm.panel.v1.Panel.Stream:input_type -> google.protobuf.Empty
-	47, // 53: fsttm.panel.v1.Panel.GetState:input_type -> google.protobuf.Empty
-	47, // 54: fsttm.panel.v1.Panel.GetConversation:input_type -> google.protobuf.Empty
-	47, // 55: fsttm.panel.v1.Panel.GetRecent:input_type -> google.protobuf.Empty
-	10, // 56: fsttm.panel.v1.Panel.Do:input_type -> fsttm.panel.v1.Action
-	1,  // 57: fsttm.panel.v1.Panel.SetPrefs:input_type -> fsttm.panel.v1.Prefs
-	8,  // 58: fsttm.panel.v1.Panel.SetScreen:input_type -> fsttm.panel.v1.ScreenWrite
-	38, // 59: fsttm.panel.v1.Panel.Stream:output_type -> fsttm.panel.v1.Event
-	4,  // 60: fsttm.panel.v1.Panel.GetState:output_type -> fsttm.panel.v1.State
-	39, // 61: fsttm.panel.v1.Panel.GetConversation:output_type -> fsttm.panel.v1.Events
-	39, // 62: fsttm.panel.v1.Panel.GetRecent:output_type -> fsttm.panel.v1.Events
-	0,  // 63: fsttm.panel.v1.Panel.Do:output_type -> fsttm.panel.v1.Status
-	1,  // 64: fsttm.panel.v1.Panel.SetPrefs:output_type -> fsttm.panel.v1.Prefs
-	9,  // 65: fsttm.panel.v1.Panel.SetScreen:output_type -> fsttm.panel.v1.ScreenAnswer
-	59, // [59:66] is the sub-list for method output_type
-	52, // [52:59] is the sub-list for method input_type
-	52, // [52:52] is the sub-list for extension type_name
-	52, // [52:52] is the sub-list for extension extendee
-	0,  // [0:52] is the sub-list for field type_name
+	12, // 43: fsttm.panel.v1.Event.turn:type_name -> fsttm.panel.v1.Turn
+	13, // 44: fsttm.panel.v1.Event.reply_done:type_name -> fsttm.panel.v1.Reply
+	15, // 45: fsttm.panel.v1.Event.tool:type_name -> fsttm.panel.v1.Tool
+	16, // 46: fsttm.panel.v1.Event.explanation:type_name -> fsttm.panel.v1.Explanation
+	38, // 47: fsttm.panel.v1.Event.ui_card:type_name -> fsttm.panel.v1.PluginCard
+	39, // 48: fsttm.panel.v1.Events.events:type_name -> fsttm.panel.v1.Event
+	41, // 49: fsttm.panel.v1.Panel.Stream:input_type -> google.protobuf.Empty
+	41, // 50: fsttm.panel.v1.Panel.GetState:input_type -> google.protobuf.Empty
+	41, // 51: fsttm.panel.v1.Panel.GetConversation:input_type -> google.protobuf.Empty
+	41, // 52: fsttm.panel.v1.Panel.GetRecent:input_type -> google.protobuf.Empty
+	11, // 53: fsttm.panel.v1.Panel.Do:input_type -> fsttm.panel.v1.Action
+	1,  // 54: fsttm.panel.v1.Panel.SetPrefs:input_type -> fsttm.panel.v1.Prefs
+	9,  // 55: fsttm.panel.v1.Panel.SetScreen:input_type -> fsttm.panel.v1.ScreenWrite
+	39, // 56: fsttm.panel.v1.Panel.Stream:output_type -> fsttm.panel.v1.Event
+	5,  // 57: fsttm.panel.v1.Panel.GetState:output_type -> fsttm.panel.v1.State
+	40, // 58: fsttm.panel.v1.Panel.GetConversation:output_type -> fsttm.panel.v1.Events
+	40, // 59: fsttm.panel.v1.Panel.GetRecent:output_type -> fsttm.panel.v1.Events
+	0,  // 60: fsttm.panel.v1.Panel.Do:output_type -> fsttm.panel.v1.Status
+	1,  // 61: fsttm.panel.v1.Panel.SetPrefs:output_type -> fsttm.panel.v1.Prefs
+	10, // 62: fsttm.panel.v1.Panel.SetScreen:output_type -> fsttm.panel.v1.ScreenAnswer
+	56, // [56:63] is the sub-list for method output_type
+	49, // [49:56] is the sub-list for method input_type
+	49, // [49:49] is the sub-list for extension type_name
+	49, // [49:49] is the sub-list for extension extendee
+	0,  // [0:49] is the sub-list for field type_name
 }
 
 func init() { file_panel_proto_init() }
@@ -3405,8 +3454,8 @@ func file_panel_proto_init() {
 		return
 	}
 	file_panel_proto_msgTypes[1].OneofWrappers = []any{}
-	file_panel_proto_msgTypes[8].OneofWrappers = []any{}
-	file_panel_proto_msgTypes[18].OneofWrappers = []any{
+	file_panel_proto_msgTypes[9].OneofWrappers = []any{}
+	file_panel_proto_msgTypes[19].OneofWrappers = []any{
 		(*Element_Row)(nil),
 		(*Element_Field)(nil),
 		(*Element_Slider)(nil),
@@ -3424,8 +3473,8 @@ func file_panel_proto_init() {
 		(*Element_Image)(nil),
 		(*Element_Code)(nil),
 	}
-	file_panel_proto_msgTypes[21].OneofWrappers = []any{}
-	file_panel_proto_msgTypes[38].OneofWrappers = []any{
+	file_panel_proto_msgTypes[22].OneofWrappers = []any{}
+	file_panel_proto_msgTypes[39].OneofWrappers = []any{
 		(*Event_Status)(nil),
 		(*Event_Screen)(nil),
 		(*Event_Prefs)(nil),
@@ -3441,7 +3490,7 @@ func file_panel_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_panel_proto_rawDesc), len(file_panel_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   47,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

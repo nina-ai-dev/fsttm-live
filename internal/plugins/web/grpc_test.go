@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -113,13 +114,13 @@ func TestEachCallAnswersAlikeOverHTTPAndGRPC(t *testing.T) {
 		t.Errorf("State:\n grpc %v\n http %v", g, want)
 	}
 	sc := g.GetFacts().GetScreen()
-	if sc.GetRev() != 1 || sc.GetEpoch() < 1e12 || sc.GetGuests()["weather"].GetAt() != 1797839408024 || sc.GetOpenGuest() != "weather" {
+	if sc.GetRev() != 1 || sc.GetEpoch() < 1e12 || cardOf(sc.GetGuests(), "weather").GetAt() != 1797839408024 || sc.GetOpenGuest() != "weather" {
 		t.Errorf("the screen, its integers as integers: %v", sc)
 	}
-	if a := sc.GetGuests()["weather"].GetArgs(); a["day"] != "today" || a["n"] != "3" || sc.GetStg().GetO()["videos"] != `[{"id":"x1"}]` {
+	if a := cardOf(sc.GetGuests(), "weather").GetArgs(); argOf(a, "day") != "today" || argOf(a, "n") != "3" || argOf(sc.GetStg().GetO(), "videos") != `[{"id":"x1"}]` {
 		t.Errorf("a tool's own values: %v %v", a, sc.GetStg().GetO())
 	}
-	if ch := g.GetChoices()["local"].GetValues(); len(ch) != 2 || ch[1] != "paradee" {
+	if ch := g.GetChoices(); len(ch) != 1 || ch[0].GetKey() != "local" || len(ch[0].GetValues()) != 2 || ch[0].GetValues()[1] != "paradee" {
 		t.Errorf("choices: %v", g.GetChoices())
 	}
 
@@ -148,7 +149,7 @@ func TestEachCallAnswersAlikeOverHTTPAndGRPC(t *testing.T) {
 
 	// a screen's write over gRPC, read over HTTP: the card, the stage's options as values again, the revision a number
 	a, err := c.SetScreen(ctx, &panelv1.ScreenWrite{Rev: proto.Int64(1), OpenGuest: proto.String(""),
-		Stg: &panelv1.Stage{What: "photos", O: map[string]string{"album": "Trip", "n": "12", "urls": `["a","b"]`}}})
+		Stg: &panelv1.Stage{What: "photos", O: args("album", "Trip", "n", "12", "urls", `["a","b"]`)}})
 	if err != nil || !a.GetOk() || a.GetRev() != 2 {
 		t.Fatalf("SetScreen: %v %v", a, err)
 	}
@@ -186,7 +187,7 @@ func TestHerConversationAndRecentComeTypedOverGRPC(t *testing.T) {
 	if len(ev) != 2 || ev[0].GetTurn().GetText() != "hello" || ev[0].GetTurn().GetTurn() != 4 || ev[1].GetReplyDone().GetSaid() != "Hi." {
 		t.Fatalf("the conversation: %v", conv)
 	}
-	if r := recent.GetEvents(); len(r) != 1 || r[0].GetTool().GetArgs()["n"] != "3" || r[0].GetTool().GetResult().GetText() != "Three." {
+	if r := recent.GetEvents(); len(r) != 1 || argOf(r[0].GetTool().GetArgs(), "n") != "3" || r[0].GetTool().GetResult().GetText() != "Three." {
 		t.Errorf("recent (persona not typed: left out): %v", recent)
 	}
 }
@@ -261,8 +262,8 @@ func TestARefusalIsTheCallsError(t *testing.T) {
 
 // A typed request goes to her panel as the JSON it takes: integers as numbers, a tool's values as values.
 func TestATypedRequestIsHerPanelsJSON(t *testing.T) {
-	b := screenBody(&panelv1.ScreenWrite{Rev: proto.Int64(1797839408024), Guests: map[string]*panelv1.Guest{
-		"w": {Kind: "info", At: 1797839408024, Args: map[string]string{"q": "news", "n": "3", "o": `{"a":1}`}}}})
+	b := screenBody(&panelv1.ScreenWrite{Rev: proto.Int64(1797839408024), Guests: []*panelv1.Guest{
+		{Key: "w", Kind: "info", At: 1797839408024, Args: args("q", "news", "n", "3", "o", `{"a":1}`)}}})
 	j, _ := json.Marshal(b)
 	if string(j) != `{"guests":{"w":{"args":{"n":3,"o":{"a":1},"q":"news"},"at":1797839408024,"kind":"info"}},"rev":1797839408024}` {
 		t.Errorf("%s", j)
@@ -280,7 +281,7 @@ func TestAPluginsCardIsTyped(t *testing.T) {
 	if err := json.Unmarshal([]byte(aPluginCard), &card); err != nil {
 		t.Fatal(err)
 	}
-	typedStrict(t, "a plugin's card", card, &panelv1.Card{})
+	typedStrict(t, "a plugin's card", project(card, (&panelv1.Card{}).ProtoReflect().Descriptor()), &panelv1.Card{})
 	h, _, c := both(t, &Web{})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -319,4 +320,101 @@ func TestAPluginsCardIsTyped(t *testing.T) {
 	if toggle.GetName() != "supervise" || !toggle.GetOn() || save.GetPath() != "/ui/settings" {
 		t.Errorf("its elements, typed: %v %v", toggle, save)
 	}
+	var remove *panelv1.Act // a list item's own action, its args a list QML reads
+	for _, el := range pc.GetCard().GetContent() {
+		for _, it := range el.GetList().GetItems() {
+			if b := it.GetButton(); b.GetText() == "Remove" {
+				remove = b.GetAct()
+			}
+		}
+	}
+	if a := remove.GetArgs(); len(a) != 1 || a[0].GetKey() != "name" || a[0].GetValue() != "Ana's phone" {
+		t.Errorf("Remove's args: %v", remove)
+	}
+}
+
+// args: a list of Args from key, value pairs.
+func args(kv ...string) []*panelv1.Arg {
+	var out []*panelv1.Arg
+	for i := 0; i+1 < len(kv); i += 2 {
+		out = append(out, &panelv1.Arg{Key: kv[i], Value: kv[i+1]})
+	}
+	return out
+}
+
+func argOf(a []*panelv1.Arg, k string) string {
+	for _, x := range a {
+		if x.GetKey() == k {
+			return x.GetValue()
+		}
+	}
+	return ""
+}
+
+func cardOf(gs []*panelv1.Guest, k string) *panelv1.Guest {
+	for _, g := range gs {
+		if g.GetKey() == k {
+			return g
+		}
+	}
+	return nil
+}
+
+// panel.proto has no map (QtGrpc makes one a QHash QML cannot read: a car client's review, 2026-12-21); each keyed message's
+// key is a string, and a keyed entry of two fields has one other.
+func TestPanelProtoHasNoMap(t *testing.T) {
+	msgs := panelv1.File_panel_proto.Messages()
+	for i := range msgs.Len() {
+		md := msgs.Get(i)
+		for j := range md.Fields().Len() {
+			if f := md.Fields().Get(j); f.IsMap() {
+				t.Errorf("%s.%s is a map", md.Name(), f.Name())
+			}
+		}
+		if k := md.Fields().ByName("key"); k != nil && keyField(md) == nil {
+			t.Errorf("%s: its key is not a string", md.Name())
+		}
+	}
+}
+
+// Her keyed objects as lists and back: a page's screen read into Screen and written back is the same JSON (a tool's
+// own values as values again).
+func TestHerKeyedObjectsAreListsAndBack(t *testing.T) {
+	sc := &panelv1.Screen{}
+	typedStrict(t, "a screen", projScreen(aScreen), sc)
+	if len(sc.GetGuests()) != 3 || sc.GetGuests()[0].GetKey() != "music" || cardOf(sc.GetGuests(), "weather").GetKind() != "info" {
+		t.Fatalf("its guests, in key order: %v", sc.GetGuests())
+	}
+	back, _ := json.Marshal(toJSON(sc.ProtoReflect()))
+	want := maps.Clone(aScreen)
+	var a, b any
+	json.Unmarshal(back, &a)
+	w, _ := json.Marshal(want)
+	json.Unmarshal(w, &b)
+	am, bm := a.(map[string]any), noZero(b).(map[string]any) // proto3 keeps no zero value: false, "" come back unset
+	for _, k := range []string{"guests", "stg"} {
+		x, _ := json.Marshal(am[k])
+		y, _ := json.Marshal(bm[k])
+		if string(x) != string(y) {
+			t.Errorf("%s back:\n got %s\nwant %s", k, x, y)
+		}
+	}
+}
+
+func noZero(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, y := range x {
+			if y != false && y != "" && y != nil {
+				out[k] = noZero(y)
+			}
+		}
+		return out
+	case []any:
+		for i := range x {
+			x[i] = noZero(x[i])
+		}
+	}
+	return v
 }

@@ -10,6 +10,11 @@
 // which the tests use); this one only in a build with the tag grpc (go build -tags grpc), so a build without it
 // carries no gRPC. Both run at once on the same core (internal/plugin: each a plugin with the same Host).
 //
+// No maps (2026-12-21, a car client's review): QtGrpc makes a proto map a QHash that QML cannot read, so each of her JSON's
+// objects keyed by a name is here a list of a message with a string field key: an Arg (a key and its value), a
+// Choices, a Guest. The adapter reads her object into the list and writes the list back as her object (an entry of two
+// fields holds its value in the other one; any other message is the object, its key added). A test refuses any map.
+//
 // Not typed yet, so HTTP only: the guest tickets (/api/guest), the audio (/api/audio, a WebSocket), the debug and static
 // files; in her state's facts every sticky kind but screen (persona, surprises, settings, whatsapp, view, personas,
 // narration); in prefs bubble_points (her voice's distance calibration); and every event kind but those in Event.
@@ -54,9 +59,16 @@ message Prefs {
   optional double bubble_offset = 15 [json_name = "bubble_offset"];
 }
 
-// Choices: what a preference may be (her state's choices: {"local": ["", "paradee"]} has them as a list each).
+// Arg: one of a tool's or an action's own values, by its key: a string, or the JSON text of a value.
+message Arg {
+  string key = 1;
+  string value = 2;
+}
+
+// Choices: what a preference may be (her state's choices: {"local": ["", "paradee"]}: key "local", its values).
 message Choices {
-  repeated string values = 1;
+  string key = 1;
+  repeated string values = 2;
 }
 
 // Facts: what a screen starting needs again (her state's facts). Typed so far: screen.
@@ -67,7 +79,7 @@ message Facts {
 message State {
   Prefs prefs = 1;
   Status status = 2;
-  map<string, Choices> choices = 3;
+  repeated Choices choices = 3;
   Facts facts = 4;
 }
 
@@ -83,16 +95,17 @@ message Guest {
   bool graph = 8;     // the weather's, with the forecast graph
   string tool = 9;    // the tool that showed it: its page beside her
   // args: the tool's own arguments, each a string or the JSON text of a value (a tool's own data, not her panel's)
-  map<string, string> args = 10;
+  repeated Arg args = 10;
   string station = 11; // the radio's
   int64 end = 12;      // a timer's end (Unix ms)
   bool alarm = 13;
+  string key = 14;     // its key in her screens' record (a kind, or an info card's own)
 }
 
 // Stage: what her stage shows (videos, photos, the weather). Written with no "what": no stage.
 message Stage {
   string what = 1;
-  map<string, string> o = 2;  // its options (found videos, an album…), each a string or a value's JSON text
+  repeated Arg o = 2;         // its options (found videos, an album…), each a string or a value's JSON text
   bool min = 3;               // docked to its glyph
 }
 
@@ -102,7 +115,7 @@ message Screen {
   int64 epoch = 2;            // when her panel started (Unix ms): a restart told from a change
   int64 at = 3;               // its last write (Unix s)
   string from = 4;            // who wrote it last ("": her core)
-  map<string, Guest> guests = 5;
+  repeated Guest guests = 5;
   string open_guest = 6;      // json openGuest: the card open ("": none)
   Stage stg = 7;
 }
@@ -111,7 +124,7 @@ message Screen {
 message ScreenWrite {
   optional int64 rev = 1;     // the revision it was made from: refused when not the last (ScreenAnswer.error)
   optional string from = 2;
-  map<string, Guest> guests = 3;  // replaces them all when any is given
+  repeated Guest guests = 3;  // replaces them all when any is given
   optional string open_guest = 4; // "": none open
   optional Stage stg = 5;         // a Stage with no "what": none
 }
@@ -150,7 +163,7 @@ message ToolResult {
 
 message Tool {
   string name = 1;
-  map<string, string> args = 2; // each a string or a value's JSON text
+  repeated Arg args = 2;  // each a string or a value's JSON text
   ToolResult result = 3;
 }
 
@@ -175,7 +188,7 @@ message Card {
 // toggle's, choice's, as strings) and its own args over them. Its answer: the plugin's card again, as an event.
 message Act {
   string path = 1;
-  map<string, string> args = 2;
+  repeated Arg args = 2;
 }
 
 message Element {
