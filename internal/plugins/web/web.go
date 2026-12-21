@@ -8,7 +8,8 @@
 //	POST /api/do        {action, arg}: talk, wake, sleep, stop, mic, voice, type, say, note
 //	GET  /api/events    the event stream (server-sent events), status included
 //	GET  /api/conversation  the last turns and her replies (a screen starting shows the conversation so far)
-//	POST /api/screen    what a screen shows (the open card, the glyphs, the stage): kept, in /api/state's facts.screen
+//	POST /api/screen    what a screen shows (the open card, the glyphs, the stage): kept with a revision, in /api/state's
+//	                    facts.screen, and told to every screen as a "screen" event (a write from an older revision: 409)
 package web
 
 import (
@@ -81,7 +82,9 @@ type Web struct {
 	facts  map[string]map[string]any // the last event of each sticky kind (persona), for /api/state
 	recent []map[string]any          // what she did lately (recentKinds), for /api/recent: the activity card
 	convo  []map[string]any          // the conversation as it passed (convoKinds), for /api/conversation
-	screen map[string]any            // what her screens show, as the last one told (/api/screen), in /api/state's facts
+	screen map[string]any            // what her screens show, as the last write left it (/api/screen), in /api/state's facts
+	host   plugin.Host               // its host while it runs: the screen's writes are told through it ("screen" events)
+	scrMu  sync.Mutex                // one write of the screen at a time, its event told in the order of the revisions
 	sess   *sessions                 // her remote terminals, taking turns at her floor (/api/audio)
 	kinds  map[string]plugin.Kind    // every event kind it treats: its own, and its host's declared ones (Run)
 }
@@ -157,18 +160,61 @@ func (w *Web) conversation(rw http.ResponseWriter, _ *http.Request) {
 	writeJSON(rw, out)
 }
 
-// setScreen keeps what a screen shows (at most 64 KiB of JSON): the next screen starting shows it again.
+// setScreen: a screen's write of what her screens show (at most 64 KiB of JSON), kept by writeScreen. A write that
+// names the revision it was made from ("rev") and is not the last is refused (409) with the record as it is now.
 func (w *Web) setScreen(rw http.ResponseWriter, r *http.Request) {
 	var v map[string]any
 	if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 64<<10)).Decode(&v); err != nil {
 		jsonError(rw, err)
 		return
 	}
-	v["at"] = time.Now().Unix()
+	rec, ok := w.writeScreen(v)
+	if !ok {
+		rw.Header().Set("Content-Type", "application/json")
+		rw.WriteHeader(http.StatusConflict)
+		json.NewEncoder(rw).Encode(map[string]any{"error": "stale: the screen has changed since", "screen": rec})
+		return
+	}
+	writeJSON(rw, map[string]any{"ok": true, "rev": rec["rev"]})
+}
+
+// writeScreen: what her screens show, kept once for every screen (the presenter's record, in her core: a browser and
+// a head unit draw the same). A write replaces the fields it names and keeps the others (a view that tells only the
+// card it opened leaves the rest); each write takes the next revision ("rev") and its time ("at"), and is told to every
+// screen as a "screen" event, the whole record, through the host (each stream, HTTP or gRPC, has it). A write that
+// names the revision it was made from, when that is not the last, changes nothing: the record as it is now comes back
+// (false), so a screen that missed a change does not undo it. With no "rev" a write is taken (a screen of before).
+// Her core writes it too: a host event "screen_set" with the fields it sets.
+func (w *Web) writeScreen(v map[string]any) (map[string]any, bool) {
+	w.scrMu.Lock()
+	defer w.scrMu.Unlock()
 	w.mu.Lock()
-	w.screen = v
+	cur, _ := w.screen["rev"].(int64)
+	if base, named := v["rev"]; named {
+		if b, ok := base.(float64); !ok || int64(b) != cur {
+			rec := w.screen
+			w.mu.Unlock()
+			if rec == nil {
+				rec = map[string]any{"rev": int64(0)}
+			}
+			return rec, false
+		}
+	}
+	rec := make(map[string]any, len(w.screen)+len(v))
+	for k, x := range w.screen {
+		rec[k] = x
+	}
+	for k, x := range v {
+		rec[k] = x
+	}
+	rec["rev"], rec["at"] = cur+1, time.Now().Unix()
+	w.screen = rec
+	h := w.host
 	w.mu.Unlock()
-	writeJSON(rw, map[string]any{"ok": true})
+	if h != nil {
+		h.Log("screen", rec)
+	}
+	return rec, true
 }
 
 // sticky are the event kinds whose last one a page loading now needs (Nina's persona).
@@ -213,7 +259,7 @@ var shown = map[string]bool{"heard": true, "interim": true, "turn": true, "reply
 	"cut": true, "echo": true, "aside": true, "asleep_ignored": true, "attention": true, "note_queued": true,
 	"note_filtered": true, "tool": true, "prefs": true, "wake": true, "beckon": true, "beckon_busy": true, "sleep": true, "stop": true, "typed": true,
 	"mind_error": true, "no_reply": true, "first_audio": true, "said": true, "plugin": true, "plugin_error": true,
-	"persona": true, "ui": true, "surprises": true, "presence": true, "settings": true,
+	"persona": true, "ui": true, "surprises": true, "presence": true, "settings": true, "screen": true,
 	"explanation": true, "narrator_start": true, "narrator_said": true, "narrator_cut": true, "narrator_open": true, "narrator_failed": true, // her explanation, read by her second voice
 	"hush": true, "continue": true, // every other sound stops while the person and she talk, and goes on after (her screens' videos)
 	"kws": true, "bare_name": true, // her name heard (the wake's test, cmd/wake-cycle)
@@ -284,6 +330,9 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 	}
 	w.facts = map[string]map[string]any{}
 	w.kinds = kindsOf(h)
+	w.mu.Lock()
+	w.host = h
+	w.mu.Unlock()
 	evs0, cancel0 := h.Subscribe() // the sticky kinds' last events
 	go func() {
 		defer cancel0()
@@ -296,6 +345,13 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 					return
 				}
 				k, _ := e["ev"].(string)
+				if k == "screen_set" { // her core sets what her screens show (writeScreen)
+					v := maps.Clone(e)
+					delete(v, "ev")
+					delete(v, "t")
+					w.writeScreen(v)
+					continue
+				}
 				w.mu.Lock()
 				if w.kind(k).Sticky {
 					w.facts[k] = e

@@ -67,6 +67,16 @@ func (h *fakeHost) Log(kind string, f map[string]any) {
 	}
 	h.mu.Lock()
 	h.logs = append(h.logs, e)
+	ev := map[string]any{"ev": kind} // to every subscriber too, as her core's event log does (evlog.Ev)
+	for k, v := range f {
+		ev[k] = v
+	}
+	for _, s := range h.subs {
+		select {
+		case s <- ev:
+		default:
+		}
+	}
 	h.mu.Unlock()
 	h.logCh <- e
 }
