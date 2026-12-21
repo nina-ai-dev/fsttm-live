@@ -227,6 +227,11 @@ func typedEvent(e map[string]any) *panelv1.Event {
 		if read(body, x) == nil {
 			return &panelv1.Event{Kind: &panelv1.Event_Turn{Turn: x}}
 		}
+	case "said":
+		x := &panelv1.Said{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_Said{Said: x}}
+		}
 	case "reply_done":
 		x := &panelv1.Reply{}
 		if read(body, x) == nil {

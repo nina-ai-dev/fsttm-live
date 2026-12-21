@@ -177,6 +177,12 @@ message Turn {
   string context = 4; // her internal note with it
 }
 
+// Said: a piece of her reply as she speaks it ("said"): the pieces of a reply joined are what she has said of it so
+// far; its Reply ("reply_done") is the whole
+message Said {
+  string text = 1;
+}
+
 message Reply {
   string said = 1;
   double total_s = 2 [json_name = "total_s"];
@@ -353,6 +359,7 @@ message Event {
     PluginCard ui_card = 8;    // a plugin's card, as data (step 5)
     Plugins plugins = 9;       // her plugins changed (her "settings" event, when it has them)
     PluginCode code = 10;      // a plugin's code to show (a Code element's), or its end
+    Said said = 11;            // a piece of her reply, as she speaks it
   }
 }
 

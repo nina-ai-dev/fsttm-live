@@ -218,6 +218,11 @@ func TestHerEventsComeTypedOverGRPC(t *testing.T) {
 	if err != nil || got.GetTurn().GetText() != "hi" || got.GetTurn().GetTurn() != 2 {
 		t.Fatalf("the first typed event: %v %v", got, err)
 	}
+	h.emit(map[string]any{"ev": "said", "text": "Hello, "}) // a piece of her reply as she speaks it
+	got, err = evs.Recv()
+	if err != nil || got.GetSaid().GetText() != "Hello, " {
+		t.Fatalf("a piece of her reply: %v %v", got, err)
+	}
 	overHTTP(t, "POST", base+"/api/screen", map[string]any{"openGuest": "x", "from": "p"})
 	got, err = evs.Recv()
 	if err != nil || got.GetScreen().GetOpenGuest() != "x" || got.GetScreen().GetRev() != 1 || got.GetScreen().GetFrom() != "p" {
