@@ -1,13 +1,13 @@
 //go:build grpc
 
-// grpc.go: her panel over gRPC (api/panel/v1/panel.proto; the qt-view design, step 3), in a build with
-// the tag grpc only. Each call is answered by her panel's own HTTP handler, in this process: the same routes, the same
-// JSON, the same checks (her token: the call's "authorization" metadata, as the HTTP header; her writers and guests:
-// the caller's address). So what a browser sees on her panel is what a gRPC client (a car's Qt/QML head unit) gets,
-// and nothing here can drift from it.
+// grpc.go: her panel over gRPC (api/panel/v1/panel.proto; the qt-view design, step 3), in a build with the tag grpc
+// only. Each call is answered by her panel's own HTTP handler, in this process: the same routes, the same JSON, the same
+// checks (her token: the call's "authorization" metadata, as the HTTP header; her writers and guests: the caller's
+// address). Its JSON is read into panel.proto's typed messages (typed.go); a typed request goes to it as the JSON her
+// panel takes. So what a browser sees on her panel is what a gRPC client (a car's Qt/QML head unit) gets.
 //
-// An answer her panel gives as JSON is the call's answer, an {"error": …} included (her screens read it so); a refusal
-// is the call's error: 401 Unauthenticated, 403 PermissionDenied, 404 NotFound, any other an Unavailable with its text.
+// A refusal is the call's error: 401 Unauthenticated, 403 PermissionDenied, 404 NotFound, 400 InvalidArgument (with
+// her panel's {"error"} words), any other an Unavailable with its text. A stale screen write is an answer (ScreenAnswer).
 package web
 
 import (
@@ -28,7 +28,6 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func init() { serveGRPC = serveGRPCPanel }
@@ -75,19 +74,24 @@ func (g *grpcPanel) request(ctx context.Context, method, path string, body any) 
 	return r, nil
 }
 
-func (g *grpcPanel) call(ctx context.Context, method, path string, body any) (*structpb.Value, error) {
+// call: her panel's answer to the call, as JSON (a refusal: the call's error).
+func (g *grpcPanel) call(ctx context.Context, method, path string, body any) (map[string]any, any, error) {
 	r, err := g.request(ctx, method, path, body)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	rec := &recorder{header: http.Header{}}
 	g.panel.ServeHTTP(rec, r)
-	return answer(rec.status(), rec.buf.Bytes())
+	v, err := answer(rec.status(), rec.buf.Bytes())
+	m, _ := v.(map[string]any)
+	return m, v, err
 }
 
-// answer: her panel's answer as the call's: its JSON, or the refusal as an error.
-func answer(code int, b []byte) (*structpb.Value, error) {
+// answer: her panel's answer as JSON, or the refusal as an error.
+func answer(code int, b []byte) (any, error) {
 	text := strings.TrimSpace(string(b))
+	var v any
+	jsonErr := json.Unmarshal(b, &v)
 	switch {
 	case code == http.StatusUnauthorized:
 		return nil, status.Error(codes.Unauthenticated, text)
@@ -95,43 +99,83 @@ func answer(code int, b []byte) (*structpb.Value, error) {
 		return nil, status.Error(codes.PermissionDenied, text)
 	case code == http.StatusNotFound:
 		return nil, status.Error(codes.NotFound, text)
-	}
-	var v any
-	if err := json.Unmarshal(b, &v); err != nil {
+	case code == http.StatusBadRequest:
+		if m, ok := v.(map[string]any); ok && m["error"] != nil {
+			text, _ = m["error"].(string)
+		}
+		return nil, status.Error(codes.InvalidArgument, text)
+	case jsonErr != nil || code >= 500:
 		return nil, status.Errorf(codes.Unavailable, "her panel answered %d: %.200s", code, text)
 	}
-	out, err := structpb.NewValue(v)
+	return v, nil
+}
+
+func (g *grpcPanel) GetState(ctx context.Context, _ *emptypb.Empty) (*panelv1.State, error) {
+	m, _, err := g.call(ctx, http.MethodGet, "/api/state", nil)
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, err
+	}
+	out := &panelv1.State{}
+	return out, read(projState(m), out)
+}
+
+func (g *grpcPanel) events(ctx context.Context, path string) (*panelv1.Events, error) {
+	_, v, err := g.call(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := &panelv1.Events{}
+	list, _ := v.([]any)
+	for _, x := range list {
+		if e, ok := x.(map[string]any); ok {
+			if ev := typedEvent(e); ev != nil {
+				out.Events = append(out.Events, ev)
+			}
+		}
 	}
 	return out, nil
 }
 
-func (g *grpcPanel) State(ctx context.Context, _ *emptypb.Empty) (*structpb.Value, error) {
-	return g.call(ctx, http.MethodGet, "/api/state", nil)
+func (g *grpcPanel) GetConversation(ctx context.Context, _ *emptypb.Empty) (*panelv1.Events, error) {
+	return g.events(ctx, "/api/conversation")
 }
-func (g *grpcPanel) Conversation(ctx context.Context, _ *emptypb.Empty) (*structpb.Value, error) {
-	return g.call(ctx, http.MethodGet, "/api/conversation", nil)
-}
-func (g *grpcPanel) Recent(ctx context.Context, _ *emptypb.Empty) (*structpb.Value, error) {
-	return g.call(ctx, http.MethodGet, "/api/recent", nil)
-}
-func (g *grpcPanel) Do(ctx context.Context, a *panelv1.Action) (*structpb.Value, error) {
-	return g.call(ctx, http.MethodPost, "/api/do", map[string]string{"action": a.GetAction(), "arg": a.GetArg()})
-}
-func (g *grpcPanel) Prefs(ctx context.Context, v *structpb.Value) (*structpb.Value, error) {
-	return g.call(ctx, http.MethodPost, "/api/prefs", v.AsInterface())
-}
-func (g *grpcPanel) Screen(ctx context.Context, v *structpb.Value) (*structpb.Value, error) {
-	return g.call(ctx, http.MethodPost, "/api/screen", v.AsInterface())
-}
-func (g *grpcPanel) Guest(ctx context.Context, v *structpb.Value) (*structpb.Value, error) {
-	return g.call(ctx, http.MethodPost, "/api/guest", v.AsInterface())
+func (g *grpcPanel) GetRecent(ctx context.Context, _ *emptypb.Empty) (*panelv1.Events, error) {
+	return g.events(ctx, "/api/recent")
 }
 
-// Events: her panel's event stream (/api/events, its SSE), each event as it comes: "status", then "ev" for each
-// event her pages are shown (the same filter: it is the same handler).
-func (g *grpcPanel) Events(_ *emptypb.Empty, st grpc.ServerStreamingServer[panelv1.Event]) error {
+func (g *grpcPanel) Do(ctx context.Context, a *panelv1.Action) (*panelv1.Status, error) {
+	m, _, err := g.call(ctx, http.MethodPost, "/api/do", map[string]string{"action": a.GetAction(), "arg": a.GetArg()})
+	if err != nil {
+		return nil, err
+	}
+	out := &panelv1.Status{}
+	return out, read(m, out)
+}
+
+func (g *grpcPanel) SetPrefs(ctx context.Context, p *panelv1.Prefs) (*panelv1.Prefs, error) {
+	m, _, err := g.call(ctx, http.MethodPost, "/api/prefs", toJSON(p.ProtoReflect()))
+	if err != nil {
+		return nil, err
+	}
+	out := &panelv1.Prefs{}
+	return out, read(projPrefs(m), out)
+}
+
+func (g *grpcPanel) SetScreen(ctx context.Context, w *panelv1.ScreenWrite) (*panelv1.ScreenAnswer, error) {
+	m, _, err := g.call(ctx, http.MethodPost, "/api/screen", screenBody(w))
+	if err != nil {
+		return nil, err
+	}
+	if sc, ok := m["screen"].(map[string]any); ok {
+		m["screen"] = projScreen(sc)
+	}
+	out := &panelv1.ScreenAnswer{}
+	return out, read(m, out)
+}
+
+// Stream: her panel's event stream (/api/events, its SSE), each event of a typed kind as it comes: her status, then
+// each event her pages are shown (the same filter: it is the same handler).
+func (g *grpcPanel) Stream(_ *emptypb.Empty, st grpc.ServerStreamingServer[panelv1.Event]) error {
 	ctx, cancel := context.WithCancel(st.Context())
 	defer cancel()
 	r, err := g.request(ctx, http.MethodGet, "/api/events", nil)
@@ -152,6 +196,10 @@ func (g *grpcPanel) Events(_ *emptypb.Empty, st grpc.ServerStreamingServer[panel
 	kind := ""
 	for sc.Scan() {
 		line := sc.Text()
+		if line == "" { // an event ends: the next names its own kind
+			kind = ""
+			continue
+		}
 		if k, ok := strings.CutPrefix(line, "event: "); ok {
 			kind = k
 			continue
@@ -160,15 +208,24 @@ func (g *grpcPanel) Events(_ *emptypb.Empty, st grpc.ServerStreamingServer[panel
 		if !ok {
 			continue
 		}
-		var v any
-		if err := json.Unmarshal([]byte(d), &v); err != nil {
+		var e map[string]any
+		if json.Unmarshal([]byte(d), &e) != nil {
 			continue
 		}
-		data, err := structpb.NewValue(v)
-		if err != nil {
-			continue
+		var ev *panelv1.Event
+		switch kind {
+		case "status":
+			s := &panelv1.Status{}
+			if read(e, s) == nil {
+				ev = &panelv1.Event{Kind: &panelv1.Event_Status{Status: s}}
+			}
+		case "ev":
+			ev = typedEvent(e)
 		}
-		if err := st.Send(&panelv1.Event{Kind: kind, Data: data}); err != nil {
+		if ev == nil {
+			continue // a kind not typed yet: HTTP only
+		}
+		if err := st.Send(ev); err != nil {
 			return err
 		}
 	}

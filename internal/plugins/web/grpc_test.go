@@ -3,15 +3,12 @@
 package web
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
-	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +18,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/proto"
 )
 
 // both: her panel served over HTTP and gRPC at once, from one core.
@@ -42,12 +39,10 @@ func both(t *testing.T, w *Web) (h *fakeHost, base string, c *panelv1.PanelClien
 // overHTTP: her panel's HTTP answer, as JSON.
 func overHTTP(t *testing.T, method, url string, body any) any {
 	t.Helper()
-	var rd *bytes.Reader
+	rd := bytes.NewReader(nil)
 	if body != nil {
 		b, _ := json.Marshal(body)
 		rd = bytes.NewReader(b)
-	} else {
-		rd = bytes.NewReader(nil)
 	}
 	r, _ := http.NewRequest(method, url, rd)
 	r.Header.Set("Content-Type", "application/json")
@@ -63,121 +58,165 @@ func overHTTP(t *testing.T, method, url string, body any) any {
 	return v
 }
 
-func asJSON(v *structpb.Value) any {
-	b, _ := json.Marshal(v.AsInterface())
-	var x any
-	json.Unmarshal(b, &x)
-	return x
+// typedStrict: her panel's JSON read into m with no key dropped (a key m lacks fails the test).
+func typedStrict(t *testing.T, what string, v any, m proto.Message) {
+	t.Helper()
+	if err := readWith(strict, v, m); err != nil {
+		t.Fatalf("%s: her panel's JSON has what panel.proto lacks: %v", what, err)
+	}
 }
 
-func TestEachCallAnswersTheSameOverHTTPAndGRPC(t *testing.T) {
+// aScreen: what her screens show as a page writes it, every field a page uses (nina-card guest, stageOpen).
+var aScreen = map[string]any{
+	"guests": map[string]any{
+		"weather": map[string]any{"kind": "info", "scene": "weather", "title": "Weather", "sub": "", "text": "Sunny.",
+			"at": 1797839408024, "asked": false, "graph": true, "tool": "home_weather", "args": map[string]any{"day": "today", "n": 3}},
+		"timers": map[string]any{"kind": "timers", "scene": "timers", "title": "Timer", "sub": "tea", "end": 1797839700000, "alarm": false, "at": 1797839408000},
+		"music":  map[string]any{"kind": "music", "scene": "music", "title": "Music", "sub": "ask", "station": "Test FM", "at": 1797839408001},
+	},
+	"openGuest": "weather", "from": "page-a",
+	"stg": map[string]any{"what": "videos", "o": map[string]any{"title": "Cats", "videos": []any{map[string]any{"id": "x1"}}}, "min": true},
+}
+
+// Her panel's JSON, read with no key dropped: every key of her state (prefs, status, choices, the screen) and of
+// the answers is in panel.proto, so neither encoding can drift from the other.
+func TestHerPanelsJSONHasNoKeyTheProtoLacks(t *testing.T) {
+	_, base, _ := both(t, &Web{})
+	overHTTP(t, "POST", base+"/api/screen", aScreen)
+	st := overHTTP(t, "GET", base+"/api/state", nil).(map[string]any)
+	typedStrict(t, "/api/state", projState(st), &panelv1.State{})
+	typedStrict(t, "/api/do", overHTTP(t, "POST", base+"/api/do", map[string]string{"action": "wake"}), &panelv1.Status{})
+	typedStrict(t, "/api/prefs", projPrefs(overHTTP(t, "POST", base+"/api/prefs", map[string]any{"voice": false})), &panelv1.Prefs{})
+	typedStrict(t, "/api/screen", overHTTP(t, "POST", base+"/api/screen", map[string]any{"openGuest": nil}), &panelv1.ScreenAnswer{})
+	stale := overHTTP(t, "POST", base+"/api/screen", map[string]any{"rev": 0}).(map[string]any)
+	stale["screen"] = projScreen(stale["screen"])
+	typedStrict(t, "a stale /api/screen", stale, &panelv1.ScreenAnswer{})
+	// CONTROL: a key panel.proto lacks is seen
+	st["prefs"].(map[string]any)["no_such"] = true
+	if readWith(strict, projState(st), &panelv1.State{}) == nil {
+		t.Fatal("CONTROL: an unknown key passed")
+	}
+}
+
+func TestEachCallAnswersAlikeOverHTTPAndGRPC(t *testing.T) {
 	h, base, c := both(t, &Web{})
 	ctx := context.Background()
-	h.emit(map[string]any{"ev": "settings", "plugins": []any{"tuya"}}) // a sticky fact, in /api/state's facts
-	time.Sleep(100 * time.Millisecond)
+	overHTTP(t, "POST", base+"/api/screen", aScreen)
 
-	g, err := c.State(ctx)
+	g, err := c.GetState(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := overHTTP(t, "GET", base+"/api/state", nil); !reflect.DeepEqual(asJSON(g), want) {
-		t.Errorf("State:\n grpc %v\n http %v", asJSON(g), want)
+	want := &panelv1.State{}
+	typedStrict(t, "/api/state", projState(overHTTP(t, "GET", base+"/api/state", nil).(map[string]any)), want)
+	if !proto.Equal(g, want) {
+		t.Errorf("State:\n grpc %v\n http %v", g, want)
 	}
-	for name, call := range map[string]func(context.Context, ...grpc.CallOption) (*structpb.Value, error){
-		"/api/conversation": c.Conversation, "/api/recent": c.Recent,
-	} {
-		g, err := call(ctx)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if want := overHTTP(t, "GET", base+name, nil); !reflect.DeepEqual(asJSON(g), want) {
-			t.Errorf("%s:\n grpc %v\n http %v", name, asJSON(g), want)
-		}
+	sc := g.GetFacts().GetScreen()
+	if sc.GetRev() != 1 || sc.GetEpoch() < 1e12 || sc.GetGuests()["weather"].GetAt() != 1797839408024 || sc.GetOpenGuest() != "weather" {
+		t.Errorf("the screen, its integers as integers: %v", sc)
+	}
+	if a := sc.GetGuests()["weather"].GetArgs(); a["day"] != "today" || a["n"] != "3" || sc.GetStg().GetO()["videos"] != `[{"id":"x1"}]` {
+		t.Errorf("a tool's own values: %v %v", a, sc.GetStg().GetO())
+	}
+	if ch := g.GetChoices()["local"].GetValues(); len(ch) != 2 || ch[1] != "paradee" {
+		t.Errorf("choices: %v", g.GetChoices())
 	}
 
-	// an action: done once by each transport, alike, and the same answer (her status)
-	g, err = c.Do(ctx, &panelv1.Action{Action: "type", Arg: "hello"})
+	// an action: done once by each transport, alike; its answer her status
+	s, err := c.Do(ctx, &panelv1.Action{Action: "type", Arg: "hello"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := overHTTP(t, "POST", base+"/api/do", map[string]string{"action": "type", "arg": "hello"})
-	if !reflect.DeepEqual(asJSON(g), want) {
-		t.Errorf("Do:\n grpc %v\n http %v", asJSON(g), want)
+	ws := &panelv1.Status{}
+	typedStrict(t, "/api/do", overHTTP(t, "POST", base+"/api/do", map[string]string{"action": "type", "arg": "hello"}), ws)
+	if !proto.Equal(s, ws) || s.GetFloor() != "FREEs" {
+		t.Errorf("Do:\n grpc %v\n http %v", s, ws)
 	}
 	if h.done[0] != h.done[1] || h.done[0] != [2]string{"type", "hello"} {
 		t.Errorf("the actions done: %v", h.done)
 	}
 
-	// her prefs: the same patch, the same answer; a bad one refused alike, as JSON ({error}, her screens read it)
-	v, _ := structpb.NewValue(map[string]any{"voice": false})
-	g, err = c.Prefs(ctx, v)
+	// her prefs: a patch of the fields set; the same answer
+	p, err := c.SetPrefs(ctx, &panelv1.Prefs{Voice: proto.Bool(false)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := overHTTP(t, "POST", base+"/api/prefs", map[string]any{"voice": false}); !reflect.DeepEqual(asJSON(g), want) {
-		t.Errorf("Prefs:\n grpc %v\n http %v", asJSON(g), want)
-	}
-	bad, _ := structpb.NewValue(map[string]any{"no_such": 1})
-	g, err = c.Prefs(ctx, bad)
-	if err != nil {
-		t.Fatalf("a refused patch is her panel's {error}, not the call's: %v", err)
-	}
-	if e, _ := g.AsInterface().(map[string]any)["error"].(string); !strings.Contains(e, "no_such") {
-		t.Errorf("CONTROL: the bad patch's error: %v", g.AsInterface())
+	if p.GetVoice() || !p.GetMic() || h.Prefs().Voice {
+		t.Errorf("SetPrefs: %v, kept %v", p, h.Prefs())
 	}
 
-	// what a screen shows, kept by her panel: told over gRPC, read over HTTP
-	sc, _ := structpb.NewValue(map[string]any{"guests": map[string]any{}, "openGuest": "weather", "stg": nil})
-	if _, err := c.Screen(ctx, sc); err != nil {
-		t.Fatal(err)
+	// a screen's write over gRPC, read over HTTP: the card, the stage's options as values again, the revision a number
+	a, err := c.SetScreen(ctx, &panelv1.ScreenWrite{Rev: proto.Int64(1), OpenGuest: proto.String(""),
+		Stg: &panelv1.Stage{What: "photos", O: map[string]string{"album": "Trip", "n": "12", "urls": `["a","b"]`}}})
+	if err != nil || !a.GetOk() || a.GetRev() != 2 {
+		t.Fatalf("SetScreen: %v %v", a, err)
 	}
-	st := overHTTP(t, "GET", base+"/api/state", nil).(map[string]any)
-	if open := st["facts"].(map[string]any)["screen"].(map[string]any)["openGuest"]; open != "weather" {
-		t.Errorf("the screen told over gRPC, read over HTTP: %v", open)
+	rec := overHTTP(t, "GET", base+"/api/state", nil).(map[string]any)["facts"].(map[string]any)["screen"].(map[string]any)
+	o := rec["stg"].(map[string]any)["o"].(map[string]any)
+	if rec["openGuest"] != nil || rec["rev"] != 2.0 || o["album"] != "Trip" || o["n"] != 12.0 || len(o["urls"].([]any)) != 2 || rec["guests"] == nil {
+		t.Errorf("the screen written over gRPC, read over HTTP: %v", rec)
+	}
+	a, err = c.SetScreen(ctx, &panelv1.ScreenWrite{Rev: proto.Int64(1), OpenGuest: proto.String("music")}) // made before
+	if err != nil || a.GetOk() || a.GetError() == "" || a.GetScreen().GetRev() != 2 {
+		t.Errorf("a stale write: %v %v", a, err)
+	}
+	a, err = c.SetScreen(ctx, &panelv1.ScreenWrite{Stg: &panelv1.Stage{}}) // CONTROL: no rev, a stage with no what
+	if err != nil || !a.GetOk() || overHTTP(t, "GET", base+"/api/state", nil).(map[string]any)["facts"].(map[string]any)["screen"].(map[string]any)["stg"] != nil {
+		t.Errorf("no stage: %v %v", a, err)
 	}
 }
 
-func TestHerEventsComeOverGRPCAsOverHTTP(t *testing.T) {
+func TestHerConversationAndRecentComeTypedOverGRPC(t *testing.T) {
+	h, _, c := both(t, &Web{})
+	h.emit(map[string]any{"ev": "turn", "turn": 4, "text": "hello", "after_end_ms": 120})
+	h.emit(map[string]any{"ev": "reply_done", "said": "Hi.", "audio": true, "total_s": 1.5})
+	h.emit(map[string]any{"ev": "tool", "name": "web_search", "args": map[string]any{"q": "news", "n": 3}, "result": map[string]any{"status": "ok", "text": "Three."}})
+	h.emit(map[string]any{"ev": "persona", "artwork": "x"}) // recent, but not typed yet: HTTP only
+	var conv, recent *panelv1.Events
+	for i := 0; i < 100; i++ {
+		conv, _ = c.GetConversation(context.Background())
+		recent, _ = c.GetRecent(context.Background())
+		if len(conv.GetEvents()) == 2 && len(recent.GetEvents()) == 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	ev := conv.GetEvents()
+	if len(ev) != 2 || ev[0].GetTurn().GetText() != "hello" || ev[0].GetTurn().GetTurn() != 4 || ev[1].GetReplyDone().GetSaid() != "Hi." {
+		t.Fatalf("the conversation: %v", conv)
+	}
+	if r := recent.GetEvents(); len(r) != 1 || r[0].GetTool().GetArgs()["n"] != "3" || r[0].GetTool().GetResult().GetText() != "Three." {
+		t.Errorf("recent (persona not typed: left out): %v", recent)
+	}
+}
+
+func TestHerEventsComeTypedOverGRPC(t *testing.T) {
 	h, base, c := both(t, &Web{})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	evs, err := c.Events(ctx)
+	evs, err := c.Stream(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _ := http.NewRequestWithContext(ctx, "GET", base+"/api/events", nil)
-	res, err := http.DefaultClient.Do(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
 	first, err := evs.Recv()
-	if err != nil || first.Kind != "status" {
+	if err != nil || first.GetStatus().GetFloor() != "FREEs" {
 		t.Fatalf("first: %v %v", first, err)
 	}
-	for h.subscribers() < 3 { // her facts', the HTTP stream's, the gRPC stream's
+	for h.subscribers() < 2 { // her facts', the gRPC stream's
 		time.Sleep(10 * time.Millisecond)
 	}
-	h.emit(map[string]any{"ev": "kept_back", "x": 1}) // not shown to her pages: neither stream has it
-	h.emit(map[string]any{"ev": "turn", "text": "hi", "n": 2})
-
+	h.emit(map[string]any{"ev": "kept_back", "x": 1})             // not shown to her pages
+	h.emit(map[string]any{"ev": "persona", "artwork": "x"})       // shown, not typed yet: HTTP only
+	h.emit(map[string]any{"ev": "turn", "text": "hi", "turn": 2}) // typed
 	got, err := evs.Recv()
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || got.GetTurn().GetText() != "hi" || got.GetTurn().GetTurn() != 2 {
+		t.Fatalf("the first typed event: %v %v", got, err)
 	}
-	sse := bufio.NewScanner(res.Body)
-	var httpEv any
-	for sse.Scan() {
-		if d, ok := strings.CutPrefix(sse.Text(), "data: "); ok && strings.Contains(d, `"ev"`) {
-			json.Unmarshal([]byte(d), &httpEv)
-			break
-		}
-	}
-	if got.Kind != "ev" || !reflect.DeepEqual(asJSON(got.Data), httpEv) {
-		t.Errorf("the event:\n grpc %s %v\n http %v", got.Kind, asJSON(got.Data), httpEv)
-	}
-	if m, _ := httpEv.(map[string]any); m["ev"] != "turn" {
-		t.Errorf("CONTROL: the HTTP stream's first event: %v", httpEv)
+	overHTTP(t, "POST", base+"/api/screen", map[string]any{"openGuest": "x", "from": "p"})
+	got, err = evs.Recv()
+	if err != nil || got.GetScreen().GetOpenGuest() != "x" || got.GetScreen().GetRev() != 1 || got.GetScreen().GetFrom() != "p" {
+		t.Errorf("a screen write, told: %v %v", got, err)
 	}
 }
 
@@ -186,19 +225,46 @@ func TestGRPCAsksForHerPanelsTokenAsHTTPDoes(t *testing.T) {
 	tok := filepath.Join(dir, "token")
 	os.WriteFile(tok, []byte("invented-token-0123456789abcdef\n"), 0o600)
 	_, _, c := both(t, &Web{TokenFile: tok})
-	_, err := c.State(context.Background())
+	_, err := c.GetState(context.Background())
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("without her token: %v", err)
 	}
 	ctx := metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer invented-token-0123456789abcdef")
-	if _, err := c.State(ctx); err != nil {
+	if _, err := c.GetState(ctx); err != nil {
 		t.Fatalf("CONTROL: with her token: %v", err)
 	}
-	evs, err := c.Events(context.Background())
+	evs, err := c.Stream(context.Background())
 	if err == nil {
 		_, err = evs.Recv()
 	}
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("her events without her token: %v", err)
+	}
+}
+
+// A refusal of her panel's is the call's error: her {"error"} words with a 400 as InvalidArgument.
+func TestARefusalIsTheCallsError(t *testing.T) {
+	for code, want := range map[int]codes.Code{400: codes.InvalidArgument, 401: codes.Unauthenticated, 403: codes.PermissionDenied,
+		404: codes.NotFound, 500: codes.Unavailable} {
+		_, err := answer(code, []byte(`{"error":"no preference \"x\""}`))
+		if status.Code(err) != want {
+			t.Errorf("%d: %v", code, err)
+		}
+	}
+	if _, err := answer(400, []byte(`{"error":"no preference \"x\""}`)); status.Convert(err).Message() != `no preference "x"` {
+		t.Errorf("her words: %v", err)
+	}
+	if v, err := answer(409, []byte(`{"error":"stale","screen":{}}`)); err != nil || v == nil {
+		t.Errorf("a stale write is an answer: %v %v", v, err)
+	}
+}
+
+// A typed request goes to her panel as the JSON it takes: integers as numbers, a tool's values as values.
+func TestATypedRequestIsHerPanelsJSON(t *testing.T) {
+	b := screenBody(&panelv1.ScreenWrite{Rev: proto.Int64(1797839408024), Guests: map[string]*panelv1.Guest{
+		"w": {Kind: "info", At: 1797839408024, Args: map[string]string{"q": "news", "n": "3", "o": `{"a":1}`}}}})
+	j, _ := json.Marshal(b)
+	if string(j) != `{"guests":{"w":{"args":{"n":3,"o":{"a":1},"q":"news"},"at":1797839408024,"kind":"info"}},"rev":1797839408024}` {
+		t.Errorf("%s", j)
 	}
 }

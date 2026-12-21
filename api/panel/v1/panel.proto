@@ -1,13 +1,19 @@
-// panel.proto: her panel over gRPC (the qt-view design, step 1). The same calls and the same JSON as
-// her panel's HTTP (internal/plugins/web: /api/events, /api/state, /api/do, …), for a client that speaks gRPC (a car's
-// Qt/QML head unit, through QtGrpc). One presentation, two transports: each payload is exactly the JSON her panel's
-// HTTP answer carries, as a protobuf Value, so there is no second model to keep in step.
+// panel.proto: her panel over gRPC (the qt-view design, step 1), typed as the platform's own services are (the car's
+// applaunchd, agl-shell, KUKSA: gRPC with typed messages). The same calls as her panel's HTTP (internal/plugins/web:
+// /api/events, /api/state, /api/do, …), for a client that speaks gRPC (a car's Qt/QML head unit, through QtGrpc: typed
+// messages are QML value types there). One model, two encodings: each message is the schema of her panel's HTTP JSON,
+// its fields named by that JSON's keys (json_name), the HTTP routes and bodies unchanged. The adapter answers each call
+// through her panel's HTTP handler in the same process and reads its JSON into these messages; its tests read the
+// typed parts with unknown fields refused, so a key her panel sends that a message here lacks fails them.
 //
 // Both adapters are chosen when she is built: the HTTP one is always there (a browser can look at any build of hers,
 // which the tests use); this one only in a build with the tag grpc (go build -tags grpc), so a build without it
 // carries no gRPC. Both run at once on the same core (internal/plugin: each a plugin with the same Host).
 //
-// Not here: the audio (/api/audio, a WebSocket: a screen away from her), the debug and static files.
+// Not typed yet, so HTTP only: the guest tickets (/api/guest), the audio (/api/audio, a WebSocket), the debug and static
+// files; in her state's facts every sticky kind but screen (persona, surprises, settings, whatsapp, view, personas,
+// narration); in prefs bubble_points (her voice's distance calibration); and every event kind but those in Event.
+// Each comes when a viewer draws it.
 syntax = "proto3";
 
 package fsttm.panel.v1;
@@ -15,13 +21,107 @@ package fsttm.panel.v1;
 option go_package = "github.com/nina-ai-dev/fsttm-live/api/panel/v1;panelv1";
 
 import "google/protobuf/empty.proto";
-import "google/protobuf/struct.proto";
 
-// Event: one event of her panel's stream, as its HTTP stream (SSE) carries it: kind "ev" (data: her event, with its
-// own "ev" field: "turn", "said", "tool", "view", …) or "status" (data: her status).
-message Event {
-  string kind = 1;
-  google.protobuf.Value data = 2;
+// Status: her floor and attention, as /api/state's status and the stream's "status" events carry it.
+message Status {
+  string floor = 1;    // FREEu, FREEs, USER, SYSTEM, BOTHs, BOTHu
+  bool awake = 2;
+  bool hearing = 3;    // an utterance is open
+  bool replying = 4;   // a turn is out to her voice
+  bool speaking = 5;   // her sound is playing
+  bool mind = 6;       // her voice's session is connected
+  int32 pending = 7;   // notes waiting for the floor
+  bool heeding = 8;    // she attends: awake, or her name just heard
+  string ears = 9;     // what hears her name while she sleeps: "local", "cloud", "" (no microphone)
+}
+
+// Prefs: her preferences (/api/state's prefs; POST /api/prefs takes the fields a patch sets, and answers them all).
+message Prefs {
+  optional bool mic = 1;
+  optional bool voice = 2;
+  optional string voice_name = 3 [json_name = "voice_name"];
+  optional string local = 4;
+  optional string rhvoice = 5;
+  optional string paradee = 6;
+  optional string narration = 7;
+  optional bool wake_word = 8 [json_name = "wake_word"];
+  optional string language = 9;
+  optional bool noise_filter = 10 [json_name = "noise_filter"];
+  optional string mic_front = 11 [json_name = "mic_front"];
+  optional bool mic_dump = 12 [json_name = "mic_dump"];
+  optional double bubble = 13;
+  optional double bubble_slope = 14 [json_name = "bubble_slope"];
+  optional double bubble_offset = 15 [json_name = "bubble_offset"];
+}
+
+// Choices: what a preference may be (her state's choices: {"local": ["", "paradee"]} has them as a list each).
+message Choices {
+  repeated string values = 1;
+}
+
+// Facts: what a screen starting needs again (her state's facts). Typed so far: screen.
+message Facts {
+  Screen screen = 1;
+}
+
+message State {
+  Prefs prefs = 1;
+  Status status = 2;
+  map<string, Choices> choices = 3;
+  Facts facts = 4;
+}
+
+// Guest: a tool's card her screens show (a glyph on the edge, a card over her face, its page beside her).
+message Guest {
+  string kind = 1;    // "music", "timers", "info"
+  string scene = 2;   // its scene (her scenes: the frames behind it)
+  string title = 3;
+  string sub = 4;
+  string text = 5;    // its words
+  int64 at = 6;       // when it came (Unix ms)
+  bool asked = 7;     // her explanation's card, waiting for it
+  bool graph = 8;     // the weather's, with the forecast graph
+  string tool = 9;    // the tool that showed it: its page beside her
+  // args: the tool's own arguments, each a string or the JSON text of a value (a tool's own data, not her panel's)
+  map<string, string> args = 10;
+  string station = 11; // the radio's
+  int64 end = 12;      // a timer's end (Unix ms)
+  bool alarm = 13;
+}
+
+// Stage: what her stage shows (videos, photos, the weather). Written with no "what": no stage.
+message Stage {
+  string what = 1;
+  map<string, string> o = 2;  // its options (found videos, an album…), each a string or a value's JSON text
+  bool min = 3;               // docked to its glyph
+}
+
+// Screen: what her screens show, kept once by her panel (/api/state's facts.screen, and each "screen" event).
+message Screen {
+  int64 rev = 1;              // its revision; this run's (epoch)
+  int64 epoch = 2;            // when her panel started (Unix ms): a restart told from a change
+  int64 at = 3;               // its last write (Unix s)
+  string from = 4;            // who wrote it last ("": her core)
+  map<string, Guest> guests = 5;
+  string open_guest = 6;      // json openGuest: the card open ("": none)
+  Stage stg = 7;
+}
+
+// ScreenWrite: a write of what a screen shows (POST /api/screen): the fields set replace the record's, the others stay.
+message ScreenWrite {
+  optional int64 rev = 1;     // the revision it was made from: refused when not the last (ScreenAnswer.error)
+  optional string from = 2;
+  map<string, Guest> guests = 3;  // replaces them all when any is given
+  optional string open_guest = 4; // "": none open
+  optional Stage stg = 5;         // a Stage with no "what": none
+}
+
+// ScreenAnswer: {ok, rev}, or {error, screen} for a write from an older revision (the record as it is now).
+message ScreenAnswer {
+  bool ok = 1;
+  int64 rev = 2;
+  string error = 3;
+  Screen screen = 4;
 }
 
 // Action: what a screen did, as POST /api/do takes it: an action's name and its argument (a string; a value as JSON
@@ -31,16 +131,60 @@ message Action {
   string arg = 2;
 }
 
+message Turn {
+  int64 turn = 1;
+  string text = 2;    // the person's words (or her note's)
+  bool note = 3;      // a note of hers, not the person's words
+  string context = 4; // her internal note with it
+}
+
+message Reply {
+  string said = 1;
+  double total_s = 2 [json_name = "total_s"];
+}
+
+message ToolResult {
+  string status = 1;
+  string text = 2;
+}
+
+message Tool {
+  string name = 1;
+  map<string, string> args = 2; // each a string or a value's JSON text
+  ToolResult result = 3;
+}
+
+message Explanation {
+  string text = 1;
+}
+
+// Event: one event of her panel's stream (/api/events): her status, or one of her events her pages are shown, of the
+// kinds typed here (the rest stay on HTTP).
+message Event {
+  oneof kind {
+    Status status = 1;
+    Screen screen = 2;
+    Prefs prefs = 3;           // "prefs": her preferences changed
+    Turn turn = 4;
+    Reply reply_done = 5;      // her reply, said
+    Tool tool = 6;             // a tool she called, and its result
+    Explanation explanation = 7;
+  }
+}
+
+// Events: a list of her events (her conversation so far; what she did lately), of the kinds typed in Event.
+message Events {
+  repeated Event events = 1;
+}
+
 service Panel {
-  rpc Events(google.protobuf.Empty) returns (stream Event);                 // GET  /api/events
-  rpc State(google.protobuf.Empty) returns (google.protobuf.Value);          // GET  /api/state
-  rpc Conversation(google.protobuf.Empty) returns (google.protobuf.Value);   // GET  /api/conversation
-  rpc Recent(google.protobuf.Empty) returns (google.protobuf.Value);         // GET  /api/recent
-  rpc Do(Action) returns (google.protobuf.Value);                            // POST /api/do: her status, or {error}
-  rpc Prefs(google.protobuf.Value) returns (google.protobuf.Value);          // POST /api/prefs
-  // POST /api/screen: what a screen shows, the fields named replaced; {ok, rev}. Each write is told to every screen as an
-  // Event "screen" (the whole record: rev, epoch, at, from). A write naming the "rev" it was made from, when that is not
-  // the last, is answered {error, screen} (the record as it is now), not a failed call: check "error".
-  rpc Screen(google.protobuf.Value) returns (google.protobuf.Value);
-  rpc Guest(google.protobuf.Value) returns (google.protobuf.Value);          // POST /api/guest
+  rpc Stream(google.protobuf.Empty) returns (stream Event);   // GET  /api/events
+  rpc GetState(google.protobuf.Empty) returns (State);        // GET  /api/state
+  rpc GetConversation(google.protobuf.Empty) returns (Events); // GET  /api/conversation
+  rpc GetRecent(google.protobuf.Empty) returns (Events);      // GET  /api/recent
+  rpc Do(Action) returns (Status);                            // POST /api/do: refused, InvalidArgument with its words
+  rpc SetPrefs(Prefs) returns (Prefs);                        // POST /api/prefs: refused, InvalidArgument
+  // POST /api/screen. Each write is told to every screen as an Event screen. A write naming the rev it was made from,
+  // when that is not the last, is answered with error and the record as it is now, not a failed call: check error.
+  rpc SetScreen(ScreenWrite) returns (ScreenAnswer);
 }
