@@ -130,6 +130,10 @@ type Dialogue struct {
 	mu    sync.Mutex
 	prefs config.Prefs
 	muted atomic.Bool
+	// aside: another window of hers is in front (her Qt app's profiles, the user 2026-12-21: "one profile at a time from
+	// topmost window"): she hears nothing of this machine's microphone and says nothing aloud here, as with them off,
+	// but nothing of her preferences changes (the action "aside": on, off; not saved); a remote screen's own still hear
+	aside atomic.Bool
 	// a remote microphone and voice (her screen on a phone, through /api/audio): remoteMic, a terminal's or the home's
 	// is on (the room's capture is not heard)
 	remoteMic atomic.Bool
@@ -362,7 +366,7 @@ func (n *Dialogue) Run(ctx context.Context) error {
 		pre = 500 * time.Millisecond
 	}
 	ep := &audio.Endpointer{Mode: a.VADMode, On: 6, Hang: a.Hang, PreRoll: pre, BargeMargin: margin, MinLevel: a.MinLevel, BargeLevel: a.BargeLevel,
-		MaxUtt: a.MaxUtt, Muted: func() bool { return n.muted.Load() && !n.remoteMic.Load() }}
+		MaxUtt: a.MaxUtt, Muted: func() bool { return n.deaf() }}
 	epIn := frames
 	// the wake word hears every frame, utterance or not (not while the mic is off); where the person may switch it on,
 	// the tap is there from the start, and hears while it is on (setWake)
@@ -371,7 +375,7 @@ func (n *Dialogue) Run(ctx context.Context) error {
 		epIn = make(chan audio.Frame, 64)
 		go func(out chan<- audio.Frame) {
 			for f := range frames {
-				hearing := !n.muted.Load() || n.remoteMic.Load()
+				hearing := !n.deaf()
 				if s := n.stream(); s != nil && n.wakeHear.Load() && hearing {
 					s.Hear(f.PCM)
 				}
@@ -472,7 +476,7 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 	}
 	tts := localVoice(p)
 	n.Engine.Ctl <- func(e *dialog.Engine) {
-		e.SetSilent(!p.Voice && !n.spk.Remote()) // a remote listener hears her whatever the room's switch
+		e.SetSilent((!p.Voice || n.aside.Load()) && !n.spk.Remote()) // a remote listener hears her whatever the room's switch
 		e.SetKnob(knob)
 		e.SetLocal(tts)
 	}
@@ -499,13 +503,13 @@ func (n *Dialogue) Status() plugin.Status {
 	s := n.Engine.Status()
 	ears := "cloud"
 	switch {
-	case n.muted.Load() && !n.remoteMic.Load():
+	case n.deaf():
 		ears = ""
 	case n.wakeOn.Load() || n.earsLocal.Load():
 		ears = "local"
 	}
 	return plugin.Status{Floor: s.Floor, Awake: s.Awake, Hearing: s.Hearing, Replying: s.Replying,
-		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending, Heeding: s.Heeding, Ears: ears}
+		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending, Heeding: s.Heeding, Ears: ears, Aside: n.aside.Load()}
 }
 
 func (n *Dialogue) Subscribe() (<-chan map[string]any, func()) { return n.Ev.Subscribe() }
@@ -542,6 +546,12 @@ func (n *Dialogue) Do(action, arg string) error {
 			return err
 		}
 		e.Do(func(e *dialog.Engine) { e.Program(on) })
+	case "aside": // another window of hers in front, or this one again (not saved: her preferences unchanged)
+		on, err := onOff(arg, n.aside.Load())
+		if err != nil {
+			return err
+		}
+		n.setAside(on)
 	case "mic", "voice":
 		on, err := onOff(arg, action == "mic" && n.Prefs().Mic || action == "voice" && n.Prefs().Voice)
 		if err != nil {
@@ -945,13 +955,30 @@ func (n *Dialogue) HomeVoice(sink func([]byte)) {
 	}
 }
 
+// deaf: this machine's microphone not heard (switched off, or aside), and no remote screen's microphone in its place.
+func (n *Dialogue) deaf() bool { return (n.muted.Load() || n.aside.Load()) && !n.remoteMic.Load() }
+
+// setAside: aside or not; going aside, what she was hearing is let go (as the microphone switched off) and her voice
+// is silent here; back, her voice as her preference says.
+func (n *Dialogue) setAside(on bool) {
+	if n.aside.Swap(on) == on {
+		return
+	}
+	if on && n.Ears != nil && !n.remoteMic.Load() {
+		n.Ears.Close()
+	}
+	silent := (!n.Prefs().Voice || on) && !n.spk.Remote()
+	n.Engine.Ctl <- func(e *dialog.Engine) { e.SetSilent(silent) }
+	n.Ev.Ev("aside", map[string]any{"on": on})
+}
+
 func (n *Dialogue) voiceTo(sink func([]byte)) {
 	if (sink != nil) == n.spk.Remote() {
 		n.spk.SetRemote(sink) // a new listener in its place
 		return
 	}
 	n.spk.SetRemote(sink)
-	silent := !n.Prefs().Voice && sink == nil
+	silent := (!n.Prefs().Voice || n.aside.Load()) && sink == nil
 	n.Engine.Ctl <- func(e *dialog.Engine) { e.SetSilent(silent) }
 	n.Ev.Ev("remote", map[string]any{"voice": sink != nil})
 }

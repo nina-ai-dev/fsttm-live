@@ -30,6 +30,9 @@ type Status struct {
 	// goes to Google's transcription to catch it: the wake word off), "" (no microphone on). Her asleep screen says
 	// which (the maintainer, 2026-12-05: the cloud listening while she sleeps was never shown).
 	Ears string `json:"ears,omitempty"`
+	// Aside: another window of hers is in front (dialogue "aside"): she hears nothing of this machine and says nothing
+	// aloud here; her preferences unchanged
+	Aside bool `json:"aside,omitempty"`
 }
 
 // Actions a plugin may ask for (Do):
