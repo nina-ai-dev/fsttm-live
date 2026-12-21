@@ -606,3 +606,38 @@ func TestHerPanelOnARandomPortAndASocketSaysWhere(t *testing.T) {
 		t.Fatalf("typed: %v", p)
 	}
 }
+
+// Her account (her settings' account, her Google sign-in's) in her typed facts: none before, the account after; a
+// settings event with no account takes it away (signed out).
+func TestHerAccountInHerFacts(t *testing.T) {
+	h, _, c := both(t, &Web{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for h.subscribers() < 1 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	account := func() string {
+		st, err := c.GetState(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.GetFacts().GetAccount()
+	}
+	if a := account(); a != "" {
+		t.Fatalf("an account before any: %q", a)
+	}
+	h.emit(map[string]any{"ev": "settings", "account": "someone@example.org"})
+	for account() != "someone@example.org" {
+		if ctx.Err() != nil {
+			t.Fatal("her account never in her facts")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	h.emit(map[string]any{"ev": "settings"})
+	for account() != "" {
+		if ctx.Err() != nil {
+			t.Fatal("her account kept after a settings event without it")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

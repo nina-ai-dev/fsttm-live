@@ -422,6 +422,7 @@ type Facts struct {
 	Screen        *Screen                `protobuf:"bytes,1,opt,name=screen,proto3" json:"screen,omitempty"`
 	Plugins       []*Plugin              `protobuf:"bytes,2,rep,name=plugins,proto3" json:"plugins,omitempty"` // her settings' plugins (facts.settings.plugins), what a view needs of each
 	Panel         *Endpoints             `protobuf:"bytes,3,opt,name=panel,proto3" json:"panel,omitempty"`     // where her panel is reached, as bound: her settings show it (a random port, a socket)
+	Account       string                 `protobuf:"bytes,4,opt,name=account,proto3" json:"account,omitempty"` // the account she is signed in with (her settings' account; "" none): a profile's name
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -475,6 +476,13 @@ func (x *Facts) GetPanel() *Endpoints {
 		return x.Panel
 	}
 	return nil
+}
+
+func (x *Facts) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
 }
 
 // Endpoints: her panel's addresses as bound: web "host:port" (port 0 asked: the one picked) or "unix:///path"; grpc
@@ -3423,11 +3431,12 @@ const file_panel_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value\"3\n" +
 	"\aChoices\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
-	"\x06values\x18\x02 \x03(\tR\x06values\"\x9a\x01\n" +
+	"\x06values\x18\x02 \x03(\tR\x06values\"\xb4\x01\n" +
 	"\x05Facts\x12.\n" +
 	"\x06screen\x18\x01 \x01(\v2\x16.fsttm.panel.v1.ScreenR\x06screen\x120\n" +
 	"\aplugins\x18\x02 \x03(\v2\x16.fsttm.panel.v1.PluginR\aplugins\x12/\n" +
-	"\x05panel\x18\x03 \x01(\v2\x19.fsttm.panel.v1.EndpointsR\x05panel\"1\n" +
+	"\x05panel\x18\x03 \x01(\v2\x19.fsttm.panel.v1.EndpointsR\x05panel\x12\x18\n" +
+	"\aaccount\x18\x04 \x01(\tR\aaccount\"1\n" +
 	"\tEndpoints\x12\x10\n" +
 	"\x03web\x18\x01 \x01(\tR\x03web\x12\x12\n" +
 	"\x04grpc\x18\x02 \x01(\tR\x04grpc\"F\n" +

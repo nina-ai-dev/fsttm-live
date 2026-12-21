@@ -175,8 +175,13 @@ func projState(m map[string]any) map[string]any {
 		if f["panel"] != nil {
 			facts["panel"] = f["panel"]
 		}
-		if st, ok := f["settings"].(map[string]any); ok && st["plugins"] != nil {
-			facts["plugins"] = projPlugins(st["plugins"])
+		if st, ok := f["settings"].(map[string]any); ok {
+			if st["plugins"] != nil {
+				facts["plugins"] = projPlugins(st["plugins"])
+			}
+			if a, ok := st["account"].(string); ok && a != "" {
+				facts["account"] = a
+			}
 		}
 	}
 	m["facts"] = facts

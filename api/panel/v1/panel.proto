@@ -76,6 +76,7 @@ message Facts {
   Screen screen = 1;
   repeated Plugin plugins = 2;   // her settings' plugins (facts.settings.plugins), what a view needs of each
   Endpoints panel = 3;           // where her panel is reached, as bound: her settings show it (a random port, a socket)
+  string account = 4;            // the account she is signed in with (her settings' account; "" none): a profile's name
 }
 
 // Endpoints: her panel's addresses as bound: web "host:port" (port 0 asked: the one picked) or "unix:///path"; grpc
