@@ -263,12 +263,16 @@ func typedEvent(e map[string]any) *panelv1.Event {
 		if read(project(body, x.ProtoReflect().Descriptor()), x) == nil {
 			return &panelv1.Event{Kind: &panelv1.Event_UiCard{UiCard: &panelv1.PluginCard{Plugin: name, Card: x}}}
 		}
-	case "settings": // her settings: typed, its plugins (the rest HTTP only)
+	case "settings": // her settings: typed, its plugins and account (the rest HTTP only)
 		if body["plugins"] == nil {
 			return nil
 		}
 		x := &panelv1.Plugins{}
-		if read(map[string]any{"plugins": projPlugins(body["plugins"])}, x) == nil {
+		typed := map[string]any{"plugins": projPlugins(body["plugins"])}
+		if a, ok := body["account"].(string); ok && a != "" {
+			typed["account"] = a
+		}
+		if read(typed, x) == nil {
 			return &panelv1.Event{Kind: &panelv1.Event_Plugins{Plugins: x}}
 		}
 	case "explanation":

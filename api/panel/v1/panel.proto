@@ -95,8 +95,11 @@ message Plugin {
   repeated string data = 3;
 }
 
+// Plugins: her settings event's typed part: her plugins, and the account she is signed in with ("" none), as her
+// State's facts have them: a sign-in after a client read her state reaches it here
 message Plugins {
   repeated Plugin plugins = 1;
+  string account = 2;
 }
 
 message State {

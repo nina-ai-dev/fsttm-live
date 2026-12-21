@@ -460,6 +460,11 @@ func TestHerPluginsComeTyped(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	// signed in after the client read her state: the account comes with her plugins
+	h.emit(map[string]any{"ev": "settings", "account": "someone@example.org", "plugins": []any{map[string]any{"name": "host", "title": "This machine"}}})
+	if got, _ := evs.Recv(); got.GetPlugins().GetAccount() != "someone@example.org" || len(got.GetPlugins().GetPlugins()) != 1 {
+		t.Errorf("her account with her plugins: %v", got)
+	}
 	h.emit(map[string]any{"ev": "settings", "dnd": map[string]any{"on": true}}) // no plugins: not typed, nothing sent
 	h.emit(map[string]any{"ev": "explanation", "text": "next"})
 	if got, _ := evs.Recv(); got.GetExplanation().GetText() != "next" {

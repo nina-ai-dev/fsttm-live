@@ -609,9 +609,12 @@ func (x *Plugin) GetData() []string {
 	return nil
 }
 
+// Plugins: her settings event's typed part: her plugins, and the account she is signed in with ("" none), as her
+// State's facts have them: a sign-in after a client read her state reaches it here
 type Plugins struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Plugins       []*Plugin              `protobuf:"bytes,1,rep,name=plugins,proto3" json:"plugins,omitempty"`
+	Account       string                 `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -651,6 +654,13 @@ func (x *Plugins) GetPlugins() []*Plugin {
 		return x.Plugins
 	}
 	return nil
+}
+
+func (x *Plugins) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
 }
 
 type State struct {
@@ -3515,9 +3525,10 @@ const file_panel_proto_rawDesc = "" +
 	"\x06Plugin\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
-	"\x04data\x18\x03 \x03(\tR\x04data\";\n" +
+	"\x04data\x18\x03 \x03(\tR\x04data\"U\n" +
 	"\aPlugins\x120\n" +
-	"\aplugins\x18\x01 \x03(\v2\x16.fsttm.panel.v1.PluginR\aplugins\"\xc4\x01\n" +
+	"\aplugins\x18\x01 \x03(\v2\x16.fsttm.panel.v1.PluginR\aplugins\x12\x18\n" +
+	"\aaccount\x18\x02 \x01(\tR\aaccount\"\xc4\x01\n" +
 	"\x05State\x12+\n" +
 	"\x05prefs\x18\x01 \x01(\v2\x15.fsttm.panel.v1.PrefsR\x05prefs\x12.\n" +
 	"\x06status\x18\x02 \x01(\v2\x16.fsttm.panel.v1.StatusR\x06status\x121\n" +
