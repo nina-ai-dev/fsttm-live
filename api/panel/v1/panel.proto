@@ -142,6 +142,7 @@ message ScreenWrite {
   optional Stage stg = 5;         // a Stage with no "what": none
   repeated Guest put = 6;         // guests set by key against the record as it is (the others kept)
   repeated string drop = 7;       // guests taken away by key (an open one closed with it)
+  optional string open_was = 8;   // the open card this write saw ("" none): its open_guest applies only when the record's is still that one
 }
 
 // ScreenAnswer: {ok, rev}, or {error, screen} for a write from an older revision (the record as it is now).

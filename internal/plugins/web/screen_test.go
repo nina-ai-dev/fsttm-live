@@ -172,3 +172,23 @@ func TestAPutAndADropKeepTheOtherGuests(t *testing.T) {
 		t.Errorf("the open card dropped stays open: %v", rec)
 	}
 }
+
+// A write's open card with the one it saw (openWas): taken when the record's is still that one; kept when another
+// opened it meanwhile (her core opened a tool's card while a person docked the one before).
+func TestAnOpenCardChangesOnlyFromTheOneSeen(t *testing.T) {
+	w := &Web{}
+	w.writeScreen(map[string]any{"openGuest": "music"})
+	w.writeScreen(map[string]any{"openGuest": "info"}) // her core opens another
+	rec, _ := w.writeScreen(map[string]any{"openGuest": nil, "openWas": "music"})
+	if rec["openGuest"] != "info" || rec["openWas"] != nil {
+		t.Fatalf("a dock of the radio closed her core's card: %v", rec)
+	}
+	rec, _ = w.writeScreen(map[string]any{"openGuest": nil, "openWas": "info"})
+	if rec["openGuest"] != nil {
+		t.Fatalf("the card seen open was not closed: %v", rec)
+	}
+	rec, _ = w.writeScreen(map[string]any{"openGuest": "music", "openWas": nil}) // none seen open, none open: taken
+	if rec["openGuest"] != "music" {
+		t.Errorf("%v", rec)
+	}
+}

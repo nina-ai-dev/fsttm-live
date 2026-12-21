@@ -957,6 +957,7 @@ type ScreenWrite struct {
 	Stg           *Stage                 `protobuf:"bytes,5,opt,name=stg,proto3,oneof" json:"stg,omitempty"`                              // a Stage with no "what": none
 	Put           []*Guest               `protobuf:"bytes,6,rep,name=put,proto3" json:"put,omitempty"`                                    // guests set by key against the record as it is (the others kept)
 	Drop          []string               `protobuf:"bytes,7,rep,name=drop,proto3" json:"drop,omitempty"`                                  // guests taken away by key (an open one closed with it)
+	OpenWas       *string                `protobuf:"bytes,8,opt,name=open_was,json=openWas,proto3,oneof" json:"open_was,omitempty"`       // the open card this write saw ("" none): its open_guest applies only when the record's is still that one
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1038,6 +1039,13 @@ func (x *ScreenWrite) GetDrop() []string {
 		return x.Drop
 	}
 	return nil
+}
+
+func (x *ScreenWrite) GetOpenWas() string {
+	if x != nil && x.OpenWas != nil {
+		return *x.OpenWas
+	}
+	return ""
 }
 
 // ScreenAnswer: {ok, rev}, or {error, screen} for a write from an older revision (the record as it is now).
@@ -3396,7 +3404,7 @@ const file_panel_proto_rawDesc = "" +
 	"\x06guests\x18\x05 \x03(\v2\x15.fsttm.panel.v1.GuestR\x06guests\x12\x1d\n" +
 	"\n" +
 	"open_guest\x18\x06 \x01(\tR\topenGuest\x12'\n" +
-	"\x03stg\x18\a \x01(\v2\x15.fsttm.panel.v1.StageR\x03stg\"\xa3\x02\n" +
+	"\x03stg\x18\a \x01(\v2\x15.fsttm.panel.v1.StageR\x03stg\"\xd0\x02\n" +
 	"\vScreenWrite\x12\x15\n" +
 	"\x03rev\x18\x01 \x01(\x03H\x00R\x03rev\x88\x01\x01\x12\x17\n" +
 	"\x04from\x18\x02 \x01(\tH\x01R\x04from\x88\x01\x01\x12-\n" +
@@ -3405,11 +3413,13 @@ const file_panel_proto_rawDesc = "" +
 	"open_guest\x18\x04 \x01(\tH\x02R\topenGuest\x88\x01\x01\x12,\n" +
 	"\x03stg\x18\x05 \x01(\v2\x15.fsttm.panel.v1.StageH\x03R\x03stg\x88\x01\x01\x12'\n" +
 	"\x03put\x18\x06 \x03(\v2\x15.fsttm.panel.v1.GuestR\x03put\x12\x12\n" +
-	"\x04drop\x18\a \x03(\tR\x04dropB\x06\n" +
+	"\x04drop\x18\a \x03(\tR\x04drop\x12\x1e\n" +
+	"\bopen_was\x18\b \x01(\tH\x04R\aopenWas\x88\x01\x01B\x06\n" +
 	"\x04_revB\a\n" +
 	"\x05_fromB\r\n" +
 	"\v_open_guestB\x06\n" +
-	"\x04_stg\"v\n" +
+	"\x04_stgB\v\n" +
+	"\t_open_was\"v\n" +
 	"\fScreenAnswer\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x10\n" +
 	"\x03rev\x18\x02 \x01(\x03R\x03rev\x12\x14\n" +

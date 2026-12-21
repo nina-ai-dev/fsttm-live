@@ -187,7 +187,8 @@ func (w *Web) setScreen(rw http.ResponseWriter, r *http.Request) {
 // (false), so a screen that missed a change does not undo it. With no "rev" a write is taken (her web screens: the last
 // write is the record). The revisions are this run's: "epoch" (when her panel started) tells a restart from a change.
 // Her core writes it too: a host event "screen_set" with the fields it sets. A write may also name guests by key
-// against the record as it is: "put" ({key: guest}) and "drop" ([key]), applied after its other fields.
+// against the record as it is: "put" ({key: guest}) and "drop" ([key]), applied after its other fields; and its open
+// card with "openWas" (the open card it saw: its openGuest applies only when the record's is still that one).
 func (w *Web) writeScreen(v map[string]any) (map[string]any, bool) {
 	w.scrMu.Lock()
 	defer w.scrMu.Unlock()
@@ -209,8 +210,12 @@ func (w *Web) writeScreen(v map[string]any) (map[string]any, bool) {
 			rec[k] = x
 		}
 	}
+	was, cas := v["openWas"]
 	for k, x := range v {
-		if k != "put" && k != "drop" {
+		switch {
+		case k == "put" || k == "drop" || k == "openWas":
+		case k == "openGuest" && cas && !sameOpen(w.screen["openGuest"], was): // the open card changed since this write's view: kept
+		default:
 			rec[k] = x
 		}
 	}
@@ -223,6 +228,13 @@ func (w *Web) writeScreen(v map[string]any) (map[string]any, bool) {
 		h.Log("screen", rec)
 	}
 	return rec, true
+}
+
+// sameOpen: the record's open card is the one a write saw (openWas; none: null or "").
+func sameOpen(cur, was any) bool {
+	c, _ := cur.(string)
+	w, _ := was.(string)
+	return c == w
 }
 
 // putDrop: a write's guests by key, against the record as it is (her core's: a tool's card put, one gone; no need to
