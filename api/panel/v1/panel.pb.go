@@ -56,6 +56,7 @@ type Status struct {
 	Pending       int32                  `protobuf:"varint,7,opt,name=pending,proto3" json:"pending,omitempty"`   // notes waiting for the floor
 	Heeding       bool                   `protobuf:"varint,8,opt,name=heeding,proto3" json:"heeding,omitempty"`   // she attends: awake, or her name just heard
 	Ears          string                 `protobuf:"bytes,9,opt,name=ears,proto3" json:"ears,omitempty"`          // what hears her name while she sleeps: "local", "cloud", "" (no microphone)
+	Aside         bool                   `protobuf:"varint,10,opt,name=aside,proto3" json:"aside,omitempty"`      // another window of hers in front: she neither hears nor speaks here (not saved)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -151,6 +152,13 @@ func (x *Status) GetEars() string {
 		return x.Ears
 	}
 	return ""
+}
+
+func (x *Status) GetAside() bool {
+	if x != nil {
+		return x.Aside
+	}
+	return false
 }
 
 // Prefs: her preferences (/api/state's prefs; POST /api/prefs takes the fields a patch sets, and answers them all).
@@ -3375,7 +3383,7 @@ var File_panel_proto protoreflect.FileDescriptor
 
 const file_panel_proto_rawDesc = "" +
 	"\n" +
-	"\vpanel.proto\x12\x0efsttm.panel.v1\x1a\x1bgoogle/protobuf/empty.proto\"\xe2\x01\n" +
+	"\vpanel.proto\x12\x0efsttm.panel.v1\x1a\x1bgoogle/protobuf/empty.proto\"\xf8\x01\n" +
 	"\x06Status\x12\x14\n" +
 	"\x05floor\x18\x01 \x01(\tR\x05floor\x12\x14\n" +
 	"\x05awake\x18\x02 \x01(\bR\x05awake\x12\x18\n" +
@@ -3385,7 +3393,9 @@ const file_panel_proto_rawDesc = "" +
 	"\x04mind\x18\x06 \x01(\bR\x04mind\x12\x18\n" +
 	"\apending\x18\a \x01(\x05R\apending\x12\x18\n" +
 	"\aheeding\x18\b \x01(\bR\aheeding\x12\x12\n" +
-	"\x04ears\x18\t \x01(\tR\x04ears\"\xc2\x05\n" +
+	"\x04ears\x18\t \x01(\tR\x04ears\x12\x14\n" +
+	"\x05aside\x18\n" +
+	" \x01(\bR\x05aside\"\xc2\x05\n" +
 	"\x05Prefs\x12\x15\n" +
 	"\x03mic\x18\x01 \x01(\bH\x00R\x03mic\x88\x01\x01\x12\x19\n" +
 	"\x05voice\x18\x02 \x01(\bH\x01R\x05voice\x88\x01\x01\x12#\n" +

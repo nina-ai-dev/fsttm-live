@@ -38,6 +38,7 @@ message Status {
   int32 pending = 7;   // notes waiting for the floor
   bool heeding = 8;    // she attends: awake, or her name just heard
   string ears = 9;     // what hears her name while she sleeps: "local", "cloud", "" (no microphone)
+  bool aside = 10;     // another window of hers in front: she neither hears nor speaks here (not saved)
 }
 
 // Prefs: her preferences (/api/state's prefs; POST /api/prefs takes the fields a patch sets, and answers them all).

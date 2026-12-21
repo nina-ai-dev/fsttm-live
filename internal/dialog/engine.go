@@ -1907,6 +1907,9 @@ func (e *Engine) SetSilent(on bool) {
 	e.cfg.Silent = on
 }
 
+// Silent: her voice kept from the room (SetSilent). In the dialog's goroutine.
+func (e *Engine) Silent() bool { return e.cfg.Silent }
+
 func (e *Engine) SetKnob(l Level) { e.cfg.Knob = l }
 
 // SetLocal switches the voice between the mind's audio (tts nil) and a local TTS.
