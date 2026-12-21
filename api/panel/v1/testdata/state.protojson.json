@@ -1,0 +1,105 @@
+{
+  "choices": [
+    {
+      "key": "local",
+      "values": [
+        "",
+        "paradee"
+      ]
+    },
+    {
+      "key": "narration",
+      "values": [
+        "off",
+        "important",
+        "all"
+      ]
+    }
+  ],
+  "facts": {
+    "plugins": [
+      {
+        "data": [
+          "settings"
+        ],
+        "name": "host",
+        "title": "This machine"
+      },
+      {
+        "name": "tuya",
+        "title": "Tuya"
+      }
+    ],
+    "screen": {
+      "from": "page-a",
+      "guests": [
+        {
+          "at": "1797839408001",
+          "key": "music",
+          "kind": "music",
+          "scene": "music",
+          "station": "Test FM",
+          "sub": "ask",
+          "title": "Music"
+        },
+        {
+          "at": "1797839408000",
+          "end": "1797839700000",
+          "key": "timers",
+          "kind": "timers",
+          "scene": "timers",
+          "sub": "tea",
+          "title": "Timer"
+        },
+        {
+          "args": [
+            {
+              "key": "day",
+              "value": "today"
+            },
+            {
+              "key": "n",
+              "value": "3"
+            }
+          ],
+          "at": "1797839408024",
+          "graph": true,
+          "key": "weather",
+          "kind": "info",
+          "scene": "weather",
+          "text": "Sunny.",
+          "title": "Weather",
+          "tool": "home_weather"
+        }
+      ],
+      "openGuest": "weather",
+      "stg": {
+        "min": true,
+        "o": [
+          {
+            "key": "title",
+            "value": "Cats"
+          },
+          {
+            "key": "videos",
+            "value": "[{\"id\":\"x1\"}]"
+          }
+        ],
+        "what": "videos"
+      }
+    }
+  },
+  "prefs": {
+    "local": "",
+    "mic": true,
+    "narration": "important",
+    "voice": true,
+    "voice_name": "Zephyr"
+  },
+  "status": {
+    "awake": true,
+    "ears": "local",
+    "floor": "FREEs",
+    "mind": true
+  }
+}

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -511,5 +513,66 @@ func TestABridgeServesAnotherPanelsHTTP(t *testing.T) {
 	}
 	if st, _ := own.GetState(ctx); st.GetFacts().GetScreen().GetOpenGuest() != "music" {
 		t.Errorf("the write was not kept by the panel behind: %v", st.GetFacts().GetScreen())
+	}
+}
+
+// A plugin's event with only qr and text (or none: its end) is a code to show; any other field: not typed.
+func TestAPluginsCodeIsTyped(t *testing.T) {
+	e := typedEvent(map[string]any{"ev": "plugin", "plugin": "host", "event": "host_pairing", "qr": "data:image/png;base64,UVI=", "text": "pair:x", "t": 1})
+	if c := e.GetCode(); c.GetPlugin() != "host" || c.GetEvent() != "host_pairing" || c.GetText() != "pair:x" || c.GetQr() == "" {
+		t.Errorf("%v", e)
+	}
+	if c := typedEvent(map[string]any{"ev": "plugin", "plugin": "host", "event": "host_pairing"}).GetCode(); c == nil || c.GetText() != "" {
+		t.Errorf("its end: %v", c)
+	}
+	if e := typedEvent(map[string]any{"ev": "plugin", "plugin": "host", "event": "host_state", "celsius": 50}); e != nil {
+		t.Errorf("a state typed as a code: %v", e)
+	}
+}
+
+// Her JSON's fixtures as panel.v1's protojson (api/panel/v1/testdata, UPDATE=1 writes them): what a client reading
+// protojson (a Qt view's port) gets for the same data, through the same projection. Keys sorted, two-space indent.
+func TestProtojsonFixtures(t *testing.T) {
+	var card map[string]any // its words without a product's name (TestNoProductWords reads the fixtures): the shape is the point
+	json.Unmarshal([]byte(strings.NewReplacer("Nina Pocket", "its app", "this place: nina", "this place: home").Replace(aPluginCard)), &card)
+	ce := map[string]any{"ev": "plugin", "plugin": "host", "event": "ui_card"}
+	maps.Copy(ce, card)
+	sc := &panelv1.Screen{}
+	typedStrict(t, "a screen", projScreen(aScreen), sc)
+	st := &panelv1.State{}
+	typedStrict(t, "a state", projState(map[string]any{
+		"prefs": map[string]any{"mic": true, "voice": true, "voice_name": "Zephyr", "local": "", "narration": "important", "bubble_points": []any{}},
+		"status": map[string]any{"floor": "FREEs", "awake": true, "mind": true, "ears": "local"},
+		"choices": map[string]any{"local": []any{"", "paradee"}, "narration": []any{"off", "important", "all"}},
+		"facts": map[string]any{"screen": aScreen, "settings": map[string]any{"plugins": []any{
+			map[string]any{"name": "host", "title": "This machine", "cards": map[string]any{"data": []any{"settings"}}},
+			map[string]any{"name": "tuya", "title": "Tuya", "cards": map[string]any{}}}}},
+	}), st)
+	evs := &panelv1.Events{Events: []*panelv1.Event{
+		typedEvent(ce),
+		typedEvent(map[string]any{"ev": "plugin", "plugin": "host", "event": "host_pairing", "qr": "data:image/png;base64,UVI=", "text": "pair:x"}),
+		typedEvent(map[string]any{"ev": "tool", "name": "web_search", "args": map[string]any{"q": "news", "n": 3}, "result": map[string]any{"status": "ok", "text": "Three."}}),
+		typedEvent(map[string]any{"ev": "screen", "guests": map[string]any{"weather": map[string]any{"kind": "info", "scene": "weather", "at": 1797839408024}}, "openGuest": "weather", "rev": 3, "epoch": 1797839400000, "at": 1797839408}),
+	}}
+	for _, f := range []struct {
+		name string
+		m    proto.Message
+	}{{"host-card", evs.Events[0]}, {"ascreen", sc}, {"state", st}, {"events", evs}} {
+		b, err := protojson.Marshal(f.m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v any
+		json.Unmarshal(b, &v)
+		got, _ := json.MarshalIndent(v, "", "  ")
+		got = append(got, '\n')
+		path := filepath.Join("..", "..", "..", "api", "panel", "v1", "testdata", f.name+".protojson.json")
+		if os.Getenv("UPDATE") != "" {
+			os.MkdirAll(filepath.Dir(path), 0o755)
+			os.WriteFile(path, got, 0o644)
+		}
+		if want, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("%s changed (UPDATE=1 to keep it):\n%s", f.name, got)
+		}
 	}
 }

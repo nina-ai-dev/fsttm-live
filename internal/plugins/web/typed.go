@@ -229,11 +229,21 @@ func typedEvent(e map[string]any) *panelv1.Event {
 		if read(project(body, x.ProtoReflect().Descriptor()), x) == nil {
 			return &panelv1.Event{Kind: &panelv1.Event_Tool{Tool: x}}
 		}
-	case "plugin": // a plugin's event: typed when it is its card ("ui_card", step 5)
-		if e["event"] != "ui_card" {
-			return nil
-		}
+	case "plugin": // a plugin's event: typed when it is its card ("ui_card", step 5), or a code (only qr and text)
 		name, _ := e["plugin"].(string)
+		if e["event"] != "ui_card" {
+			kind, _ := e["event"].(string)
+			delete(body, "plugin")
+			delete(body, "event")
+			for k := range body {
+				if k != "qr" && k != "text" {
+					return nil
+				}
+			}
+			qr, _ := body["qr"].(string)
+			text, _ := body["text"].(string)
+			return &panelv1.Event{Kind: &panelv1.Event_Code{Code: &panelv1.PluginCode{Plugin: name, Event: kind, Qr: qr, Text: text}}}
+		}
 		delete(body, "plugin")
 		delete(body, "event")
 		x := &panelv1.Card{}

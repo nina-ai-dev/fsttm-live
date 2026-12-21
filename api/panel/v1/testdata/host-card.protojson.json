@@ -1,0 +1,248 @@
+{
+  "uiCard": {
+    "card": {
+      "content": [
+        {
+          "row": {
+            "items": [
+              {
+                "toggle": {
+                  "name": "supervise",
+                  "on": true
+                }
+              },
+              {
+                "text": {
+                  "text": "watch its temperature: for a machine with no protection of its own (a Raspberry Pi); a PC or laptop protects itself"
+                }
+              }
+            ],
+            "label": "Supervise"
+          }
+        },
+        {
+          "row": {
+            "items": [
+              {
+                "field": {
+                  "max": 120,
+                  "min": 30,
+                  "name": "limit",
+                  "step": 0.5,
+                  "type": "number",
+                  "value": "75"
+                }
+              },
+              {
+                "text": {
+                  "text": "°C: she says so (a Raspberry Pi 4 slows itself down at 80)"
+                }
+              }
+            ],
+            "label": "Warn at"
+          }
+        },
+        {
+          "row": {
+            "items": [
+              {
+                "field": {
+                  "max": 120,
+                  "min": 30,
+                  "name": "stop",
+                  "step": 0.5,
+                  "type": "number",
+                  "value": "85"
+                }
+              },
+              {
+                "text": {
+                  "text": "°C: the machine's guard stops her (above the warning)"
+                }
+              }
+            ],
+            "label": "Stop at"
+          }
+        },
+        {
+          "row": {
+            "items": [
+              {
+                "field": {
+                  "max": 86400,
+                  "min": 5,
+                  "name": "every",
+                  "step": 1,
+                  "type": "number",
+                  "value": "30"
+                }
+              },
+              {
+                "text": {
+                  "text": "seconds between readings"
+                }
+              }
+            ],
+            "label": "Every"
+          }
+        },
+        {
+          "row": {
+            "items": [
+              {
+                "field": {
+                  "name": "zone",
+                  "options": [
+                    {
+                      "text": "the warmest"
+                    },
+                    {
+                      "text": "coretemp Package id 0",
+                      "value": "coretemp Package id 0"
+                    },
+                    {
+                      "text": "acpitz",
+                      "value": "acpitz"
+                    },
+                    {
+                      "text": "nvme Composite",
+                      "value": "nvme Composite"
+                    }
+                  ],
+                  "type": "select"
+                }
+              }
+            ],
+            "label": "Sensor"
+          }
+        },
+        {
+          "row": {
+            "items": [
+              {
+                "button": {
+                  "act": {
+                    "path": "/ui/settings"
+                  },
+                  "text": "Save"
+                }
+              },
+              {
+                "button": {
+                  "act": {
+                    "path": "/ui/read"
+                  },
+                  "ghost": true,
+                  "text": "Read now"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "heading": {
+            "text": "Its sensors"
+          }
+        },
+        {
+          "list": {
+            "items": [
+              {
+                "mark": "chosen",
+                "text": "72.5 °C",
+                "what": "coretemp Package id 0"
+              },
+              {
+                "text": "48.0 °C",
+                "what": "acpitz"
+              },
+              {
+                "text": "39.9 °C",
+                "what": "nvme Composite"
+              }
+            ]
+          }
+        },
+        {
+          "heading": {
+            "text": "The owner's phone"
+          }
+        },
+        {
+          "note": {
+            "text": "A phone with its app paired here is this place's owner: while it is near, her rules may take its owner's presence as their approval. Pair it here, then scan the code with its app."
+          }
+        },
+        {
+          "list": {
+            "items": [
+              {
+                "button": {
+                  "act": {
+                    "args": [
+                      {
+                        "key": "name",
+                        "value": "Ana's phone"
+                      }
+                    ],
+                    "path": "/ui/unpair"
+                  },
+                  "ghost": true,
+                  "text": "Remove"
+                },
+                "text": "not heard yet",
+                "what": "Ana's phone"
+              }
+            ]
+          }
+        },
+        {
+          "row": {
+            "items": [
+              {
+                "field": {
+                  "max_length": 40,
+                  "name": "name",
+                  "placeholder": "whose phone",
+                  "type": "text"
+                }
+              },
+              {
+                "button": {
+                  "act": {
+                    "path": "/ui/pair"
+                  },
+                  "text": "Pair"
+                }
+              }
+            ],
+            "label": "Phone"
+          }
+        },
+        {
+          "code": {
+            "event": "host_pairing"
+          }
+        },
+        {
+          "button": {
+            "act": {
+              "path": "/ui/paired"
+            },
+            "text": "Done"
+          }
+        },
+        {
+          "note": {
+            "text": "near: heard at -75 dBm or stronger · this place: home"
+          }
+        }
+      ],
+      "icon": "mdi:thermometer",
+      "scene": "weather",
+      "sub": "72.5 °C (coretemp Package id 0), warns at 75 °C, stops at 85 °C",
+      "title": "This machine"
+    },
+    "plugin": "host"
+  }
+}

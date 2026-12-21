@@ -1,0 +1,58 @@
+{
+  "from": "page-a",
+  "guests": [
+    {
+      "at": "1797839408001",
+      "key": "music",
+      "kind": "music",
+      "scene": "music",
+      "station": "Test FM",
+      "sub": "ask",
+      "title": "Music"
+    },
+    {
+      "at": "1797839408000",
+      "end": "1797839700000",
+      "key": "timers",
+      "kind": "timers",
+      "scene": "timers",
+      "sub": "tea",
+      "title": "Timer"
+    },
+    {
+      "args": [
+        {
+          "key": "day",
+          "value": "today"
+        },
+        {
+          "key": "n",
+          "value": "3"
+        }
+      ],
+      "at": "1797839408024",
+      "graph": true,
+      "key": "weather",
+      "kind": "info",
+      "scene": "weather",
+      "text": "Sunny.",
+      "title": "Weather",
+      "tool": "home_weather"
+    }
+  ],
+  "openGuest": "weather",
+  "stg": {
+    "min": true,
+    "o": [
+      {
+        "key": "title",
+        "value": "Cats"
+      },
+      {
+        "key": "videos",
+        "value": "[{\"id\":\"x1\"}]"
+      }
+    ],
+    "what": "videos"
+  }
+}

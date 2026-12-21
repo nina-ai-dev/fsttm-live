@@ -186,7 +186,8 @@ func (w *Web) setScreen(rw http.ResponseWriter, r *http.Request) {
 // names the revision it was made from, when that is not the last, changes nothing: the record as it is now comes back
 // (false), so a screen that missed a change does not undo it. With no "rev" a write is taken (her web screens: the last
 // write is the record). The revisions are this run's: "epoch" (when her panel started) tells a restart from a change.
-// Her core writes it too: a host event "screen_set" with the fields it sets.
+// Her core writes it too: a host event "screen_set" with the fields it sets. A write may also name guests by key
+// against the record as it is: "put" ({key: guest}) and "drop" ([key]), applied after its other fields.
 func (w *Web) writeScreen(v map[string]any) (map[string]any, bool) {
 	w.scrMu.Lock()
 	defer w.scrMu.Unlock()
@@ -209,8 +210,11 @@ func (w *Web) writeScreen(v map[string]any) (map[string]any, bool) {
 		}
 	}
 	for k, x := range v {
-		rec[k] = x
+		if k != "put" && k != "drop" {
+			rec[k] = x
+		}
 	}
+	putDrop(rec, v["put"], v["drop"])
 	rec["rev"], rec["at"], rec["epoch"] = cur+1, time.Now().Unix(), w.epoch
 	w.screen = rec
 	h := w.host
@@ -219,6 +223,31 @@ func (w *Web) writeScreen(v map[string]any) (map[string]any, bool) {
 		h.Log("screen", rec)
 	}
 	return rec, true
+}
+
+// putDrop: a write's guests by key, against the record as it is (her core's: a tool's card put, one gone; no need to
+// know the others, which a person may have changed a moment before): put sets each one named, drop takes each away
+// (and the open card with it).
+func putDrop(rec map[string]any, put, drop any) {
+	p, _ := put.(map[string]any)
+	d, _ := drop.([]any)
+	if len(p) == 0 && len(d) == 0 {
+		return
+	}
+	gs := map[string]any{}
+	if cur, ok := rec["guests"].(map[string]any); ok {
+		maps.Copy(gs, cur)
+	}
+	maps.Copy(gs, p)
+	for _, k := range d {
+		if s, ok := k.(string); ok {
+			delete(gs, s)
+			if rec["openGuest"] == s {
+				rec["openGuest"] = nil
+			}
+		}
+	}
+	rec["guests"] = gs
 }
 
 // sticky are the event kinds whose last one a page loading now needs (Nina's persona).

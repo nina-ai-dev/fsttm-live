@@ -152,3 +152,23 @@ func TestHerCoreSetsTheScreen(t *testing.T) {
 		t.Errorf("her core's write names the page before it: %v", e["from"])
 	}
 }
+
+// Her core puts a tool's card and drops one by key, against the record as it is: a person's change a moment before
+// (another card docked, one closed) stays.
+func TestAPutAndADropKeepTheOtherGuests(t *testing.T) {
+	w := &Web{}
+	w.writeScreen(map[string]any{"guests": map[string]any{"music": map[string]any{"kind": "music"}, "news": map[string]any{"kind": "info"}}, "openGuest": "news"})
+	w.writeScreen(map[string]any{"guests": map[string]any{"music": map[string]any{"kind": "music", "min": true}, "news": map[string]any{"kind": "info"}}}) // a person docks the radio
+	rec, _ := w.writeScreen(map[string]any{"put": map[string]any{"weather": map[string]any{"kind": "info", "scene": "weather"}}, "drop": []any{"news"}, "openGuest": "weather"})
+	gs := rec["guests"].(map[string]any)
+	if len(gs) != 2 || gs["music"].(map[string]any)["min"] != true || gs["weather"] == nil || gs["news"] != nil || rec["openGuest"] != "weather" {
+		t.Fatalf("%v", rec)
+	}
+	if rec["put"] != nil || rec["drop"] != nil {
+		t.Errorf("put and drop kept in the record: %v", rec)
+	}
+	rec, _ = w.writeScreen(map[string]any{"drop": []any{"weather"}})
+	if rec["openGuest"] != nil || len(rec["guests"].(map[string]any)) != 1 {
+		t.Errorf("the open card dropped stays open: %v", rec)
+	}
+}

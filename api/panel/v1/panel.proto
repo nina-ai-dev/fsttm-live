@@ -140,6 +140,8 @@ message ScreenWrite {
   repeated Guest guests = 3;  // replaces them all when any is given
   optional string open_guest = 4; // "": none open
   optional Stage stg = 5;         // a Stage with no "what": none
+  repeated Guest put = 6;         // guests set by key against the record as it is (the others kept)
+  repeated string drop = 7;       // guests taken away by key (an open one closed with it)
 }
 
 // ScreenAnswer: {ok, rev}, or {error, screen} for a write from an older revision (the record as it is now).
@@ -317,6 +319,15 @@ message PluginCard {
   Card card = 2;
 }
 
+// PluginCode: what a Code element shows, from the plugin's own event its element names (a pairing's code and text;
+// none: the code is gone). Any plugin event with no field but qr and text comes as this.
+message PluginCode {
+  string plugin = 1;
+  string event = 2;
+  string qr = 3;     // an image: a data URL
+  string text = 4;
+}
+
 // Event: one event of her panel's stream (/api/events): her status, or one of her events her pages are shown, of the
 // kinds typed here (the rest stay on HTTP).
 message Event {
@@ -330,6 +341,7 @@ message Event {
     Explanation explanation = 7;
     PluginCard ui_card = 8;    // a plugin's card, as data (step 5)
     Plugins plugins = 9;       // her plugins changed (her "settings" event, when it has them)
+    PluginCode code = 10;      // a plugin's code to show (a Code element's), or its end
   }
 }
 
