@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -417,4 +419,97 @@ func noZero(v any) any {
 		}
 	}
 	return v
+}
+
+// Her plugins come typed (Facts.plugins, the event plugins): each one's name, title and its cards' data slots; the
+// rest of her settings stays HTTP only.
+func TestHerPluginsComeTyped(t *testing.T) {
+	h, _, c := both(t, &Web{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	evs, err := c.Stream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs.Recv() // her status
+	for h.subscribers() < 2 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	h.emit(map[string]any{"ev": "settings", "dnd": map[string]any{"on": false}, "plugins": []any{
+		map[string]any{"name": "host", "title": "This machine", "web": "/plugins/host/", "cards": map[string]any{"data": []any{"settings"}, "tools": map[string]any{"host_temperature": "home"}}},
+		map[string]any{"name": "tuya", "title": "Tuya", "web": "/plugins/tuya/", "cards": map[string]any{"settings": []any{[]any{"nina-x", map[string]any{}}}}}}})
+	got, err := evs.Recv()
+	pl := got.GetPlugins().GetPlugins()
+	if err != nil || len(pl) != 2 || pl[0].GetName() != "host" || len(pl[0].GetData()) != 1 || pl[0].GetData()[0] != "settings" || pl[1].GetTitle() != "Tuya" || len(pl[1].GetData()) != 0 {
+		t.Fatalf("her plugins: %v %v", got, err)
+	}
+	for { // the settings fact kept: in her state too (sticky)
+		st, err := c.GetState(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p := st.GetFacts().GetPlugins(); len(p) == 2 && p[0].GetData()[0] == "settings" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	h.emit(map[string]any{"ev": "settings", "dnd": map[string]any{"on": true}}) // no plugins: not typed, nothing sent
+	h.emit(map[string]any{"ev": "explanation", "text": "next"})
+	if got, _ := evs.Recv(); got.GetExplanation().GetText() != "next" {
+		t.Errorf("settings without plugins was typed: %v", got)
+	}
+}
+
+// A bridge (cmd/panel-bridge: ServeGRPC in front of a proxy to another panel's HTTP) answers as her panel's own gRPC:
+// the same state, a screen write kept there, her events as they come through the proxy.
+func TestABridgeServesAnotherPanelsHTTP(t *testing.T) {
+	h, base, own := both(t, &Web{})
+	u, _ := url.Parse(base)
+	px := httputil.NewSingleHostReverseProxy(u)
+	px.FlushInterval = -1
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	addr := make(chan string, 1)
+	go ServeGRPC(ctx, "127.0.0.1:0", px, func(_ string, f map[string]any) { addr <- f["grpc"].(string) })
+	cc, err := grpc.NewClient(<-addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cc.Close()
+	c := panelv1.NewPanelClient(cc)
+	a, _ := c.GetState(ctx)
+	b, _ := own.GetState(ctx)
+	if a == nil || !proto.Equal(a, b) {
+		t.Fatalf("state through the bridge:\n %v\n %v", a, b)
+	}
+	evs, err := c.Stream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs.Recv() // her status
+	if w, err := c.SetScreen(ctx, &panelv1.ScreenWrite{OpenGuest: proto.String("music")}); err != nil || !w.GetOk() {
+		t.Fatalf("a write through the bridge: %v %v", w, err)
+	}
+	for {
+		e, err := evs.Recv()
+		if err != nil {
+			t.Fatalf("its event through the bridge: %v", err)
+		}
+		if e.GetScreen().GetOpenGuest() == "music" {
+			break
+		}
+	}
+	h.emit(map[string]any{"ev": "explanation", "text": "through"})
+	for {
+		e, err := evs.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.GetExplanation().GetText() == "through" {
+			break
+		}
+	}
+	if st, _ := own.GetState(ctx); st.GetFacts().GetScreen().GetOpenGuest() != "music" {
+		t.Errorf("the write was not kept by the panel behind: %v", st.GetFacts().GetScreen())
+	}
 }

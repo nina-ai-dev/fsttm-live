@@ -32,6 +32,12 @@ import (
 
 func init() { serveGRPC = serveGRPCPanel }
 
+// ServeGRPC: panel.v1 on addr, each call answered by panel (an http.Handler: her panel's own, or a proxy to one: the
+// tests' bridge to a fake panel, cmd/panel-bridge), until ctx ends.
+func ServeGRPC(ctx context.Context, addr string, panel http.Handler, log func(string, map[string]any)) error {
+	return serveGRPCPanel(ctx, addr, panel, log)
+}
+
 func serveGRPCPanel(ctx context.Context, addr string, panel http.Handler, log func(string, map[string]any)) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {

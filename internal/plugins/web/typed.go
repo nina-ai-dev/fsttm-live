@@ -168,11 +168,34 @@ func projState(m map[string]any) map[string]any {
 	m = maps.Clone(m)
 	m["prefs"] = projPrefs(m["prefs"])
 	facts := map[string]any{}
-	if f, ok := m["facts"].(map[string]any); ok && f["screen"] != nil {
-		facts["screen"] = f["screen"]
+	if f, ok := m["facts"].(map[string]any); ok {
+		if f["screen"] != nil {
+			facts["screen"] = f["screen"]
+		}
+		if st, ok := f["settings"].(map[string]any); ok && st["plugins"] != nil {
+			facts["plugins"] = projPlugins(st["plugins"])
+		}
 	}
 	m["facts"] = facts
 	return project(m, stateDesc).(map[string]any)
+}
+
+// projPlugins: her plugins as Plugin reads them: each one's name, title, and its cards.json "data".
+func projPlugins(v any) []any {
+	l, _ := v.([]any)
+	out := make([]any, 0, len(l))
+	for _, x := range l {
+		p, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		e := map[string]any{"name": p["name"], "title": p["title"]}
+		if c, ok := p["cards"].(map[string]any); ok && c["data"] != nil {
+			e["data"] = c["data"]
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // typedEvent: one of her events as an Event, when its kind is typed (else nil: HTTP only).
@@ -216,6 +239,14 @@ func typedEvent(e map[string]any) *panelv1.Event {
 		x := &panelv1.Card{}
 		if read(project(body, x.ProtoReflect().Descriptor()), x) == nil {
 			return &panelv1.Event{Kind: &panelv1.Event_UiCard{UiCard: &panelv1.PluginCard{Plugin: name, Card: x}}}
+		}
+	case "settings": // her settings: typed, its plugins (the rest HTTP only)
+		if body["plugins"] == nil {
+			return nil
+		}
+		x := &panelv1.Plugins{}
+		if read(map[string]any{"plugins": projPlugins(body["plugins"])}, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_Plugins{Plugins: x}}
 		}
 	case "explanation":
 		x := &panelv1.Explanation{}

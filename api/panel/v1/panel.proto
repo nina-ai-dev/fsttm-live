@@ -71,9 +71,22 @@ message Choices {
   repeated string values = 2;
 }
 
-// Facts: what a screen starting needs again (her state's facts). Typed so far: screen.
+// Facts: what a screen starting needs again (her state's facts). Typed so far: screen, and of her settings the plugins.
 message Facts {
   Screen screen = 1;
+  repeated Plugin plugins = 2;   // her settings' plugins (facts.settings.plugins), what a view needs of each
+}
+
+// Plugin: one of her plugins, as a view needs it: its name, its title, and the slots of its cards that are data
+// (its cards.json "data": "settings", "home"): each drawn from its Card (/ui/card, the event ui_card), no code of its own.
+message Plugin {
+  string name = 1;
+  string title = 2;
+  repeated string data = 3;
+}
+
+message Plugins {
+  repeated Plugin plugins = 1;
 }
 
 message State {
@@ -316,6 +329,7 @@ message Event {
     Tool tool = 6;             // a tool she called, and its result
     Explanation explanation = 7;
     PluginCard ui_card = 8;    // a plugin's card, as data (step 5)
+    Plugins plugins = 9;       // her plugins changed (her "settings" event, when it has them)
   }
 }
 
