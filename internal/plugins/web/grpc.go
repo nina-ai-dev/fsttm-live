@@ -34,18 +34,19 @@ func init() { serveGRPC = serveGRPCPanel }
 
 // ServeGRPC: panel.v1 on addr, each call answered by panel (an http.Handler: her panel's own, or a proxy to one: the
 // tests' bridge to a fake panel, cmd/panel-bridge), until ctx ends.
+// addr as Listen reads it (host:port, port 0 random; unix:/path).
 func ServeGRPC(ctx context.Context, addr string, panel http.Handler, log func(string, map[string]any)) error {
-	return serveGRPCPanel(ctx, addr, panel, log)
-}
-
-func serveGRPCPanel(ctx context.Context, addr string, panel http.Handler, log func(string, map[string]any)) error {
-	ln, err := net.Listen("tcp", addr)
+	ln, err := Listen(addr)
 	if err != nil {
 		return err
 	}
+	return serveGRPCPanel(ctx, ln, panel, log)
+}
+
+func serveGRPCPanel(ctx context.Context, ln net.Listener, panel http.Handler, log func(string, map[string]any)) error {
 	s := grpc.NewServer()
 	panelv1.RegisterPanelServer(s, &grpcPanel{panel: panel})
-	log("web", map[string]any{"grpc": ln.Addr().String()})
+	log("web", map[string]any{"grpc": Bound(ln)})
 	go func() { <-ctx.Done(); s.Stop() }()
 	return s.Serve(ln)
 }

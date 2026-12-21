@@ -604,7 +604,7 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		}
 		token = t
 	}
-	ln, err := net.Listen("tcp", w.Addr)
+	ln, err := Listen(w.Addr)
 	if err != nil {
 		return err
 	}
@@ -619,25 +619,36 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 	}
 	h.Log("web", map[string]any{"addr": ln.Addr().String(), "token": token != "", "guests": g != nil})
 	panel := w.cors(w.guard(token, g, w.writersOnly(mux)))
+	bound := map[string]any{"web": Bound(ln)} // where she is reached, as bound (a random port, a socket): her facts' "panel"
 	if w.Grpc != "" {
 		if serveGRPC == nil {
 			h.Log("web", map[string]any{"grpc": w.Grpc, "error": "not in this build (go build -tags grpc)"})
+		} else if gln, err := Listen(w.Grpc); err != nil {
+			ln.Close()
+			return fmt.Errorf("grpc %s: %w", w.Grpc, err)
 		} else {
+			bound["grpc"] = Bound(gln)
 			go func() {
-				if err := serveGRPC(ctx, w.Grpc, panel, h.Log); err != nil {
+				if err := serveGRPC(ctx, gln, panel, h.Log); err != nil {
 					h.Log("web", map[string]any{"grpc": w.Grpc, "error": err.Error()})
 				}
 			}()
 		}
 	}
+	w.mu.Lock()
+	if w.facts == nil {
+		w.facts = map[string]map[string]any{}
+	}
+	w.facts["panel"] = bound
+	w.mu.Unlock()
 	srv := &http.Server{Handler: panel}
 	go func() { <-ctx.Done(); srv.Close() }()
 	return srv.Serve(ln)
 }
 
-// serveGRPC: her panel over gRPC on addr, every call answered by panel (the HTTP handler, its checks included) until
+// serveGRPC: her panel over gRPC on ln, every call answered by panel (the HTTP handler, its checks included) until
 // ctx ends; nil in a build without the tag grpc (grpc.go sets it).
-var serveGRPC func(ctx context.Context, addr string, panel http.Handler, log func(string, map[string]any)) error
+var serveGRPC func(ctx context.Context, ln net.Listener, panel http.Handler, log func(string, map[string]any)) error
 
 // jsonError: an API's error as JSON ({"error": …}, status 400): her cards read every answer as JSON
 // (a plain-text error was "Unexpected token 's'… is not valid JSON" on the bubble card, 2026-11-26).

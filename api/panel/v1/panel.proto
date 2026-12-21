@@ -75,6 +75,14 @@ message Choices {
 message Facts {
   Screen screen = 1;
   repeated Plugin plugins = 2;   // her settings' plugins (facts.settings.plugins), what a view needs of each
+  Endpoints panel = 3;           // where her panel is reached, as bound: her settings show it (a random port, a socket)
+}
+
+// Endpoints: her panel's addresses as bound: web "host:port" (port 0 asked: the one picked) or "unix:///path"; grpc
+// the same ("" none). An app that starts her core gives it a socket of its own and a random port: no fixed port.
+message Endpoints {
+  string web = 1;
+  string grpc = 2;
 }
 
 // Plugin: one of her plugins, as a view needs it: its name, its title, and the slots of its cards that are data

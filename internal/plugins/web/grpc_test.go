@@ -541,8 +541,8 @@ func TestProtojsonFixtures(t *testing.T) {
 	typedStrict(t, "a screen", projScreen(aScreen), sc)
 	st := &panelv1.State{}
 	typedStrict(t, "a state", projState(map[string]any{
-		"prefs": map[string]any{"mic": true, "voice": true, "voice_name": "Zephyr", "local": "", "narration": "important", "bubble_points": []any{}},
-		"status": map[string]any{"floor": "FREEs", "awake": true, "mind": true, "ears": "local"},
+		"prefs":   map[string]any{"mic": true, "voice": true, "voice_name": "Zephyr", "local": "", "narration": "important", "bubble_points": []any{}},
+		"status":  map[string]any{"floor": "FREEs", "awake": true, "mind": true, "ears": "local"},
 		"choices": map[string]any{"local": []any{"", "paradee"}, "narration": []any{"off", "important", "all"}},
 		"facts": map[string]any{"screen": aScreen, "settings": map[string]any{"plugins": []any{
 			map[string]any{"name": "host", "title": "This machine", "cards": map[string]any{"data": []any{"settings"}}},
@@ -574,5 +574,35 @@ func TestProtojsonFixtures(t *testing.T) {
 		if want, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
 			t.Errorf("%s changed (UPDATE=1 to keep it):\n%s", f.name, got)
 		}
+	}
+}
+
+// An app's own core: her panel's HTTP on a random port and its gRPC on a Unix socket; both, as bound, in her facts
+// (her settings show them), the same over HTTP and gRPC; a gRPC client reaches her by the socket's name.
+func TestHerPanelOnARandomPortAndASocketSaysWhere(t *testing.T) {
+	h := newFakeHost()
+	sock := filepath.Join(sockDir(t), "nina-qt-1.sock")
+	w := &Web{Addr: "127.0.0.1:0", Grpc: "unix:" + sock}
+	runWeb(t, w, h)
+	web := h.logged(t, "web", "addr")["addr"].(string)
+	h.logged(t, "web", "grpc")
+	st := overHTTP(t, "GET", "http://"+web+"/api/state", nil).(map[string]any)
+	panel, _ := st["facts"].(map[string]any)["panel"].(map[string]any)
+	if panel["web"] != web || strings.HasSuffix(web, ":0") || panel["grpc"] != "unix://"+sock {
+		t.Fatalf("her facts' panel: %v (bound %s)", panel, web)
+	}
+	cc, err := grpc.NewClient("unix://"+sock, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cc.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s, err := panelv1.NewPanelClient(cc).GetState(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := s.GetFacts().GetPanel(); p.GetWeb() != web || p.GetGrpc() != "unix://"+sock {
+		t.Fatalf("typed: %v", p)
 	}
 }

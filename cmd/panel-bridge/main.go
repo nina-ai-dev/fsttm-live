@@ -25,7 +25,7 @@ import (
 
 func main() {
 	panel := flag.String("panel", "http://127.0.0.1:8770", "her panel's HTTP")
-	addr := flag.String("grpc", "127.0.0.1:8771", "where to serve panel.v1")
+	addr := flag.String("grpc", "127.0.0.1:8771", "where to serve panel.v1: host:port (port 0: a random one) or unix:/path")
 	flag.Parse()
 	u, err := url.Parse(*panel)
 	if err != nil || u.Host == "" {
