@@ -202,7 +202,9 @@ func (w *Web) writeScreen(v map[string]any) (map[string]any, bool) {
 	}
 	rec := make(map[string]any, len(w.screen)+len(v))
 	for k, x := range w.screen {
-		rec[k] = x
+		if k != "from" { // who wrote: that write's alone (a screen ignores its own write told back, not the next one)
+			rec[k] = x
+		}
 	}
 	for k, x := range v {
 		rec[k] = x

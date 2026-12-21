@@ -134,16 +134,20 @@ func TestAWriteFromAnOlderRevisionIsRefused(t *testing.T) {
 	}
 }
 
-// Her core sets what her screens show too (a host event "screen_set"): kept and told as a screen's write is.
+// Her core sets what her screens show too (a host event "screen_set"): kept and told as a screen's write is, and named
+// as no screen's.
 func TestHerCoreSetsTheScreen(t *testing.T) {
 	h, base := panelOn(t)
 	a := stream(t, base)
 	waitStreams(t, h, 1)
-	post(t, base, map[string]any{"openGuest": "news"})
+	post(t, base, map[string]any{"openGuest": "news", "from": "page-a"})
 	next(t, a)
 	h.emit(map[string]any{"ev": "screen_set", "t": 5, "stg": map[string]any{"what": "weather"}})
 	e := next(t, a)
 	if e["rev"] != 2.0 || e["openGuest"] != "news" || e["stg"].(map[string]any)["what"] != "weather" || e["t"] == 5.0 {
 		t.Errorf("her core's write: %v", e)
+	}
+	if e["from"] != nil { // the page that wrote before would take her core's write for its own, and not show it
+		t.Errorf("her core's write names the page before it: %v", e["from"])
 	}
 }
