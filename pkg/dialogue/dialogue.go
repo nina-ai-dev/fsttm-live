@@ -134,6 +134,10 @@ type Dialogue struct {
 	// topmost window"): she hears nothing of this machine's microphone and says nothing aloud here, as with them off,
 	// but nothing of her preferences changes (the action "aside": on, off; not saved); a remote screen's own still hear
 	aside atomic.Bool
+	// asideFor: "aside for:20s", aside until then unless told again (another of her on this machine, in an app's window
+	// in front, the user 2026-12-21: a window gone without telling her leaves her hearing again by herself)
+	asideMu  sync.Mutex
+	asideFor *time.Timer
 	// a remote microphone and voice (her screen on a phone, through /api/audio): remoteMic, a terminal's or the home's
 	// is on (the room's capture is not heard)
 	remoteMic atomic.Bool
@@ -547,10 +551,19 @@ func (n *Dialogue) Do(action, arg string) error {
 		}
 		e.Do(func(e *dialog.Engine) { e.Program(on) })
 	case "aside": // another window of hers in front, or this one again (not saved: her preferences unchanged)
+		if rest, ok := strings.CutPrefix(arg, "for:"); ok { // aside for a while: told again before its end, longer
+			d, err := time.ParseDuration(rest)
+			if err != nil || d <= 0 || d > 10*time.Minute {
+				return fmt.Errorf("aside %q: for:DURATION, at most 10m", arg)
+			}
+			n.asideUntil(d)
+			return nil
+		}
 		on, err := onOff(arg, n.aside.Load())
 		if err != nil {
 			return err
 		}
+		n.asideUntil(0)
 		n.setAside(on)
 	case "mic", "voice":
 		on, err := onOff(arg, action == "mic" && n.Prefs().Mic || action == "voice" && n.Prefs().Voice)
@@ -957,6 +970,33 @@ func (n *Dialogue) HomeVoice(sink func([]byte)) {
 
 // deaf: this machine's microphone not heard (switched off, or aside), and no remote screen's microphone in its place.
 func (n *Dialogue) deaf() bool { return (n.muted.Load() || n.aside.Load()) && !n.remoteMic.Load() }
+
+// asideUntil: aside for d, then back by herself unless told again (d 0: no end kept; on and off are for good)
+func (n *Dialogue) asideUntil(d time.Duration) {
+	n.asideMu.Lock()
+	defer n.asideMu.Unlock()
+	if n.asideFor != nil {
+		n.asideFor.Stop()
+		n.asideFor = nil
+	}
+	if d == 0 {
+		return
+	}
+	n.setAside(true)
+	var t *time.Timer
+	t = time.AfterFunc(d, func() {
+		n.asideMu.Lock()
+		mine := n.asideFor == t
+		if mine {
+			n.asideFor = nil
+		}
+		n.asideMu.Unlock()
+		if mine {
+			n.setAside(false)
+		}
+	})
+	n.asideFor = t
+}
 
 // setAside: aside or not; going aside, what she was hearing is let go (as the microphone switched off) and her voice
 // is silent here; back, her voice as her preference says.
