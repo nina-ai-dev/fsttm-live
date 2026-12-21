@@ -102,13 +102,14 @@ func TestAScreensWriteIsToldToEveryScreen(t *testing.T) {
 	res, _ := http.Get(base + "/api/state")
 	json.NewDecoder(res.Body).Decode(&st)
 	res.Body.Close()
-	if sc := st["facts"].(map[string]any)["screen"].(map[string]any); sc["rev"] != 1.0 || sc["openGuest"] != "weather" {
+	if sc := st["facts"].(map[string]any)["screen"].(map[string]any); sc["rev"] != 1.0 || sc["openGuest"] != "weather" || sc["epoch"] == nil {
 		t.Errorf("kept: %v", sc)
 	}
 }
 
 // A write made from a revision that is no longer the last changes nothing: it is refused with the record as it is
-// now, so a screen that missed a change does not undo it. A write names the fields it changes; the rest stay.
+// now, so a screen that missed a change does not undo it. A write names the fields it changes; the rest stay. The
+// revisions are one run's (its epoch, the same in each).
 func TestAWriteFromAnOlderRevisionIsRefused(t *testing.T) {
 	h, base := panelOn(t)
 	a := stream(t, base)
@@ -126,7 +127,7 @@ func TestAWriteFromAnOlderRevisionIsRefused(t *testing.T) {
 	if code != 200 || ans["rev"] != 2.0 {
 		t.Fatalf("CONTROL: %d %v", code, ans)
 	}
-	if e := next(t, a); e["rev"] != 2.0 || e["openGuest"] != nil || e["guests"] == nil {
+	if e := next(t, a); e["rev"] != 2.0 || e["openGuest"] != nil || e["guests"] == nil || e["epoch"] != sc["epoch"] {
 		t.Errorf("the fields named change, the others stay: %v", e)
 	}
 	if code, ans = post(t, base, map[string]any{"rev": "1"}); code != http.StatusConflict {

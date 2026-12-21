@@ -38,6 +38,9 @@ service Panel {
   rpc Recent(google.protobuf.Empty) returns (google.protobuf.Value);         // GET  /api/recent
   rpc Do(Action) returns (google.protobuf.Value);                            // POST /api/do: her status, or {error}
   rpc Prefs(google.protobuf.Value) returns (google.protobuf.Value);          // POST /api/prefs
-  rpc Screen(google.protobuf.Value) returns (google.protobuf.Value);         // POST /api/screen
+  // POST /api/screen: what a screen shows, the fields named replaced; {ok, rev}. Each write is told to every screen as an
+  // Event "screen" (the whole record: rev, epoch, at, from). A write naming the "rev" it was made from, when that is not
+  // the last, is answered {error, screen} (the record as it is now), not a failed call: check "error".
+  rpc Screen(google.protobuf.Value) returns (google.protobuf.Value);
   rpc Guest(google.protobuf.Value) returns (google.protobuf.Value);          // POST /api/guest
 }

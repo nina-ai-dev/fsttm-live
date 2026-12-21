@@ -85,6 +85,7 @@ type Web struct {
 	screen map[string]any            // what her screens show, as the last write left it (/api/screen), in /api/state's facts
 	host   plugin.Host               // its host while it runs: the screen's writes are told through it ("screen" events)
 	scrMu  sync.Mutex                // one write of the screen at a time, its event told in the order of the revisions
+	epoch  int64                     // when it started (Unix ms): the screen's revisions are this run's (a restart: anew)
 	sess   *sessions                 // her remote terminals, taking turns at her floor (/api/audio)
 	kinds  map[string]plugin.Kind    // every event kind it treats: its own, and its host's declared ones (Run)
 }
@@ -183,7 +184,8 @@ func (w *Web) setScreen(rw http.ResponseWriter, r *http.Request) {
 // card it opened leaves the rest); each write takes the next revision ("rev") and its time ("at"), and is told to every
 // screen as a "screen" event, the whole record, through the host (each stream, HTTP or gRPC, has it). A write that
 // names the revision it was made from, when that is not the last, changes nothing: the record as it is now comes back
-// (false), so a screen that missed a change does not undo it. With no "rev" a write is taken (a screen of before).
+// (false), so a screen that missed a change does not undo it. With no "rev" a write is taken (her web screens: the last
+// write is the record). The revisions are this run's: "epoch" (when her panel started) tells a restart from a change.
 // Her core writes it too: a host event "screen_set" with the fields it sets.
 func (w *Web) writeScreen(v map[string]any) (map[string]any, bool) {
 	w.scrMu.Lock()
@@ -209,7 +211,7 @@ func (w *Web) writeScreen(v map[string]any) (map[string]any, bool) {
 	for k, x := range v {
 		rec[k] = x
 	}
-	rec["rev"], rec["at"] = cur+1, time.Now().Unix()
+	rec["rev"], rec["at"], rec["epoch"] = cur+1, time.Now().Unix(), w.epoch
 	w.screen = rec
 	h := w.host
 	w.mu.Unlock()
@@ -333,7 +335,7 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 	w.facts = map[string]map[string]any{}
 	w.kinds = kindsOf(h)
 	w.mu.Lock()
-	w.host = h
+	w.host, w.epoch = h, time.Now().UnixMilli()
 	w.mu.Unlock()
 	evs0, cancel0 := h.Subscribe() // the sticky kinds' last events
 	go func() {
