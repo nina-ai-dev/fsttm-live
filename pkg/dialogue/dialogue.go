@@ -1430,6 +1430,15 @@ func (n *Dialogue) SetVoiceName(voice string) error {
 // plugin the config names that the program did not import is refused here ("no such plugin"), never quietly left out.
 func (n *Dialogue) StartPlugins(ctx context.Context) error { return plugin.Start(ctx, n.Cfg, n) }
 
+// PluginEnded: a plugin that stopped while the dialogue still ran (Err: why; nil, it returned without one).
+type PluginEnded = plugin.Ended
+
+// StartPluginsWatched is StartPlugins, and tells the program of each plugin that ends while ctx still runs: a program
+// whose plugin is its only door (her panel, a car's core on gRPC alone) ends with it rather than run on unreachable.
+func (n *Dialogue) StartPluginsWatched(ctx context.Context) (<-chan PluginEnded, error) {
+	return plugin.StartWatched(ctx, n.Cfg, n)
+}
+
 // textMind: a mind without a voice, models.mind as PROVIDER:MODEL[,FALLBACK…]: openrouter (its key
 // default ~/.config/nina/openrouter.env), google (Gemini's OpenAI-compatible endpoint, the AI Studio key:
 // models.mind_key, else the config's key) or openai (any OpenAI-compatible server at models.mind_url: a local model, a

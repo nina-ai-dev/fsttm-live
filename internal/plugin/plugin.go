@@ -75,27 +75,47 @@ func Names() []string {
 
 // Start runs every enabled plugin; a plugin's error is logged, not fatal to the others.
 func Start(ctx context.Context, c *config.Config, h Host) error {
+	_, err := StartWatched(ctx, c, h)
+	return err
+}
+
+// Ended: a plugin that stopped while its context still ran (Err: why; nil, it returned without one).
+type Ended struct {
+	Name string
+	Err  error
+}
+
+// StartWatched is Start, and tells the program of each plugin that ends while ctx still runs (logged as before, and
+// sent on the channel, which is never closed): a program whose plugin is its only door (a car's core: her panel on
+// gRPC alone) ends with it instead of running on unreachable.
+func StartWatched(ctx context.Context, c *config.Config, h Host) (<-chan Ended, error) {
 	for name := range c.Plugins {
 		if _, ok := registry[name]; !ok {
-			return fmt.Errorf("plugins.%s: no such plugin (have %v)", name, Names())
+			return nil, fmt.Errorf("plugins.%s: no such plugin (have %v)", name, Names())
 		}
 	}
+	ended := make(chan Ended, len(registry))
 	for _, name := range Names() {
 		p, on, err := registry[name](c)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !on {
 			continue
 		}
 		h.Log("plugin", map[string]any{"name": name})
 		go func(name string, p Plugin) {
-			if err := p.Run(ctx, h); err != nil && ctx.Err() == nil {
+			err := p.Run(ctx, h)
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
 				h.Log("plugin_error", map[string]any{"name": name, "err": err.Error()})
 			}
+			ended <- Ended{Name: name, Err: err}
 		}(name, p)
 	}
-	return nil
+	return ended, nil
 }
 
 // Kind is what the web plugin does with an event of one kind: Shown, streamed to its pages (/api/events); Sticky, its
