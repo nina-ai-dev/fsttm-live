@@ -377,6 +377,9 @@ type Engine struct {
 
 func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string, map[string]any)) *Engine {
 	cfg.Words = cfg.Words.Or(config.DefaultWords)
+	if cfg.Wake == "push" { // as SetWake
+		cfg.Spotter = nil
+	}
 	e := &Engine{cfg: cfg, ears: ears, mind: mind, spk: spk, tts: tts, Log: log,
 		Turn:    fsm.New(),
 		Attn:    attention.New(true, nil, nil, cfg.StartAsleep),
@@ -1925,6 +1928,9 @@ func (e *Engine) SetKnob(l Level) { e.cfg.Knob = l }
 // SetWake: her wake mode, its spotter and her time awake without a turn, changed while she runs (her wake word
 // switched on or off by the person: pkg/dialogue setWake). In the dialog's goroutine (Ctl).
 func (e *Engine) SetWake(mode string, sp Spotter, awakeFor time.Duration) {
+	if mode == "push" { // her name wakes nothing: no spotter acts (no heed, no hush for a name in the cabin's talk)
+		sp = nil
+	}
 	e.cfg.Wake, e.cfg.Spotter, e.cfg.AwakeFor = mode, sp, awakeFor
 	e.Attn.AwakeFor = awakeFor
 	e.kwsHit = ""

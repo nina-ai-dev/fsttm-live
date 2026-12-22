@@ -1276,7 +1276,7 @@ func (n *Dialogue) wakeAvailable() bool {
 // leaves the cloud's.
 func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) dialog.Spotter {
 	w := cfg.Dialog.Wake
-	if w.Mode == "" || w.Mode == "cloud" {
+	if w.Mode == "" || w.Mode == "cloud" || w.Mode == "push" { // push: her name wakes nothing, so no model listens
 		return nil
 	}
 	if w.Engine == "oww" {

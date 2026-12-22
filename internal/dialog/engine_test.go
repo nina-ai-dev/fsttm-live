@@ -618,6 +618,22 @@ func TestPushWake(t *testing.T) {
 	if len(r.ears.begun) != 1 {
 		t.Fatalf("asleep again, sent: %v", r.ears.begun)
 	}
+	// a spotter given with push (a config that names a model) acts on nothing: her name said in the cabin's talk
+	// neither heeds nor hushes (no radio dipped for it), asleep or set again by SetWake
+	sp := &fakeSpotter{on: map[string]bool{"nina": true}}
+	for _, set := range []bool{false, true} {
+		k := newRig(t, Config{StartAsleep: true, Wake: "push", Spotter: sp})
+		if set {
+			k = newRig(t, Config{StartAsleep: true})
+			k.e.SetWake("push", sp, time.Minute)
+		}
+		k.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("nina")})
+		k.e.onVad(audio.Event{Kind: audio.Audio, PCM: []byte("nina")})
+		k.e.onVad(audio.Event{Kind: audio.End, Voiced: 300 * time.Millisecond, Pitched: 300 * time.Millisecond})
+		if k.has("kws") || k.has("heeding") || k.has("hush") || len(k.ears.begun) != 0 {
+			t.Fatalf("push (SetWake %v): her name acted asleep", set)
+		}
+	}
 	a := newRig(t, Config{Wake: "push"})
 	a.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre")})
 	if len(a.ears.begun) != 1 {

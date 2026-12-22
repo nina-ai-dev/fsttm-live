@@ -17,3 +17,10 @@ Asked by ivx-controller (2026-12-22), with IVX-API-04 as the rule.
   - `State` and the conversation's answer carry `through`: the last `seq` they include.
   - A view subscribes, reads the snapshot, and applies only events with `seq > through`.
 - **When it lands:** nina-car's echo list (`GrpcPort::echoed`) goes, and so does its 2 s window.
+
+## Status.ears: "push"
+
+fsttm-live's wake mode push (s-8e88dea6) adds a value to `Status.ears`: "push", asleep and nothing heard leaves the
+machine until a deed wakes her. Wire-compatible (a string); the comment on `ears = 9` names it at the next change.
+Consumers checked (claudia, 2026-12-22): nina-kiosk shows nothing for it and counts it as not hearing asleep; nina-car's
+Qt view does not branch on ears.
