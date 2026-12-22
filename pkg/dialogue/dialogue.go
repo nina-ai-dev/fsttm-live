@@ -1425,8 +1425,9 @@ func (n *Dialogue) SetVoiceName(voice string) error {
 	return err
 }
 
-// StartPlugins starts the plugins the config enables (the web panel, the buttons), on this
-// dialogue as their host.
+// StartPlugins starts the plugins the config enables, on this dialogue as their host: those the program registered by
+// importing them (pkg/plugins/web: her panel; pkg/plugins/gpio: the buttons). The dialogue registers none itself; a
+// plugin the config names that the program did not import is refused here ("no such plugin"), never quietly left out.
 func (n *Dialogue) StartPlugins(ctx context.Context) error { return plugin.Start(ctx, n.Cfg, n) }
 
 // textMind: a mind without a voice, models.mind as PROVIDER:MODEL[,FALLBACK…]: openrouter (its key
