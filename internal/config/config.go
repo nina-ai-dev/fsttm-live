@@ -95,7 +95,7 @@ type Config struct {
 		// is empty; empty too: the device's own (its locale)
 		Languages []string `yaml:"languages"`
 		Wake      struct {
-			Mode         string  `yaml:"mode"`   // cloud | shadow | local
+			Mode         string  `yaml:"mode"`   // cloud | shadow | local | push
 			Engine       string  `yaml:"engine"` // kws (sherpa-onnx's keyword spotter, per utterance) | oww (openWakeWord, continuous)
 			Model        string  `yaml:"model"`  // kws: the model's folder; oww: the folder of melspectrogram.onnx and embedding_model.onnx
 			Keywords     string  `yaml:"keywords"`

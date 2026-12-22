@@ -169,8 +169,10 @@ type Dialogue struct {
 	// earsLocal: asleep, what she hears stays on the machine until her wake word (wake.mode local, its spotter
 	// loaded), whether or not it is the person's choice: her screens say "asleep", not "through Google"
 	earsLocal atomic.Bool
-	narrator  *live.Narrator // her second voice connection: her explanation, read beside her main session
-	hush      hushers        // what stops while the person and she talk (OnHush)
+	// earsPush: asleep, nothing she hears leaves the machine; a deed wakes her (wake.mode push)
+	earsPush atomic.Bool
+	narrator *live.Narrator // her second voice connection: her explanation, read beside her main session
+	hush     hushers        // what stops while the person and she talk (OnHush)
 	// the noise filter as the person's choice (audio.confirm.pref): its detector loaded, and switched on
 	filterAvail, filterOn atomic.Bool
 }
@@ -227,6 +229,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	n.stops = n.loadStops(cfg, log.Ev)
 	sp := n.prefWake(cfg, log.Ev)
 	n.earsLocal.Store(sp != nil && cfg.Dialog.Wake.Mode == "local")
+	n.earsPush.Store(cfg.Dialog.Wake.Mode == "push")
 	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor, HushedAwakeFor: cfg.Dialog.HushedAwakeFor,
 		ReplyTimeout: 10 * time.Second, Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap,
 		Silent: !cfg.Prefs.Voice, Spoken: voice != nil, StartAsleep: cfg.Dialog.StartAsleep,
@@ -511,6 +514,8 @@ func (n *Dialogue) Status() plugin.Status {
 		ears = ""
 	case n.wakeOn.Load() || n.earsLocal.Load():
 		ears = "local"
+	case n.earsPush.Load(): // asleep, nothing leaves until a deed wakes her (Engine: "push")
+		ears = "push"
 	}
 	return plugin.Status{Floor: s.Floor, Awake: s.Awake, Hearing: s.Hearing, Replying: s.Replying,
 		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending, Heeding: s.Heeding, Ears: ears, Aside: n.aside.Load()}
@@ -1231,6 +1236,7 @@ func (n *Dialogue) setWake(on bool) error {
 		}
 		n.wakeOn.Store(true)
 		n.earsLocal.Store(w.Mode == "local")
+		n.earsPush.Store(w.Mode == "push")
 		mode := w.Mode
 		n.Engine.Ctl <- func(e *dialog.Engine) { e.SetWake(mode, sp, awake); e.Sleep() }
 		return nil
@@ -1240,6 +1246,7 @@ func (n *Dialogue) setWake(on bool) error {
 	w.Mode = base.mode
 	sp := n.spotter(n.Cfg, n.Ev.Ev) // the start's own (a stream again, hearing, where its mode is local)
 	n.earsLocal.Store(sp != nil && w.Mode == "local")
+	n.earsPush.Store(w.Mode == "push")
 	mode := w.Mode
 	n.Engine.Ctl <- func(e *dialog.Engine) {
 		e.SetWake(mode, sp, base.awakeFor)

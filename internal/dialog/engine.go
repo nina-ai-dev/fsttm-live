@@ -158,7 +158,9 @@ type Config struct {
 	// Wake: who hears her name. "" or "cloud": the transcriber, every utterance streamed;
 	// "shadow": the transcriber, and the local spotter alongside (its hits logged: a test);
 	// "local": asleep, an utterance reaches the transcriber only once the spotter heard her
-	// name in it (the room's talk stays on the machine).
+	// name in it (the room's talk stays on the machine);
+	// "push": asleep, nothing reaches the transcriber at all: she is woken by a deed (Wake: a button, a tap on her
+	// face), and only then does what is said leave the machine (a car: s-8e88dea6).
 	Wake    string
 	Spotter Spotter
 	// HushedAwakeFor: while something is hushed (stopped for the exchange), she goes to sleep after this long without a
@@ -250,17 +252,18 @@ type Engine struct {
 	ctx context.Context
 
 	// the utterance being heard
-	seq     int
-	open    bool
-	uttT    time.Time
-	outlast map[int]bool // tentative utterances that went on after her reply ended
-	kwsHit  string       // the spotter's keyword in the open utterance
-	holding bool         // asleep, local wake: the open utterance's audio is held, not sent
-	held    [][]byte
-	voiced  map[int]time.Duration
-	pitched map[int]time.Duration
-	heardV  map[int]bool // the neural detector heard a voice in the utterance (audio.Event.Confirmed)
-	spotV   map[int]bool // her own wake word heard her name in the utterance (the spotter's keyword)
+	seq      int
+	open     bool
+	uttT     time.Time
+	outlast  map[int]bool // tentative utterances that went on after her reply ended
+	kwsHit   string       // the spotter's keyword in the open utterance
+	holding  bool         // asleep, local wake: the open utterance's audio is held, not sent
+	dropping bool         // asleep, push wake: the open utterance goes nowhere
+	held     [][]byte
+	voiced   map[int]time.Duration
+	pitched  map[int]time.Duration
+	heardV   map[int]bool // the neural detector heard a voice in the utterance (audio.Event.Confirmed)
+	spotV    map[int]bool // her own wake word heard her name in the utterance (the spotter's keyword)
 	// per utterance: its interims seen, and whether one of them wrote her name in its own words (not read back in
 	// quotes); a bare name's final with interims and none of them hers is not her name (the Pixel, 2026-12-10)
 	interims map[int]int
@@ -503,7 +506,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		} else {
 			_ = e.Turn.UserAction('G')
 		}
-		e.kwsHit, e.holding, e.held = "", false, nil
+		e.kwsHit, e.holding, e.held, e.dropping = "", false, nil, false
 		if k := e.cfg.Spotter; k != nil {
 			k.Begin()
 			e.spotted(k.Feed(ev.PCM))
@@ -517,7 +520,9 @@ func (e *Engine) onVad(ev audio.Event) {
 			e.Log("name_before", map[string]any{"seq": e.seq, "ended_ms": time.Since(e.uttEnd).Milliseconds()})
 		}
 		e.nameShape = false
-		if e.cfg.Wake == "local" && e.cfg.Spotter != nil && !e.Attn.Awake() && e.kwsHit == "" {
+		if e.cfg.Wake == "push" && !e.Attn.Awake() {
+			e.dropping = true
+		} else if e.cfg.Wake == "local" && e.cfg.Spotter != nil && !e.Attn.Awake() && e.kwsHit == "" {
 			e.holding, e.held = true, [][]byte{ev.PCM}
 		} else {
 			e.ears.Begin(e.seq)
@@ -526,7 +531,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		e.Log("vad_start", map[string]any{"seq": e.seq, "tentative": e.tent[e.seq], "floor": string(e.Turn.State), "ref": ev.Ref,
 			"confirmed": ev.Confirmed, "confirm_ms": ev.ConfirmAt.Milliseconds()})
 	case audio.Audio:
-		if !e.open {
+		if !e.open || e.dropping {
 			return
 		}
 		if k := e.cfg.Spotter; k != nil && e.kwsHit == "" {
@@ -591,6 +596,10 @@ func (e *Engine) onVad(ev audio.Event) {
 			e.Log("bare_name", map[string]any{"seq": e.seq, "voiced_s": ev.Voiced.Seconds(), "keyword": e.kwsHit})
 		}
 		switch {
+		case e.dropping:
+			// asleep, woken only by a deed: nothing of it left the machine
+			e.dropping = false
+			e.Log("asleep_push", map[string]any{"seq": e.seq, "voiced_s": ev.Voiced.Seconds()})
 		case e.holding && e.kwsHit != "":
 			e.release()
 			e.ears.End()

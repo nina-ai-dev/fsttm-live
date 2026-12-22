@@ -589,6 +589,42 @@ func TestLocalWake(t *testing.T) {
 	}
 }
 
+// asleep with push wake (a car's, s-8e88dea6): no utterance reaches the transcriber, not even one with her name; a deed
+// (Wake: a button, a tap on her face) wakes her, and from then on what is said is streamed, as awake; asleep again,
+// nothing again. CONTROL: awake from the start, an utterance is streamed.
+func TestPushWake(t *testing.T) {
+	r := newRig(t, Config{StartAsleep: true, Wake: "push"})
+	for _, words := range []string{"room talk", "nina"} {
+		r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre")})
+		r.e.onVad(audio.Event{Kind: audio.Audio, PCM: []byte(words)})
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: time.Second, Pitched: time.Second})
+	}
+	if len(r.ears.begun) != 0 || r.ears.audio != 0 || !r.has("asleep_push") {
+		t.Fatalf("asleep, sent: begun %v audio %d", r.ears.begun, r.ears.audio)
+	}
+	r.e.Wake()
+	r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre")})
+	r.e.onVad(audio.Event{Kind: audio.Audio, PCM: []byte("turn on the radio")})
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: time.Second, Pitched: time.Second})
+	r.e.onHeard(live.Heard{Seq: r.e.seq, Text: "Turn on the radio.", Final: true})
+	if len(r.ears.begun) != 1 || r.ears.audio != 2 || len(r.mind.turns) != 1 {
+		t.Fatalf("woken by a deed: begun %v audio %d turns %v", r.ears.begun, r.ears.audio, r.mind.turns)
+	}
+	r.reply("Playing.")
+	r.e.Sleep()
+	r.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre")})
+	r.e.onVad(audio.Event{Kind: audio.Audio, PCM: []byte("after")})
+	r.e.onVad(audio.Event{Kind: audio.End})
+	if len(r.ears.begun) != 1 {
+		t.Fatalf("asleep again, sent: %v", r.ears.begun)
+	}
+	a := newRig(t, Config{Wake: "push"})
+	a.e.onVad(audio.Event{Kind: audio.Start, PCM: []byte("pre")})
+	if len(a.ears.begun) != 1 {
+		t.Fatalf("awake, not streamed: %v", a.ears.begun)
+	}
+}
+
 // A voice over hers (Barge): she stops at once, her place kept (FSTTM's barge-in, the user, 2026-12-19: "it should be
 // a hard stop for speech"); no words (her own echo's) and she goes on; a person's words cut her and are her next turn.
 func TestBargePause(t *testing.T) {

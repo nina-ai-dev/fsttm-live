@@ -83,6 +83,12 @@ func TestWhatHearsHerNameAsleep(t *testing.T) {
 	if e := n.Status().Ears; e != "local" {
 		t.Fatalf("the config's local wake word: %q", e)
 	}
+	// push wake (a car's): asleep, nothing leaves until a deed wakes her; the view shows it as push
+	n.earsLocal.Store(false)
+	n.earsPush.Store(true)
+	if e := n.Status().Ears; e != "push" {
+		t.Fatalf("push wake: %q", e)
+	}
 }
 
 // The device's own microphone and speaker, through its application (a phone app's HomeMic, HomeFrame, HomeVoice), are
