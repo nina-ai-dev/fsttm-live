@@ -55,9 +55,12 @@ type textTurn struct {
 
 // Connect reads the key (no session to open).
 func (m *TextMind) Connect(ctx context.Context) error {
-	b, err := os.ReadFile(m.KeyFile)
-	if err != nil {
-		return fmt.Errorf("text mind: the key: %w", err)
+	var b []byte
+	if m.KeyFile != "" { // "" a server that asks for none (a local model, a test's fake: models.mind_url)
+		var err error
+		if b, err = os.ReadFile(m.KeyFile); err != nil {
+			return fmt.Errorf("text mind: the key: %w", err)
+		}
 	}
 	k := strings.TrimSpace(string(b))
 	for _, l := range strings.Split(k, "\n") {
@@ -343,7 +346,9 @@ func (m *TextMind) chatWith(ctx context.Context, model string, msgs []map[string
 	req, _ := http.NewRequestWithContext(ctx, "POST", m.URL, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	m.mu.Lock()
-	req.Header.Set("Authorization", "Bearer "+m.key)
+	if m.key != "" {
+		req.Header.Set("Authorization", "Bearer "+m.key)
+	}
 	m.mu.Unlock()
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

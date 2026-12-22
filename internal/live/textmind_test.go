@@ -162,3 +162,25 @@ func TestTextMindExpiresAToolAndDropsTheIncompleteExchange(t *testing.T) {
 		}
 	}
 }
+
+// A text mind with no key file (a server that asks for none: models.mind_url) connects, and sends no Authorization.
+func TestATextMindWithoutAKeySendsNone(t *testing.T) {
+	var auth atomic.Value
+	auth.Store("unset")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth.Store(r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}]}`))
+	}))
+	defer srv.Close()
+	m := &TextMind{URL: srv.URL, Model: "local"}
+	if err := m.Connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err != nil || out["content"] != "hello" {
+		t.Fatalf("got %v %v", out, err)
+	}
+	if a := auth.Load(); a != "" {
+		t.Fatalf("Authorization %q sent without a key", a)
+	}
+}

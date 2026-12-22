@@ -1431,8 +1431,10 @@ func (n *Dialogue) SetVoiceName(voice string) error {
 func (n *Dialogue) StartPlugins(ctx context.Context) error { return plugin.Start(ctx, n.Cfg, n) }
 
 // textMind: a mind without a voice, models.mind as PROVIDER:MODEL[,FALLBACK…]: openrouter (its key
-// default ~/.config/nina/openrouter.env) or google (Gemini's OpenAI-compatible endpoint, the AI Studio key:
-// models.mind_key, else the config's key). Anything else is a Live model.
+// default ~/.config/nina/openrouter.env), google (Gemini's OpenAI-compatible endpoint, the AI Studio key:
+// models.mind_key, else the config's key) or openai (any OpenAI-compatible server at models.mind_url: a local model, a
+// test's fake; its key models.mind_key, "" none). models.mind_url names another endpoint for any of them. Anything else
+// is a Live model.
 func textMind(cfg *config.Config) (url, key string, models []string, ok bool) {
 	p, m, found := strings.Cut(cfg.Models.Mind, ":")
 	if !found {
@@ -1443,8 +1445,15 @@ func textMind(cfg *config.Config) (url, key string, models []string, ok bool) {
 		url, key = "https://openrouter.ai/api/v1/chat/completions", "~/.config/nina/openrouter.env"
 	case "google":
 		url, key = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", cfg.Key
+	case "openai":
+		if cfg.Models.MindURL == "" {
+			return "", "", nil, false
+		}
 	default:
 		return "", "", nil, false
+	}
+	if cfg.Models.MindURL != "" {
+		url = cfg.Models.MindURL
 	}
 	if cfg.Models.MindKey != "" {
 		key = cfg.Models.MindKey

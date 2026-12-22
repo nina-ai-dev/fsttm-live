@@ -145,7 +145,7 @@ pkg/dialogue/dialogue.go: if n.OnAction != nil { // the application's own action
 pkg/dialogue/dialogue.go: // orNamed: the noise filter's confirm, or her name. A short "Nina" can be no voice to the neural detector while the wake
 pkg/dialogue/dialogue.go: label = "NINA"
 pkg/dialogue/dialogue.go: label = "NINA"
-pkg/dialogue/dialogue.go: // default ~/.config/nina/openrouter.env) or google (Gemini's OpenAI-compatible endpoint, the AI Studio key:
+pkg/dialogue/dialogue.go: // default ~/.config/nina/openrouter.env), google (Gemini's OpenAI-compatible endpoint, the AI Studio key:
 pkg/dialogue/dialogue.go: url, key = "https://openrouter.ai/api/v1/chat/completions", "~/.config/nina/openrouter.env"
 pkg/dialogue/dialogue.go: const defaultName = "Nina"
 pkg/dialogue/hush.go: // Husher stops a sound of the house while the person and Nina talk (the maintainer, 2026-12-05, build 61: "when her
