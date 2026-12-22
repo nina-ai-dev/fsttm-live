@@ -110,7 +110,12 @@ type Voice struct {
 	offered string // the tools the open session was given (offeredKey): another set offered now replaces it between turns
 	nextID  int
 	open    []*turnRec // sent and not yet closed, oldest first
-	ctxq    []ctxLine  // what SOURCES reported since the last turn: sent with the next one
+	// leftover: a generation of the model's that no open turn owns (output after its turn completed: a late call,
+	// Pocket 213, 2026-12-22); everything up to its own completion is its, the interruption a newer turn causes
+	// included, so a newer turn is never closed by it. leftoverCut: it was interrupted (its completion may never come:
+	// the next output is the newer turn's).
+	leftover, leftoverCut bool
+	ctxq                  []ctxLine // what SOURCES reported since the last turn: sent with the next one
 	// warming: a session being opened by Warm (closed when it is in place or failed); the lock is
 	// not held while it dials (the dialog must not wait on the network: pero, 2026-11-26, 5.4 s)
 	warming chan struct{}
@@ -373,6 +378,7 @@ func (v *Voice) receive(ctx context.Context, s voiceSession, gen int) {
 		if err != nil {
 			v.gen++
 			v.sess = nil
+			v.leftover, v.leftoverCut = false, false
 			v.Log("voice_closed", map[string]any{"err": err.Error(), "open_turns": len(v.open)})
 			for _, t := range v.open {
 				t.stopWork()
@@ -399,6 +405,16 @@ func (v *Voice) receive(ctx context.Context, s voiceSession, gen int) {
 		var cur *turnRec
 		if len(v.open) > 0 {
 			cur = v.open[0]
+		}
+		if v.leftover && v.leftoverCut && output(m) {
+			v.leftover, v.leftoverCut = false, false // its completion never came: this is the newer turn's
+		}
+		if output(m) && cur == nil && !v.leftover {
+			v.leftover = true
+			v.Log("voice_leftover", nil)
+		}
+		if v.leftover {
+			cur = nil // the leftover generation's: no open turn's (its calls answered as nobody's)
 		}
 		// a turn cut before anything of it came (her own follow-up, cut by the person's next turn 0.1 s later) yields to
 		// the newer turn behind it at the first output: the model answers what it holds last, once (the harness,
@@ -450,10 +466,15 @@ func (v *Voice) receive(ctx context.Context, s voiceSession, gen int) {
 			if sc.OutputTranscription != nil && sc.OutputTranscription.Text != "" {
 				deliver(MindEvent{Kind: MindSaid, Text: sc.OutputTranscription.Text})
 			}
-			if sc.Interrupted {
+			if sc.Interrupted && v.leftover {
+				v.leftoverCut = true
+			} else if sc.Interrupted {
 				deliver(MindEvent{Kind: MindInterrupted})
 			}
-			if sc.TurnComplete {
+			if sc.TurnComplete && v.leftover {
+				v.leftover, v.leftoverCut = false, false
+				v.Log("voice_turn_closed", map[string]any{"turn": nil, "leftover": true, "open_turns": len(v.open)})
+			} else if sc.TurnComplete {
 				deliver(MindEvent{Kind: MindDone})
 				if cur != nil {
 					v.Log("voice_turn_closed", map[string]any{"turn": cur.id, "cancelled": cur.cancelled, "interrupted": sc.Interrupted})
@@ -595,6 +616,7 @@ func (v *Voice) closeLocked() {
 		v.sess.Close()
 		v.sess = nil
 		v.open = nil
+		v.leftover, v.leftoverCut = false, false
 		v.Log("voice_session_closed", map[string]any{"handle": v.handle != ""})
 	}
 }
