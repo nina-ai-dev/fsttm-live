@@ -40,6 +40,9 @@ import (
 var static embed.FS
 
 type Web struct {
+	// Addr: where her panel's HTTP listens (default ":8770"); "" none: her panel on gRPC alone (Grpc, a build with the
+	// tag grpc), its calls answered by the same handler in process and no page, API or event stream served over HTTP
+	// (a car's core: gRPC its only transport).
 	Addr string `yaml:"addr"`
 	// AllowOrigin: the pages of these origins may use the API from their own (Home Assistant's
 	// dashboard, http://homeassistant.local:8123: its Nina card reads the state and the events and
@@ -604,9 +607,23 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		}
 		token = t
 	}
-	ln, err := Listen(w.Addr)
-	if err != nil {
-		return err
+	if w.Addr == "" { // gRPC alone: nothing listens on HTTP
+		if w.Grpc == "" {
+			return fmt.Errorf("web: neither addr nor grpc: her panel served nowhere")
+		}
+		if serveGRPC == nil {
+			return fmt.Errorf("web: grpc %s alone, but gRPC is not in this build (go build -tags grpc)", w.Grpc)
+		}
+		if w.Guests != nil {
+			return fmt.Errorf("web: guests need her panel's HTTP (addr)")
+		}
+	}
+	var ln net.Listener
+	var err error
+	if w.Addr != "" {
+		if ln, err = Listen(w.Addr); err != nil {
+			return err
+		}
 	}
 	var g *guests
 	if w.Guests != nil {
@@ -617,21 +634,34 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		}
 		w.guestRoutes(mux, g)
 	}
-	h.Log("web", map[string]any{"addr": ln.Addr().String(), "token": token != "", "guests": g != nil})
+	addr := ""
+	if ln != nil {
+		addr = ln.Addr().String()
+	}
+	h.Log("web", map[string]any{"addr": addr, "token": token != "", "guests": g != nil})
 	panel := w.cors(w.guard(token, g, w.writersOnly(mux)))
-	bound := map[string]any{"web": Bound(ln)} // where she is reached, as bound (a random port, a socket): her facts' "panel"
+	bound := map[string]any{} // where she is reached, as bound (a random port, a socket): her facts' "panel"
+	if ln != nil {
+		bound["web"] = Bound(ln)
+	}
+	var grpcDone chan error
 	if w.Grpc != "" {
 		if serveGRPC == nil {
 			h.Log("web", map[string]any{"grpc": w.Grpc, "error": "not in this build (go build -tags grpc)"})
 		} else if gln, err := Listen(w.Grpc); err != nil {
-			ln.Close()
+			if ln != nil {
+				ln.Close()
+			}
 			return fmt.Errorf("grpc %s: %w", w.Grpc, err)
 		} else {
 			bound["grpc"] = Bound(gln)
+			grpcDone = make(chan error, 1)
 			go func() {
-				if err := serveGRPC(ctx, gln, panel, h.Log); err != nil {
+				err := serveGRPC(ctx, gln, panel, h.Log)
+				if err != nil {
 					h.Log("web", map[string]any{"grpc": w.Grpc, "error": err.Error()})
 				}
+				grpcDone <- err
 			}()
 		}
 	}
@@ -641,6 +671,9 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 	}
 	w.facts["panel"] = bound
 	w.mu.Unlock()
+	if ln == nil { // gRPC alone: her panel lasts as long as its gRPC
+		return <-grpcDone
+	}
 	srv := &http.Server{Handler: panel}
 	go func() { <-ctx.Done(); srv.Close() }()
 	return srv.Serve(ln)
