@@ -472,6 +472,57 @@ func TestHerPluginsComeTyped(t *testing.T) {
 	}
 }
 
+// Who can be here and who is comes typed, as an event and in her state's facts, in either form a host tells it: each
+// one's "here" and its face's folder, or a list with the name of the active one. What Persona has no field for (its
+// moods, its names) stays HTTP's. CONTROL: an event with neither form is not typed.
+func TestWhoIsHereComesTyped(t *testing.T) {
+	h, _, c := both(t, &Web{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	evs, err := c.Stream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs.Recv() // her status
+	for h.subscribers() < 2 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	h.emit(map[string]any{"ev": "personas", "personas": []any{
+		map[string]any{"name": "host", "said": "Host", "stands_in": false, "here": false},
+		map[string]any{"name": "elio", "said": "Elio", "stands_in": true, "here": true, "voice": "Enceladus", "credit": "c", "face": "/p/persona-elio/face-work"}}})
+	got, err := evs.Recv()
+	ps := got.GetPersonas().GetPersonas()
+	if err != nil || len(ps) != 2 || ps[0].GetName() != "host" || ps[0].GetHere() || ps[0].GetStandsIn() || ps[0].GetFace() != "" ||
+		ps[1].GetSaid() != "Elio" || !ps[1].GetHere() || !ps[1].GetStandsIn() || ps[1].GetVoice() != "Enceladus" ||
+		ps[1].GetCredit() != "c" || ps[1].GetFace() != "/p/persona-elio/face-work" {
+		t.Fatalf("who is here: %v %v", got, err)
+	}
+	for { // the fact kept: in her state too (sticky)
+		st, err := c.GetState(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p := st.GetFacts().GetPersonas(); len(p) == 2 && p[1].GetHere() && p[1].GetFace() == "/p/persona-elio/face-work" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// the other form: a list and the active one's name; a face that is no folder (true) is none here
+	h.emit(map[string]any{"ev": "personas", "active": "host", "voices": []any{"A"}, "errors": []any{}, "list": []any{
+		map[string]any{"name": "host", "said": "Host", "names": []any{"Host"}, "stands_in": false, "face": true, "moods": []any{"calm"}},
+		map[string]any{"name": "elio", "said": "Elio", "stands_in": true, "voice": "Enceladus", "face": true}}})
+	got, err = evs.Recv()
+	ps = got.GetPersonas().GetPersonas()
+	if err != nil || len(ps) != 2 || !ps[0].GetHere() || ps[1].GetHere() || ps[0].GetFace() != "" || ps[1].GetVoice() != "Enceladus" {
+		t.Fatalf("who is here, by the active one's name: %v %v", got, err)
+	}
+	h.emit(map[string]any{"ev": "personas", "voices": []any{"A"}}) // neither form: not typed, nothing sent
+	h.emit(map[string]any{"ev": "explanation", "text": "next"})
+	if got, _ := evs.Recv(); got.GetExplanation().GetText() != "next" {
+		t.Errorf("personas with no list was typed: %v", got)
+	}
+}
+
 // A bridge (cmd/panel-bridge: ServeGRPC in front of a proxy to another panel's HTTP) answers as her panel's own gRPC:
 // the same state, a screen write kept there, her events as they come through the proxy.
 func TestABridgeServesAnotherPanelsHTTP(t *testing.T) {

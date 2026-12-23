@@ -175,6 +175,11 @@ func projState(m map[string]any) map[string]any {
 		if f["panel"] != nil {
 			facts["panel"] = f["panel"]
 		}
+		if ps, ok := f["personas"].(map[string]any); ok {
+			if l := projPersonas(ps); l != nil {
+				facts["personas"] = l
+			}
+		}
 		if st, ok := f["settings"].(map[string]any); ok {
 			if st["plugins"] != nil {
 				facts["plugins"] = projPlugins(st["plugins"])
@@ -200,6 +205,44 @@ func projPlugins(v any) []any {
 		e := map[string]any{"name": p["name"], "title": p["title"]}
 		if c, ok := p["cards"].(map[string]any); ok && c["data"] != nil {
 			e["data"] = c["data"]
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// projPersonas: who can be here as Persona reads them, from her "personas" event's body in either form a host tells
+// it: a list "personas" whose entries say "here" and their "face" folder, or "list" with the name "active" (a face
+// that is no folder there: a web view's own). nil: neither.
+func projPersonas(body map[string]any) []any {
+	l, ok := body["personas"].([]any)
+	active, named := "", false
+	if !ok {
+		if l, ok = body["list"].([]any); !ok {
+			return nil
+		}
+		active, _ = body["active"].(string)
+		named = true
+	}
+	out := make([]any, 0, len(l))
+	for _, x := range l {
+		p, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		e := map[string]any{}
+		for _, k := range []string{"name", "said", "voice", "credit", "face"} {
+			if v, ok := p[k].(string); ok {
+				e[k] = v
+			}
+		}
+		for _, k := range []string{"stands_in", "here"} {
+			if v, ok := p[k].(bool); ok {
+				e[k] = v
+			}
+		}
+		if named {
+			e["here"] = e["name"] == active && active != ""
 		}
 		out = append(out, e)
 	}
@@ -274,6 +317,13 @@ func typedEvent(e map[string]any) *panelv1.Event {
 		}
 		if read(typed, x) == nil {
 			return &panelv1.Event{Kind: &panelv1.Event_Plugins{Plugins: x}}
+		}
+	case "personas":
+		if l := projPersonas(body); l != nil {
+			x := &panelv1.Personas{}
+			if read(map[string]any{"personas": l}, x) == nil {
+				return &panelv1.Event{Kind: &panelv1.Event_Personas{Personas: x}}
+			}
 		}
 	case "explanation":
 		x := &panelv1.Explanation{}

@@ -16,8 +16,8 @@
 // fields holds its value in the other one; any other message is the object, its key added). A test refuses any map.
 //
 // Not typed yet, so HTTP only: the guest tickets (/api/guest), the audio (/api/audio, a WebSocket), the debug and static
-// files; in her state's facts every sticky kind but screen (persona, surprises, settings, whatsapp, view, personas,
-// narration); in prefs bubble_points (her voice's distance calibration); and every event kind but those in Event.
+// files; in her state's facts every sticky kind but screen and personas (persona, surprises, settings, whatsapp, view,
+// narration), and of personas all but Persona's fields; in prefs bubble_points (her voice's distance calibration); and every event kind but those in Event.
 // Each comes when a viewer draws it.
 syntax = "proto3";
 
@@ -78,6 +78,26 @@ message Facts {
   repeated Plugin plugins = 2;   // her settings' plugins (facts.settings.plugins), what a view needs of each
   Endpoints panel = 3;           // where her panel is reached, as bound: her settings show it (a random port, a socket)
   string account = 4;            // the account she is signed in with (her settings' account; "" none): a profile's name
+  repeated Persona personas = 5; // who can be here and who is (her sticky "personas"), what a view needs of each
+}
+
+// Persona: one who can be here, as a view needs it: its name, the name it is called by, whether it stands in for the
+// host's own, whether it is the one here now, its voice, where its face comes from (credit), and the folder of its
+// face's frames on this machine ("": the view's own faces). A host tells them as a list ("personas", each with "here"
+// and "face") or as "list" and the name "active": both are read into this.
+message Persona {
+  string name = 1;
+  string said = 2;
+  bool stands_in = 3;
+  bool here = 4;
+  string voice = 5;
+  string credit = 6;
+  string face = 7;
+}
+
+// Personas: her "personas" event's typed part.
+message Personas {
+  repeated Persona personas = 1;
 }
 
 // Endpoints: her panel's addresses as bound: web "host:port" (port 0 asked: the one picked) or "unix:///path"; grpc
@@ -363,6 +383,7 @@ message Event {
     Plugins plugins = 9;       // her plugins changed (her "settings" event, when it has them)
     PluginCode code = 10;      // a plugin's code to show (a Code element's), or its end
     Said said = 11;            // a piece of her reply, as she speaks it
+    Personas personas = 12;    // who can be here and who is, when it changes
   }
 }
 
