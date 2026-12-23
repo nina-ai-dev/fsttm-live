@@ -1,4 +1,4 @@
-//go:build !android
+//go:build !android && !nosherpa
 
 // Package vad is a neural voice detector (sherpa-onnx's: Silero VAD or TEN VAD) that confirms an utterance the
 // endpointer's WebRTC detector opened is a voice, not a click (the user, 2026-11-30: "Nina reacting strongly on

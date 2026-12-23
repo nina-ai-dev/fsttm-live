@@ -1,16 +1,17 @@
-//go:build android
+//go:build android || nosherpa
 
 package kws
 
 import "errors"
 
 // On Android there is no local wake word (sherpa-onnx's Go module links Linux's libraries): the
-// app listens while it is in front, so the dialogue runs without a spotter.
+// app listens while it is in front, so the dialogue runs without a spotter. The same with the build tag nosherpa: a
+// machine whose config names no local wake word or voice detector (the car) ships without sherpa-onnx, 31 MB.
 
 type Spotter struct{}
 
 func New(dir, keywords string, threshold float32) (*Spotter, error) {
-	return nil, errors.New("kws: no local wake word on android")
+	return nil, errors.New("kws: no local wake word in this build")
 }
 
 func (k *Spotter) Begin()             {}

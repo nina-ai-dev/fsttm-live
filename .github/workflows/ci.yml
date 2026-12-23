@@ -21,6 +21,10 @@ jobs:
         run: GOWORK=off go vet ./...
       - name: test
         run: GOWORK=off go test -count=1 ./...
+      - name: without sherpa-onnx (tag nosherpa, the car's build): it builds, and links neither library
+        run: |
+          GOWORK=off go vet -tags nosherpa ./internal/kws ./internal/vad ./pkg/dialogue
+          ! GOWORK=off go list -tags nosherpa -deps ./pkg/dialogue | grep sherpa
       - name: test (gRPC panel)
         # her panel's gRPC is a build tag (internal/plugins/web/grpc.go): its tests run only in that build
         run: GOWORK=off go vet -tags grpc ./internal/plugins/web && GOWORK=off go test -count=1 -tags grpc ./internal/plugins/web ./api/...
