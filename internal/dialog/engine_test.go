@@ -1435,6 +1435,36 @@ func TestAsleepHerNameMustAddressHer(t *testing.T) {
 	}
 }
 
+// Asleep, a request whose interim words called her by name is hers, also when the transcriber's final spells the name
+// another way. CONTROL: a name never written, a sentence about her, and a final that differs in more than the name.
+func TestAsleepANameLostInTheFinal(t *testing.T) {
+	for _, c := range []struct {
+		interims []string
+		final    string
+		hers     bool
+	}{
+		{[]string{"Nina", "Nina, what is", "Nina, what is playing?"}, "Neena what is playing?", true},
+		{[]string{"What is playing, Nina?"}, "What is playing, Neena?", true},
+		{[]string{"Neena what is playing?"}, "Neena what is playing?", false},
+		{[]string{"Nina, what is playing?", "Neena, what is playing?"}, "Neena what is playing?", false},
+		{[]string{"I told my friend that Nina is sleeping"}, "I told my friend that Neena is sleeping", false},
+		{[]string{"Nina, what is playing?"}, "Mina, what is paying?", false},
+		{[]string{"Nina"}, "Mina.", false},
+	} {
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+		r.e.onVad(audio.Event{Kind: audio.Start})
+		seq := r.e.seq
+		for _, w := range c.interims {
+			r.e.onHeard(live.Heard{Seq: seq, Text: w})
+		}
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: 1200 * time.Millisecond, Pitched: 900 * time.Millisecond})
+		r.e.onHeard(live.Heard{Seq: seq, Text: c.final, Final: true})
+		if got := len(r.mind.turns) == 1; got != c.hers || got != r.has("name_kept") {
+			t.Errorf("%q, then %q: taken %v (%q)", c.interims, c.final, got, r.mind.turns)
+		}
+	}
+}
+
 type fakeNarrator struct {
 	texts []string
 	out   func([]byte)

@@ -279,6 +279,9 @@ type Engine struct {
 	// listening window waits for its final (the maintainer, 2026-12-05)
 	interimAt  time.Time
 	interimSeq int
+	// lastInterim: the last interim words of utterance lastInterimSeq (kept past its final, unlike interimSeq)
+	lastInterim    string
+	lastInterimSeq int
 	// stopHeard: utterances whose interim words were a stop for the program audio ("Nina, stop"): their final says
 	// so even when its transcript lost the words
 	stopHeard map[int]bool
@@ -638,6 +641,7 @@ func (e *Engine) onHeard(h live.Heard) {
 		}
 		if strings.TrimSpace(h.Text) != "" {
 			e.interimAt, e.interimSeq = time.Now(), h.Seq
+			e.lastInterim, e.lastInterimSeq = h.Text, h.Seq
 			e.noteInterim(h.Seq, h.Text)
 			if h.Seq == e.seq && e.open && !e.tent[h.Seq] && !readBack(h.Text) {
 				e.hushFor(h.Text)
@@ -688,6 +692,10 @@ func (e *Engine) onHeard(h live.Heard) {
 			e.Log("program_stop", map[string]any{"seq": h.Seq, "heard": h.Text})
 			h.Text = e.nameWord() + e.cfg.Words.StopTail
 		}
+	}
+	if h.Seq == e.lastInterimSeq && !e.Attn.Awake() && !readBack(e.lastInterim) && e.lostName(e.lastInterim, h.Text) {
+		e.Log("name_kept", map[string]any{"seq": h.Seq, "heard": h.Text, "interim": e.lastInterim})
+		h.Text = e.lastInterim
 	}
 	lone := e.lone[h.Seq]
 	delete(e.lone, h.Seq) // the first final decides, with words or without: a second one is no second call
@@ -2298,6 +2306,29 @@ func (e *Engine) nameWord() string {
 		return e.name
 	}
 	return bareName
+}
+
+// lostName: the transcriber's last interim called her by name, and its final is the same words but for the name, which
+// it spells another way (1 of 12 spoken requests, 2026-12-23). Only a name it wrote itself counts: nothing is compared
+// by sound. More than the name must have been said, and nothing else may differ.
+func (e *Engine) lostName(interim, final string) bool {
+	was, is := words(interim), words(final)
+	if len(was) != len(is) || len(was) < 2 || !e.addressesHer(interim) {
+		return false
+	}
+	lost := 0
+	for i := range was {
+		if hers, _ := e.Attn.MatchWake(is[i]); hers {
+			return false // the final has it
+		}
+		if was[i] != is[i] {
+			if hers, _ := e.Attn.MatchWake(was[i]); !hers {
+				return false
+			}
+			lost++
+		}
+	}
+	return lost == 1
 }
 
 // noteInterim: an interim of utterance seq; whether it wrote her name in its own words (a read-back in quotes is not).
