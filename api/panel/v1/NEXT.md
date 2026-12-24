@@ -24,7 +24,8 @@ From the port of Nina Live's screen to the car (s-1b002603, `steps/live-scenario
 - **Today:** her web view draws the person's words while they speak (`interim`), then as heard (`heard`), and marks
   what she let pass (`asleep_ignored`: said while she slept; `echo`: her own voice heard back). None of the four is
   in `Event`, so a view over gRPC shows a turn only when it is complete: the person sees nothing while they speak.
-- **The fix:** four kinds in `Event`, each as her JSON has it and no more:
+- **The fix:** four kinds in `Event`, each with those of her JSON's fields that a view draws (`heard` also has
+  `after_end_ms`, a measure for her log, left out):
   - `Interim interim`: `seq` (the hearing's number), `text`.
   - `Heard heard`: `seq`, `text`, `late`, `tentative`, `interim` (it was an interim taken as the end).
   - `Ignored asleep_ignored`: `text`.
