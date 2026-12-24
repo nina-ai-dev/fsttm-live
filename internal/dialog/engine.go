@@ -269,7 +269,7 @@ type Engine struct {
 	namedIn  map[int]bool
 	others   []string // the other personas' names she knows here: a call to one of them is not hers
 	uttEnd   time.Time
-	tent     map[int]bool // seq → started while Nina held the floor (echo until proven otherwise)
+	tent     map[int]bool // seq → started while the voice held the floor (echo until proven otherwise)
 	// the hearing's owner (dictation.go): whose it is; since when nothing final was dictated; until when it is
 	// nobody's unless asked again; seq → what an utterance begun under another owner than her is
 	hearer      Hearer
@@ -281,7 +281,7 @@ type Engine struct {
 	after       string         // words that came with a bare name while she answered it: her next turn
 	bare        map[int]bool   // seq → her name alone, woken to at its end (its transcript adds only the rest)
 	lone        map[int]bool   // seq → her name alone, by its sound, while she was awake (for a transcript with no words)
-	echoOf      map[int]string // seq → what Nina was saying when its barge-in was confirmed
+	echoOf      map[int]string // seq → what the voice was saying when its barge-in was confirmed
 	interim     string
 	// interimAt: when the open (or last) utterance's words last came as an interim not yet final (interimSeq): her
 	// listening window waits for its final (the maintainer, 2026-12-05)

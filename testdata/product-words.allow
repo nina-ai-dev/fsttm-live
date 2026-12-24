@@ -61,8 +61,6 @@ internal/dialog/engine.go: // FollowUp: while awake, an utterance without Nina's
 internal/dialog/engine.go: // shown: the reply's words all the same (nina-controller, 2026-12-10: a line typed in setup mode got an empty reply).
 internal/dialog/engine.go: // ProgramListen: while program audio plays, after a reply to her name alone ("Nina" → "Yes?") she listens this
 internal/dialog/engine.go: // spotter her name before a sentence: 2026-11-26, pero, "Nina, what time is it?" 0.02 to the first).
-internal/dialog/engine.go: tent     map[int]bool   // seq → started while Nina held the floor (echo until proven otherwise)
-internal/dialog/engine.go: echoOf   map[int]string // seq → what Nina was saying when its barge-in was confirmed
 internal/dialog/engine.go: // stopHeard: utterances whose interim words were a stop for the program audio ("Nina, stop"): their final says
 internal/dialog/engine.go: // SpeakingSince: when the current reply's audio started (zero if Nina is silent).
 internal/dialog/engine.go: e.tent[e.seq] = true // Nina holds the floor: her own voice until words say otherwise
