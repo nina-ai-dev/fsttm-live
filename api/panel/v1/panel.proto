@@ -87,6 +87,7 @@ message Facts {
   string account = 4;            // the account she is signed in with (her settings' account; "" none): a profile's name
   repeated Persona personas = 5; // who can be here and who is (her sticky "personas"), what a view needs of each
   Surprises surprises = 6;       // her surprises' count (her sticky "surprises"): the flag
+  Mood mood = 7;                 // the mood she is in and its look (her sticky "persona"), where her host runs moods
 }
 
 // Surprises: how many surprises the person has not heard about, and how many of her records are still open. A view
@@ -94,6 +95,18 @@ message Facts {
 message Surprises {
   int32 unseen = 1;
   int32 open = 2;
+}
+
+// Mood: her "persona" event's typed part: the mood she is in and the look that goes with it, at each evaluation of a
+// host that runs moods (one that does not never tells it: a view then keeps its own look, the day's). artwork names
+// one of her looks, as her faces' folders are named; pinned is the mood a person chose in her settings ("": she
+// chooses), her JSON's key "override".
+message Mood {
+  string artwork = 1;
+  string mood = 2;
+  string since = 3;   // RFC 3339: since when she is in it
+  string moon = 4;
+  string pinned = 5 [json_name = "override"];
 }
 
 // Persona: one who can be here, as a view needs it: its name, the name it is called by, whether it stands in for the
@@ -556,6 +569,7 @@ message Event {
     AskedCard card = 27;       // a host's card that asks, at each change of it
     Dictated dictated = 28;    // words heard for a field (dictation on)
     Dictation dictation = 29;  // dictation on or off
+    Mood mood = 32;            // "persona": her mood, at each evaluation: the look that goes with it
   }
   // seq: her panel's number of this event, going up through one run of hers; with gaps (an event of a kind not typed
   // has a number too). 0: her status, which is whole each time and has no place in the order. run names the run: a

@@ -183,6 +183,9 @@ func projState(m map[string]any) map[string]any {
 		if su, ok := f["surprises"].(map[string]any); ok { // her sticky "surprises": the event, its two counts
 			facts["surprises"] = map[string]any{"unseen": su["unseen"], "open": su["open"]}
 		}
+		if mo, ok := f["persona"].(map[string]any); ok { // her sticky "persona": the mood she is in and its look
+			facts["mood"] = projMood(mo)
+		}
 		if st, ok := f["settings"].(map[string]any); ok {
 			if st["plugins"] != nil {
 				facts["plugins"] = projPlugins(st["plugins"])
@@ -194,6 +197,17 @@ func projState(m map[string]any) map[string]any {
 	}
 	m["facts"] = facts
 	return project(m, stateDesc).(map[string]any)
+}
+
+// projMood: her "persona" event's body as Mood reads it: its five keys, whatever else a host puts beside them.
+func projMood(body map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, k := range []string{"artwork", "mood", "since", "moon", "override"} {
+		if v, ok := body[k].(string); ok {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // projPlugins: her plugins as Plugin reads them: each one's name, title, and its cards.json "data".
@@ -367,6 +381,11 @@ func typedEvent(e map[string]any) *panelv1.Event {
 		x := &panelv1.Surprises{}
 		if read(body, x) == nil {
 			return &panelv1.Event{Kind: &panelv1.Event_Surprises{Surprises: x}}
+		}
+	case "persona": // her mood and its look
+		x := &panelv1.Mood{}
+		if read(projMood(body), x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_Mood{Mood: x}}
 		}
 	// the bubble around the words: the keys a view draws by; her measures beside them are not typed
 	case "vad_start":

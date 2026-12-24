@@ -3,7 +3,15 @@
 Open items, to land together in the next change of `panel.proto` (every copy of it changes with it: nina-car's
 `qt/proto/panel.proto` must equal this one).
 
-Nothing is open now. Landed on 24 December 2026, after the items below:
+Nothing is open now. Landed on 25 December 2026, after the items below:
+
+- **Her mood and its look** (asked by ivx-controller for the car, where her host can run moods): `Mood` (`artwork`,
+  `mood`, `since`, `moon`, `pinned`: her JSON's key `override`), as `Event.mood` (her event `persona`, at each
+  evaluation) and in `Facts.mood` (the last one told, for a view that opens now). A host that runs no moods tells
+  none: a view then keeps its own look. With it her `persona` is no longer a kind that is shown and not typed, and it
+  comes in `Recent` as her surprises do. The copy in ivx-hmi (`nina-qt/qt/proto/panel.proto`) must change with it.
+
+Landed on 24 December 2026, after the items below:
 
 - **A host's card that asks** (asked for the car's question card, s-6cc9d47a `steps/question-card.md`): `AskedCard`
   and `AskedOption`, as `Event.card`: the host's own event `card` (a kind the host declares), told at every change of

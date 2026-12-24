@@ -178,7 +178,7 @@ func TestHerConversationAndRecentComeTypedOverGRPC(t *testing.T) {
 	h.emit(map[string]any{"ev": "turn", "turn": 4, "text": "hello", "after_end_ms": 120})
 	h.emit(map[string]any{"ev": "reply_done", "said": "Hi.", "audio": true, "total_s": 1.5})
 	h.emit(map[string]any{"ev": "tool", "name": "web_search", "args": map[string]any{"q": "news", "n": 3}, "result": map[string]any{"status": "ok", "text": "Three."}})
-	h.emit(map[string]any{"ev": "persona", "artwork": "x"}) // recent, but not typed yet: HTTP only
+	h.emit(map[string]any{"ev": "presence", "who": "x"}) // recent, but not typed yet: HTTP only
 	var conv, recent *panelv1.Events
 	for i := 0; i < 100; i++ {
 		conv, _ = c.GetConversation(context.Background())
@@ -193,7 +193,7 @@ func TestHerConversationAndRecentComeTypedOverGRPC(t *testing.T) {
 		t.Fatalf("the conversation: %v", conv)
 	}
 	if r := recent.GetEvents(); len(r) != 1 || argOf(r[0].GetTool().GetArgs(), "n") != "3" || r[0].GetTool().GetResult().GetText() != "Three." {
-		t.Errorf("recent (persona not typed: left out): %v", recent)
+		t.Errorf("recent (presence not typed: left out): %v", recent)
 	}
 }
 
@@ -213,7 +213,7 @@ func TestHerEventsComeTypedOverGRPC(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	h.emit(map[string]any{"ev": "kept_back", "x": 1})             // not shown to her pages
-	h.emit(map[string]any{"ev": "persona", "artwork": "x"})       // shown, not typed yet: HTTP only
+	h.emit(map[string]any{"ev": "presence", "who": "x"})          // shown, not typed yet: HTTP only
 	h.emit(map[string]any{"ev": "turn", "text": "hi", "turn": 2}) // typed
 	got, err := evs.Recv()
 	if err != nil || got.GetTurn().GetText() != "hi" || got.GetTurn().GetTurn() != 2 {
@@ -728,7 +728,7 @@ func TestHerEventsNumbersComeTyped(t *testing.T) {
 	}
 	was := st.GetThrough()
 	h.emit(map[string]any{"ev": "turn", "text": "one", "turn": 1})
-	h.emit(map[string]any{"ev": "persona", "artwork": "x"}) // shown, not typed: a number that no typed event has
+	h.emit(map[string]any{"ev": "presence", "who": "x"}) // shown, not typed: a number that no typed event has
 	h.emit(map[string]any{"ev": "reply_done", "said": "Two."})
 	a, errA := evs.Recv()
 	b, errB := evs.Recv()
@@ -775,6 +775,8 @@ func TestTheHeardWordsAndHerSurprisesComeTyped(t *testing.T) {
 		{"ev": "echo", "seq": 10, "text": "here is some jazz"},
 		{"ev": "echo", "seq": 11, "text": "jazz", "overlap": true},
 		{"ev": "surprises", "unseen": 2, "open": 5},
+		{"ev": "persona", "artwork": "booth", "mood": "lively", "since": "2026-12-25T03:10:00+02:00", "moon": "full moon", "override": ""},
+		{"ev": "persona", "artwork": "slate", "mood": "still", "since": "2026-12-25T03:40:00+02:00", "moon": "full moon", "override": "still"},
 	}
 	for _, e := range hers {
 		body := maps.Clone(e)
@@ -791,6 +793,8 @@ func TestTheHeardWordsAndHerSurprisesComeTyped(t *testing.T) {
 			m = &panelv1.Echo{}
 		case "surprises":
 			m = &panelv1.Surprises{}
+		case "persona":
+			m = &panelv1.Mood{}
 		}
 		typedStrict(t, e["ev"].(string), body, m)
 		h.emit(e)
@@ -818,6 +822,11 @@ func TestTheHeardWordsAndHerSurprisesComeTyped(t *testing.T) {
 	if x := got[6].GetSurprises(); x.GetUnseen() != 2 || x.GetOpen() != 5 {
 		t.Errorf("her surprises' count: %v", got[6])
 	}
+	// her mood and its look, at each evaluation: the look her temperament chose, then the one a person pinned
+	if x, y := got[7].GetMood(), got[8].GetMood(); x.GetArtwork() != "booth" || x.GetMood() != "lively" || x.GetSince() != "2026-12-25T03:10:00+02:00" ||
+		x.GetMoon() != "full moon" || x.GetPinned() != "" || y.GetArtwork() != "slate" || y.GetMood() != "still" || y.GetPinned() != "still" {
+		t.Errorf("her mood: %v, %v", got[7], got[8])
+	}
 	for i := 1; i < len(got); i++ { // in the order told, each with its number
 		if got[i].GetSeq() <= got[i-1].GetSeq() {
 			t.Errorf("event %d has number %d after %d", i, got[i].GetSeq(), got[i-1].GetSeq())
@@ -828,11 +837,15 @@ func TestTheHeardWordsAndHerSurprisesComeTyped(t *testing.T) {
 	if err != nil || st.GetFacts().GetSurprises().GetUnseen() != 2 || st.GetFacts().GetSurprises().GetOpen() != 5 {
 		t.Errorf("her state's facts: %v %v, want 2 unseen and 5 open", st.GetFacts(), err)
 	}
+	// her mood in her state, for a view that opens now: the last one told
+	if mo := st.GetFacts().GetMood(); mo.GetArtwork() != "slate" || mo.GetMood() != "still" || mo.GetPinned() != "still" || mo.GetMoon() != "full moon" {
+		t.Errorf("her state's mood: %v", mo)
+	}
 	typedStrict(t, "/api/state", projState(overHTTP(t, "GET", base+"/api/state", nil).(map[string]any)), &panelv1.State{})
-	// CONTROL: before any surprises event her state has none
+	// CONTROL: before any surprises event her state has none; and a host that runs no moods tells none: no mood
 	_, _, c2 := both(t, &Web{})
-	if st, err := c2.GetState(ctx); err != nil || st.GetFacts().GetSurprises() != nil {
-		t.Errorf("CONTROL: a panel told of no surprises: %v %v", st.GetFacts(), err)
+	if st, err := c2.GetState(ctx); err != nil || st.GetFacts().GetSurprises() != nil || st.GetFacts().GetMood() != nil {
+		t.Errorf("CONTROL: a panel told of no surprises and no mood: %v %v", st.GetFacts(), err)
 	}
 }
 
