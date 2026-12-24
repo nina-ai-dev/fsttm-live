@@ -702,3 +702,135 @@ func TestHerAccountInHerFacts(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// Her events' numbers over gRPC (Event.seq, Event.run; State and Events: through, run): each typed event has the
+// number and the run her panel's HTTP says for it; her status has none; her state and her conversation say the last
+// number they have. A view applies the events above it.
+func TestHerEventsNumbersComeTyped(t *testing.T) {
+	h, _, c := both(t, &Web{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	evs, err := c.Stream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := evs.Recv()
+	if err != nil || first.GetStatus() == nil || first.GetSeq() != 0 || first.GetRun() != "" {
+		t.Fatalf("her status: %v %v, want it with no number", first, err)
+	}
+	for h.subscribers() < 2 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	st, err := c.GetState(ctx)
+	if err != nil || st.GetRun() == "" {
+		t.Fatalf("her state: %v %v, want a run", st, err)
+	}
+	was := st.GetThrough()
+	h.emit(map[string]any{"ev": "turn", "text": "one", "turn": 1})
+	h.emit(map[string]any{"ev": "persona", "artwork": "x"}) // shown, not typed: a number that no typed event has
+	h.emit(map[string]any{"ev": "reply_done", "said": "Two."})
+	a, errA := evs.Recv()
+	b, errB := evs.Recv()
+	if errA != nil || errB != nil || a.GetSeq() != was+1 || b.GetSeq() != was+3 || a.GetRun() != st.GetRun() || b.GetRun() != st.GetRun() {
+		t.Fatalf("the two typed events: %v %v (%v %v), want numbers %d and %d of run %s", a, b, errA, errB, was+1, was+3, st.GetRun())
+	}
+	conv, err := c.GetConversation(ctx)
+	if err != nil || conv.GetThrough() != was+3 || conv.GetRun() != st.GetRun() || len(conv.GetEvents()) != 2 {
+		t.Errorf("her conversation: %v %v, want two events through %d", conv, err, was+3)
+	}
+	if recent, err := c.GetRecent(ctx); err != nil || recent.GetThrough() != was+3 || recent.GetRun() != st.GetRun() {
+		t.Errorf("what she did lately: %v %v, want through %d", recent, err, was+3)
+	}
+	if st, err := c.GetState(ctx); err != nil || st.GetThrough() != was+3 {
+		t.Errorf("her state after: %v %v, want through %d", st, err, was+3)
+	}
+	h.takeFloor("HERs") // her status after numbered events: still none of its own, not the last event's
+	if s, err := evs.Recv(); err != nil || s.GetStatus().GetFloor() != "HERs" || s.GetSeq() != 0 || s.GetRun() != "" {
+		t.Errorf("her status after them: %v %v, want it with no number", s, err)
+	}
+}
+
+// The person's words as they are heard, and her surprises' count, come typed: the four kinds her web view draws in
+// the microphone's bubble, each with every key her dialogue writes (read with none dropped), and her flag's count as
+// an event and in her state's facts.
+func TestTheHeardWordsAndHerSurprisesComeTyped(t *testing.T) {
+	h, base, c := both(t, &Web{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	evs, err := c.Stream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs.Recv() // her status
+	for h.subscribers() < 2 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	// as internal/dialog/engine.go writes them, and nina-core's surprisesNow
+	hers := []map[string]any{
+		{"ev": "interim", "seq": 7, "text": "play some"},
+		{"ev": "heard", "seq": 7, "text": "play some jazz", "late": false, "after_end_ms": 412, "tentative": true, "interim": false},
+		{"ev": "asleep_ignored", "text": "is it raining", "seq": 8},
+		{"ev": "asleep_ignored", "text": "nina was there too", "why": "her name, not addressed", "seq": 9},
+		{"ev": "echo", "seq": 10, "text": "here is some jazz"},
+		{"ev": "echo", "seq": 11, "text": "jazz", "overlap": true},
+		{"ev": "surprises", "unseen": 2, "open": 5},
+	}
+	for _, e := range hers {
+		body := maps.Clone(e)
+		delete(body, "ev")
+		var m proto.Message
+		switch e["ev"] {
+		case "interim":
+			m = &panelv1.Interim{}
+		case "heard":
+			m = &panelv1.Heard{}
+		case "asleep_ignored":
+			m = &panelv1.Ignored{}
+		case "echo":
+			m = &panelv1.Echo{}
+		case "surprises":
+			m = &panelv1.Surprises{}
+		}
+		typedStrict(t, e["ev"].(string), body, m)
+		h.emit(e)
+	}
+	var got []*panelv1.Event
+	for range hers {
+		e, err := evs.Recv()
+		if err != nil {
+			t.Fatalf("after %d of %d: %v", len(got), len(hers), err)
+		}
+		got = append(got, e)
+	}
+	if x := got[0].GetInterim(); x.GetSeq() != 7 || x.GetText() != "play some" {
+		t.Errorf("the words so far: %v", got[0])
+	}
+	if x := got[1].GetHeard(); x.GetSeq() != 7 || x.GetText() != "play some jazz" || !x.GetTentative() || x.GetAfterEndMs() != 412 || x.GetLate() || x.GetInterim() {
+		t.Errorf("the words as heard: %v", got[1])
+	}
+	if x, y := got[2].GetAsleepIgnored(), got[3].GetAsleepIgnored(); x.GetText() != "is it raining" || x.GetWhy() != "" || y.GetWhy() != "her name, not addressed" || y.GetSeq() != 9 {
+		t.Errorf("heard while she slept: %v, %v", got[2], got[3])
+	}
+	if x, y := got[4].GetEcho(), got[5].GetEcho(); x.GetText() != "here is some jazz" || x.GetOverlap() || !y.GetOverlap() || y.GetSeq() != 11 {
+		t.Errorf("her own voice heard back: %v, %v", got[4], got[5])
+	}
+	if x := got[6].GetSurprises(); x.GetUnseen() != 2 || x.GetOpen() != 5 {
+		t.Errorf("her surprises' count: %v", got[6])
+	}
+	for i := 1; i < len(got); i++ { // in the order told, each with its number
+		if got[i].GetSeq() <= got[i-1].GetSeq() {
+			t.Errorf("event %d has number %d after %d", i, got[i].GetSeq(), got[i-1].GetSeq())
+		}
+	}
+	// her flag in her state, for a view that opens now: typed, and with every key of her state still read strictly
+	st, err := c.GetState(ctx)
+	if err != nil || st.GetFacts().GetSurprises().GetUnseen() != 2 || st.GetFacts().GetSurprises().GetOpen() != 5 {
+		t.Errorf("her state's facts: %v %v, want 2 unseen and 5 open", st.GetFacts(), err)
+	}
+	typedStrict(t, "/api/state", projState(overHTTP(t, "GET", base+"/api/state", nil).(map[string]any)), &panelv1.State{})
+	// CONTROL: before any surprises event her state has none
+	_, _, c2 := both(t, &Web{})
+	if st, err := c2.GetState(ctx); err != nil || st.GetFacts().GetSurprises() != nil {
+		t.Errorf("CONTROL: a panel told of no surprises: %v %v", st.GetFacts(), err)
+	}
+}

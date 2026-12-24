@@ -19,6 +19,8 @@ type fakeHost struct {
 	subs  []chan map[string]any
 	logs  []map[string]any
 	logCh chan map[string]any
+	web   *Web // the panel run on it (runWeb): its streams are counted with the subscribers
+	floor string
 }
 
 func newFakeHost() *fakeHost {
@@ -33,8 +35,16 @@ func (h *fakeHost) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 	return h.prefs, nil
 }
 func (h *fakeHost) Status() plugin.Status {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.floor != "" {
+		return plugin.Status{Floor: h.floor, Awake: true, Mind: true}
+	}
 	return plugin.Status{Floor: "FREEs", Awake: true, Mind: true}
 }
+
+// takeFloor: her status changes (told on her streams at their next look, 250 ms).
+func (h *fakeHost) takeFloor(who string) { h.mu.Lock(); h.floor = who; h.mu.Unlock() }
 func (h *fakeHost) Subscribe() (<-chan map[string]any, func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -90,7 +100,19 @@ func (h *fakeHost) emit(e map[string]any) {
 	}
 }
 
-func (h *fakeHost) subscribers() int { h.mu.Lock(); defer h.mu.Unlock(); return len(h.subs) }
+// subscribers: who is told an event emitted now: her panel's own subscription (it numbers her events and keeps her
+// facts), and each stream her panel tells them on to (order.go; before, each stream subscribed to the host itself).
+func (h *fakeHost) subscribers() int {
+	h.mu.Lock()
+	n, w := len(h.subs), h.web
+	h.mu.Unlock()
+	if w != nil {
+		w.mu.Lock()
+		n += len(w.streams)
+		w.mu.Unlock()
+	}
+	return n
+}
 
 // logged: the first log line of kind with key, waited for.
 func (h *fakeHost) logged(t *testing.T, kind, key string) map[string]any {
@@ -121,6 +143,9 @@ func runWeb(t *testing.T, w *Web, h *fakeHost) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
+	h.mu.Lock()
+	h.web = w
+	h.mu.Unlock()
 	go func() { defer close(done); _ = w.Run(ctx, h) }()
 	t.Cleanup(func() { cancel(); <-done })
 }

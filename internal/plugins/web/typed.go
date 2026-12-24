@@ -180,6 +180,9 @@ func projState(m map[string]any) map[string]any {
 				facts["personas"] = l
 			}
 		}
+		if su, ok := f["surprises"].(map[string]any); ok { // her sticky "surprises": the event, its two counts
+			facts["surprises"] = map[string]any{"unseen": su["unseen"], "open": su["open"]}
+		}
 		if st, ok := f["settings"].(map[string]any); ok {
 			if st["plugins"] != nil {
 				facts["plugins"] = projPlugins(st["plugins"])
@@ -329,6 +332,31 @@ func typedEvent(e map[string]any) *panelv1.Event {
 		x := &panelv1.Explanation{}
 		if read(body, x) == nil {
 			return &panelv1.Event{Kind: &panelv1.Event_Explanation{Explanation: x}}
+		}
+	case "interim":
+		x := &panelv1.Interim{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_Interim{Interim: x}}
+		}
+	case "heard":
+		x := &panelv1.Heard{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_Heard{Heard: x}}
+		}
+	case "asleep_ignored":
+		x := &panelv1.Ignored{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_AsleepIgnored{AsleepIgnored: x}}
+		}
+	case "echo":
+		x := &panelv1.Echo{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_Echo{Echo: x}}
+		}
+	case "surprises":
+		x := &panelv1.Surprises{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_Surprises{Surprises: x}}
 		}
 	}
 	return nil

@@ -8,6 +8,11 @@
 //	POST /api/do        {action, arg}: talk, wake, sleep, stop, mic, voice, type, say, note
 //	GET  /api/events    the event stream (server-sent events), status included
 //	GET  /api/conversation  the last turns and her replies (a screen starting shows the conversation so far)
+//
+// Her events are numbered (order.go): each "ev" on the stream has an id line, "<run>.<seq>"; /api/state says "run" and
+// "through", and /api/conversation and /api/recent say them in two headers. A screen that takes the stream and then
+// reads a snapshot applies the events numbered above its "through", and so shows nothing twice and loses nothing.
+//
 //	POST /api/screen    what a screen shows (the open card, the glyphs, the stage): kept with a revision, in /api/state's
 //	                    facts.screen, and told to every screen as a "screen" event (a write from an older revision: 409)
 package web
@@ -28,6 +33,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -91,6 +97,7 @@ type Web struct {
 	epoch  int64                     // when it started (Unix ms): the screen's revisions are this run's (a restart: anew)
 	sess   *sessions                 // her remote terminals, taking turns at her floor (/api/audio)
 	kinds  map[string]plugin.Kind    // every event kind it treats: its own, and its host's declared ones (Run)
+	order                            // her events' numbers, and the streams they are told to (order.go)
 }
 
 // builtinKinds: fsttm-live's own lists below, as one table.
@@ -160,6 +167,7 @@ func (w *Web) keep(k string, e map[string]any) {
 func (w *Web) conversation(rw http.ResponseWriter, _ *http.Request) {
 	w.mu.Lock()
 	out := append([]map[string]any{}, w.convo...)
+	w.through(rw.Header())
 	w.mu.Unlock()
 	writeJSON(rw, out)
 }
@@ -380,6 +388,7 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 	w.kinds = kindsOf(h)
 	w.mu.Lock()
 	w.host, w.epoch = h, time.Now().UnixMilli()
+	w.run = strconv.FormatInt(w.epoch, 36)
 	w.mu.Unlock()
 	evs0, cancel0 := h.Subscribe() // the sticky kinds' last events
 	go func() {
@@ -401,6 +410,7 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 					continue
 				}
 				w.mu.Lock()
+				n := w.number() // with what it changes below, under one lock: a snapshot's "through" is exact
 				if w.kind(k).Sticky {
 					w.facts[k] = e
 				}
@@ -415,6 +425,9 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 						w.recent = w.recent[len(w.recent)-80:]
 					}
 				}
+				if w.kind(k).Shown {
+					w.tell(numbered{n, e})
+				}
 				w.mu.Unlock()
 			}
 		}
@@ -422,6 +435,7 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 	mux.HandleFunc("GET /api/recent", func(rw http.ResponseWriter, r *http.Request) {
 		w.mu.Lock()
 		out := append([]map[string]any{}, w.recent...)
+		w.through(rw.Header())
 		w.mu.Unlock()
 		writeJSON(rw, out)
 	})
@@ -438,8 +452,10 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		if w.screen != nil {
 			facts["screen"] = w.screen
 		}
+		through, run := w.seq, w.run
 		w.mu.Unlock()
-		writeJSON(rw, map[string]any{"prefs": h.Prefs(), "status": h.Status(), "choices": h.Choices(), "facts": facts})
+		writeJSON(rw, map[string]any{"prefs": h.Prefs(), "status": h.Status(), "choices": h.Choices(), "facts": facts,
+			"through": through, "run": run})
 	})
 	mux.HandleFunc("POST /api/prefs", func(rw http.ResponseWriter, r *http.Request) {
 		var patch map[string]json.RawMessage
@@ -564,7 +580,7 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		}
 		rw.Header().Set("Content-Type", "text/event-stream")
 		rw.Header().Set("Cache-Control", "no-cache")
-		evs, cancel := h.Subscribe()
+		evs, cancel := w.listen() // her events as numbered, in that order
 		defer cancel()
 		tick := time.NewTicker(250 * time.Millisecond)
 		defer tick.Stop()
@@ -580,12 +596,12 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 			case <-r.Context().Done():
 				return
 			case e, ok := <-evs:
-				if !ok {
+				if !ok { // it fell behind and one was not taken: the stream ends, so that none is lost unnoticed
 					return
 				}
-				if k, _ := e["ev"].(string); w.kind(k).Shown {
-					send("ev", e)
-				}
+				b, _ := json.Marshal(e.ev)
+				fmt.Fprintf(rw, "id: %s.%d\nevent: ev\ndata: %s\n\n", w.run, e.n, b)
+				fl.Flush()
 			case <-tick.C:
 				if s := h.Status(); s != last {
 					last = s

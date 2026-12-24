@@ -18,6 +18,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -83,15 +84,21 @@ func (g *grpcPanel) request(ctx context.Context, method, path string, body any) 
 
 // call: her panel's answer to the call, as JSON (a refusal: the call's error).
 func (g *grpcPanel) call(ctx context.Context, method, path string, body any) (map[string]any, any, error) {
+	m, v, _, err := g.callWith(ctx, method, path, body)
+	return m, v, err
+}
+
+// callWith: call, and the answer's headers.
+func (g *grpcPanel) callWith(ctx context.Context, method, path string, body any) (map[string]any, any, http.Header, error) {
 	r, err := g.request(ctx, method, path, body)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	rec := &recorder{header: http.Header{}}
 	g.panel.ServeHTTP(rec, r)
 	v, err := answer(rec.status(), rec.buf.Bytes())
 	m, _ := v.(map[string]any)
-	return m, v, err
+	return m, v, rec.header, err
 }
 
 // answer: her panel's answer as JSON, or the refusal as an error.
@@ -127,11 +134,13 @@ func (g *grpcPanel) GetState(ctx context.Context, _ *emptypb.Empty) (*panelv1.St
 }
 
 func (g *grpcPanel) events(ctx context.Context, path string) (*panelv1.Events, error) {
-	_, v, err := g.call(ctx, http.MethodGet, path, nil)
+	_, v, h, err := g.callWith(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return nil, err
 	}
-	out := &panelv1.Events{}
+	// the list's last number and its run, from the answer's headers (order.go); a panel from before them says none: 0
+	out := &panelv1.Events{Run: h.Get(HeaderRun)}
+	out.Through, _ = strconv.ParseUint(h.Get(HeaderThrough), 10, 64)
 	list, _ := v.([]any)
 	for _, x := range list {
 		if e, ok := x.(map[string]any); ok {
@@ -200,15 +209,19 @@ func (g *grpcPanel) Stream(_ *emptypb.Empty, st grpc.ServerStreamingServer[panel
 	defer func() { cancel(); pr.Close(); <-done }() // a write held by a gone reader returns, and the handler ends
 	sc := bufio.NewScanner(pr)
 	sc.Buffer(make([]byte, 64<<10), 8<<20) // an event may be large (her conversation's lines, a card's options)
-	kind := ""
+	kind, id := "", ""
 	for sc.Scan() {
 		line := sc.Text()
-		if line == "" { // an event ends: the next names its own kind
-			kind = ""
+		if line == "" { // an event ends: the next names its own kind and its own number
+			kind, id = "", ""
 			continue
 		}
 		if k, ok := strings.CutPrefix(line, "event: "); ok {
 			kind = k
+			continue
+		}
+		if i, ok := strings.CutPrefix(line, "id: "); ok {
+			id = i
 			continue
 		}
 		d, ok := strings.CutPrefix(line, "data: ")
@@ -232,6 +245,7 @@ func (g *grpcPanel) Stream(_ *emptypb.Empty, st grpc.ServerStreamingServer[panel
 		if ev == nil {
 			continue // a kind not typed yet: HTTP only
 		}
+		ev.Run, ev.Seq = numberOf(id)
 		if err := st.Send(ev); err != nil {
 			return err
 		}
@@ -245,6 +259,19 @@ func (g *grpcPanel) Stream(_ *emptypb.Empty, st grpc.ServerStreamingServer[panel
 		return err
 	}
 	return ctx.Err()
+}
+
+// numberOf: an event's run and number from its id line, "<run>.<seq>" (order.go); none, or not one: "" and 0.
+func numberOf(id string) (run string, seq uint64) {
+	i := strings.LastIndexByte(id, '.')
+	if i <= 0 {
+		return "", 0
+	}
+	n, err := strconv.ParseUint(id[i+1:], 10, 64)
+	if err != nil {
+		return "", 0
+	}
+	return id[:i], n
 }
 
 // recorder: one answer of her panel's, kept.

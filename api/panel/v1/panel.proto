@@ -16,7 +16,7 @@
 // fields holds its value in the other one; any other message is the object, its key added). A test refuses any map.
 //
 // Not typed yet, so HTTP only: the guest tickets (/api/guest), the audio (/api/audio, a WebSocket), the debug and static
-// files; in her state's facts every sticky kind but screen and personas (persona, surprises, settings, whatsapp, view,
+// files; in her state's facts every sticky kind but screen, personas and surprises (persona, settings, whatsapp, view,
 // narration), and of personas all but Persona's fields; in prefs bubble_points (her voice's distance calibration); and every event kind but those in Event.
 // Each comes when a viewer draws it.
 syntax = "proto3";
@@ -79,6 +79,14 @@ message Facts {
   Endpoints panel = 3;           // where her panel is reached, as bound: her settings show it (a random port, a socket)
   string account = 4;            // the account she is signed in with (her settings' account; "" none): a profile's name
   repeated Persona personas = 5; // who can be here and who is (her sticky "personas"), what a view needs of each
+  Surprises surprises = 6;       // her surprises' count (her sticky "surprises"): the flag
+}
+
+// Surprises: how many surprises the person has not heard about, and how many of her records are still open. A view
+// shows her flag while unseen is above 0.
+message Surprises {
+  int32 unseen = 1;
+  int32 open = 2;
 }
 
 // Persona: one who can be here, as a view needs it: its name, the name it is called by, whether it stands in for the
@@ -127,6 +135,9 @@ message State {
   Status status = 2;
   repeated Choices choices = 3;
   Facts facts = 4;
+  // through: the last of her events this state has in it (Event.seq), of the run named. See Event.
+  uint64 through = 5;
+  string run = 6;
 }
 
 // Guest: a tool's card her screens show (a glyph on the edge, a card over her face, its page beside her).
@@ -204,6 +215,39 @@ message Turn {
 // far; its Reply ("reply_done") is the whole
 message Said {
   string text = 1;
+}
+
+// The person's words as they are heard: her web view draws them in the microphone's bubble while they speak. In these
+// four, seq is the HEARING's number (her JSON's "seq": one for each thing heard), not the stream's (Event.seq).
+//
+// Interim ("interim"): the words so far, while they speak; each takes the place of the one before of its hearing.
+message Interim {
+  int32 seq = 1;
+  string text = 2;
+}
+
+// Heard ("heard"): the words as heard, the hearing's end.
+message Heard {
+  int32 seq = 1;
+  string text = 2;
+  bool late = 3;       // it came after she had begun to answer
+  int32 after_end_ms = 4 [json_name = "after_end_ms"]; // how long after the end of speech (a measure)
+  bool tentative = 5;  // she is not sure it was for her
+  bool interim = 6;    // an interim taken as the end
+}
+
+// Ignored ("asleep_ignored"): heard while she slept and let pass. why: "" asleep; else her reason.
+message Ignored {
+  string text = 1;
+  int32 seq = 2;
+  string why = 3;
+}
+
+// Echo ("echo"): her own voice heard back, and let pass. overlap: only a part of what was heard was hers.
+message Echo {
+  int32 seq = 1;
+  string text = 2;
+  bool overlap = 3;
 }
 
 message Reply {
@@ -384,12 +428,29 @@ message Event {
     PluginCode code = 10;      // a plugin's code to show (a Code element's), or its end
     Said said = 11;            // a piece of her reply, as she speaks it
     Personas personas = 12;    // who can be here and who is, when it changes
+    Interim interim = 13;      // the person's words while they speak
+    Heard heard = 14;          // the person's words as heard
+    Ignored asleep_ignored = 15; // heard while she slept, and let pass
+    Echo echo = 16;            // her own voice heard back
+    Surprises surprises = 17;  // her surprises' count changed: the flag
   }
+  // seq: her panel's number of this event, going up through one run of hers; with gaps (an event of a kind not typed
+  // has a number too). 0: her status, which is whole each time and has no place in the order. run names the run: a
+  // restart of hers begins at 1 again under another name.
+  //
+  // A view that opens or comes back takes the stream, then reads her state and her conversation, and of the events
+  // heard meanwhile applies those with seq above the answer's "through" (of the same run): what is in the answer is
+  // not told twice, and nothing after it is lost. An event of another run than the answer's: read both again.
+  uint64 seq = 30;
+  string run = 31;
 }
 
-// Events: a list of her events (her conversation so far; what she did lately), of the kinds typed in Event.
+// Events: a list of her events (her conversation so far; what she did lately), of the kinds typed in Event. through and
+// run: as in State, for this list (an event of its kind with a seq up to through is in it).
 message Events {
   repeated Event events = 1;
+  uint64 through = 2;
+  string run = 3;
 }
 
 service Panel {
