@@ -138,7 +138,7 @@ type Config struct {
 	// says at once that she can't reach her voice (the user, 2026-11-30: a DNS failure left her name unanswered).
 	Fallback TTS
 	// Unreachable: her words when her mind cannot be reached, from what the host knows (no key yet, and where her
-	// setup asks for it); "" or nil: "Sorry, I can't reach my voice right now." With no voice to say them, they are
+	// setup asks for it); "" or nil: UnreachableWords With no voice to say them, they are
 	// shown: the reply's words all the same (nina-controller, 2026-12-10: a line typed in setup mode got an empty reply).
 	Unreachable func(err error) string
 	Knob        Level         // the lowest NOTE level spoken while awake (urgent also asleep; Off: none)
@@ -1267,6 +1267,9 @@ func (e *Engine) sendWords(text string, named bool) {
 }
 
 // send gives the floor to SYSTEM and the turn to the mind.
+// UnreachableWords: her words when her mind cannot be reached and the host has none of its own (Config.Unreachable).
+const UnreachableWords = "Sorry, I can't reach my voice right now."
+
 func (e *Engine) send(text string) {
 	if e.replying {
 		e.Log("busy", map[string]any{"text": text})
@@ -1285,7 +1288,7 @@ func (e *Engine) send(text string) {
 	id, err := e.mind.Turn(live.WithToolTurnWords(e.ctx, text), turn)
 	if err != nil {
 		e.Log("mind_error", map[string]any{"err": err.Error()})
-		words := "Sorry, I can't reach my voice right now."
+		words := UnreachableWords
 		if f := e.cfg.Unreachable; f != nil {
 			if w := strings.TrimSpace(f(err)); w != "" {
 				words = w

@@ -108,8 +108,9 @@ func LoadConfig(path string) (*Config, error) { return config.Load(path) }
 func NewEvents(w ...io.Writer) *Events { return evlog.New(w...) }
 
 type Dialogue struct {
-	kinds kinds                        // the host's declared event kinds (kinds.go)
-	panel atomic.Pointer[http.Handler] // the web plugin's routes, once it started (SetPanel, PanelCall)
+	kinds       kinds                        // the host's declared event kinds (kinds.go)
+	panel       atomic.Pointer[http.Handler] // the web plugin's routes, once it started (SetPanel, PanelCall)
+	unreachable atomic.Pointer[string]       // her words while her mind cannot be reached (cannotReach); nil: nothing failed
 	// SavePrefs keeps a preferences change (default: written back to the config file)
 	SavePrefs func(Prefs) error
 	// OnDuck: her voice was ducked (a person over her) or is back; Loudness has changed with it
@@ -295,8 +296,10 @@ func localVoice(p config.Prefs) dialog.TTS {
 // Run starts the sound and the sessions and runs the dialog until ctx ends.
 func (n *Dialogue) Run(ctx context.Context) error {
 	n.Ears.Start(ctx)
+	n.watchReach(ctx)
 	if err := n.Mind.Connect(ctx); err != nil {
 		// no key yet, or no network: her panel and her setup stay up, and the next turn dials again
+		n.cannotReach(err) // at once: her first status says it
 		n.Ev.Ev("voice_unreachable", map[string]any{"err": err.Error()})
 	}
 	a := n.Cfg.Audio
@@ -516,8 +519,51 @@ func (n *Dialogue) Status() plugin.Status {
 	case n.wakeOn.Load() || n.earsLocal.Load():
 		ears = "local"
 	}
+	unreachable := ""
+	if s.Mind { // her voice's session is open: whatever failed before is over
+		n.unreachable.Store(nil)
+	} else if w := n.unreachable.Load(); w != nil {
+		unreachable = *w
+	}
 	return plugin.Status{Floor: s.Floor, Awake: s.Awake, Hearing: s.Hearing, Replying: s.Replying,
-		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending, Heeding: s.Heeding, Ears: ears, Aside: n.aside.Load()}
+		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending, Heeding: s.Heeding, Ears: ears, Aside: n.aside.Load(),
+		Unreachable: unreachable}
+}
+
+// cannotReach: her mind could not be reached just now: her status says so (plugin.Status.Unreachable) in the host's
+// words for it (Unreachable), else her own, until her voice's session is open again.
+func (n *Dialogue) cannotReach(err error) {
+	words := ""
+	if f := n.Unreachable; f != nil {
+		words = strings.TrimSpace(f(err))
+	}
+	if words == "" {
+		words = dialog.UnreachableWords
+	}
+	n.unreachable.Store(&words)
+}
+
+// watchReach: each failure to reach her mind while she runs (a session that would not open, a turn that could not be
+// sent) is kept for her status, as the one at her start is.
+func (n *Dialogue) watchReach(ctx context.Context) {
+	evs, done := n.Ev.Subscribe()
+	go func() {
+		defer done()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case e, ok := <-evs:
+				if !ok {
+					return
+				}
+				if k, _ := e["ev"].(string); k == "voice_unreachable" || k == "mind_error" {
+					why, _ := e["err"].(string)
+					n.cannotReach(errors.New(why))
+				}
+			}
+		}
+	}()
 }
 
 func (n *Dialogue) Subscribe() (<-chan map[string]any, func()) { return n.Ev.Subscribe() }

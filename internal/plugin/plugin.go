@@ -34,6 +34,12 @@ type Status struct {
 	// Aside: another window of hers is in front (dialogue "aside"): she hears nothing of this machine and says nothing
 	// aloud here; her preferences unchanged
 	Aside bool `json:"aside,omitempty"`
+	// Unreachable: her mind could not be reached when it was last tried, in her words for it (the host's, from what
+	// it knows: no key yet; else her own sentence); "" when nothing failed, and again once her voice's session is
+	// open. While it stands nobody can speak with her: a screen says so in place of its invitation to speak, and
+	// shows her microphone and voice as off whatever the preferences are (a person met "say her name" on a machine
+	// with no key and asked what was broken: 2026-12-24).
+	Unreachable string `json:"unreachable,omitempty"`
 }
 
 // Actions a plugin may ask for (Do):

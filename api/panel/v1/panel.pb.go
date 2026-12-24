@@ -46,17 +46,20 @@ const (
 
 // Status: her floor and attention, as /api/state's status and the stream's "status" events carry it.
 type Status struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Floor         string                 `protobuf:"bytes,1,opt,name=floor,proto3" json:"floor,omitempty"` // FREEu, FREEs, USER, SYSTEM, BOTHs, BOTHu
-	Awake         bool                   `protobuf:"varint,2,opt,name=awake,proto3" json:"awake,omitempty"`
-	Hearing       bool                   `protobuf:"varint,3,opt,name=hearing,proto3" json:"hearing,omitempty"`   // an utterance is open
-	Replying      bool                   `protobuf:"varint,4,opt,name=replying,proto3" json:"replying,omitempty"` // a turn is out to her voice
-	Speaking      bool                   `protobuf:"varint,5,opt,name=speaking,proto3" json:"speaking,omitempty"` // her sound is playing
-	Mind          bool                   `protobuf:"varint,6,opt,name=mind,proto3" json:"mind,omitempty"`         // her voice's session is connected
-	Pending       int32                  `protobuf:"varint,7,opt,name=pending,proto3" json:"pending,omitempty"`   // notes waiting for the floor
-	Heeding       bool                   `protobuf:"varint,8,opt,name=heeding,proto3" json:"heeding,omitempty"`   // she attends: awake, or her name just heard
-	Ears          string                 `protobuf:"bytes,9,opt,name=ears,proto3" json:"ears,omitempty"`          // what hears her name while she sleeps: "local", "cloud", "" (no microphone)
-	Aside         bool                   `protobuf:"varint,10,opt,name=aside,proto3" json:"aside,omitempty"`      // another window of hers in front: she neither hears nor speaks here (not saved)
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Floor    string                 `protobuf:"bytes,1,opt,name=floor,proto3" json:"floor,omitempty"` // FREEu, FREEs, USER, SYSTEM, BOTHs, BOTHu
+	Awake    bool                   `protobuf:"varint,2,opt,name=awake,proto3" json:"awake,omitempty"`
+	Hearing  bool                   `protobuf:"varint,3,opt,name=hearing,proto3" json:"hearing,omitempty"`   // an utterance is open
+	Replying bool                   `protobuf:"varint,4,opt,name=replying,proto3" json:"replying,omitempty"` // a turn is out to her voice
+	Speaking bool                   `protobuf:"varint,5,opt,name=speaking,proto3" json:"speaking,omitempty"` // her sound is playing
+	Mind     bool                   `protobuf:"varint,6,opt,name=mind,proto3" json:"mind,omitempty"`         // her voice's session is connected
+	Pending  int32                  `protobuf:"varint,7,opt,name=pending,proto3" json:"pending,omitempty"`   // notes waiting for the floor
+	Heeding  bool                   `protobuf:"varint,8,opt,name=heeding,proto3" json:"heeding,omitempty"`   // she attends: awake, or her name just heard
+	Ears     string                 `protobuf:"bytes,9,opt,name=ears,proto3" json:"ears,omitempty"`          // what hears her name while she sleeps: "local", "cloud", "" (no microphone)
+	Aside    bool                   `protobuf:"varint,10,opt,name=aside,proto3" json:"aside,omitempty"`      // another window of hers in front: she neither hears nor speaks here (not saved)
+	// her mind could not be reached when last tried, in her words for it (no key yet; else her own sentence); "" when
+	// nothing failed or her session is open again. A view shows it in place of its invitation to speak
+	Unreachable   string `protobuf:"bytes,11,opt,name=unreachable,proto3" json:"unreachable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -159,6 +162,13 @@ func (x *Status) GetAside() bool {
 		return x.Aside
 	}
 	return false
+}
+
+func (x *Status) GetUnreachable() string {
+	if x != nil {
+		return x.Unreachable
+	}
+	return ""
 }
 
 // Prefs: her preferences (/api/state's prefs; POST /api/prefs takes the fields a patch sets, and answers them all).
@@ -4867,7 +4877,7 @@ var File_panel_proto protoreflect.FileDescriptor
 
 const file_panel_proto_rawDesc = "" +
 	"\n" +
-	"\vpanel.proto\x12\x0efsttm.panel.v1\x1a\x1bgoogle/protobuf/empty.proto\"\xf8\x01\n" +
+	"\vpanel.proto\x12\x0efsttm.panel.v1\x1a\x1bgoogle/protobuf/empty.proto\"\x9a\x02\n" +
 	"\x06Status\x12\x14\n" +
 	"\x05floor\x18\x01 \x01(\tR\x05floor\x12\x14\n" +
 	"\x05awake\x18\x02 \x01(\bR\x05awake\x12\x18\n" +
@@ -4879,7 +4889,8 @@ const file_panel_proto_rawDesc = "" +
 	"\aheeding\x18\b \x01(\bR\aheeding\x12\x12\n" +
 	"\x04ears\x18\t \x01(\tR\x04ears\x12\x14\n" +
 	"\x05aside\x18\n" +
-	" \x01(\bR\x05aside\"\xc2\x05\n" +
+	" \x01(\bR\x05aside\x12 \n" +
+	"\vunreachable\x18\v \x01(\tR\vunreachable\"\xc2\x05\n" +
 	"\x05Prefs\x12\x15\n" +
 	"\x03mic\x18\x01 \x01(\bH\x00R\x03mic\x88\x01\x01\x12\x19\n" +
 	"\x05voice\x18\x02 \x01(\bH\x01R\x05voice\x88\x01\x01\x12#\n" +
