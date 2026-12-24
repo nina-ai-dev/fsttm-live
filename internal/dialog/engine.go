@@ -274,6 +274,7 @@ type Engine struct {
 	// nobody's unless asked again; seq → what an utterance begun under another owner than her is
 	hearer      Hearer
 	dictAt      time.Time
+	dictSaid    time.Time // the key, or the last final words: where the silence counts from when a sound brought no words
 	nobodyUntil time.Time
 	dict        map[int]int
 	linger      int            // the asleep close armed last (a wake disarms it)
@@ -627,7 +628,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		}
 		e.open, e.uttEnd = false, time.Now()
 		if e.hearer == HearField && e.dict[e.seq] == dictField { // the person spoke for the field until now: not silence
-			e.dictAt = e.uttEnd // (K5) it counts from here, and the words that come after are the field's
+			e.dictAt = e.uttEnd // (K5) it counts from here, and the words that come after are the field's; a sound that brings none: heardDictated
 		}
 		e.voiced[e.seq], e.pitched[e.seq], e.heardV[e.seq] = ev.Voiced, ev.Pitched, ev.Confirmed
 		delete(e.voiced, e.seq-20)

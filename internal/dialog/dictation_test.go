@@ -209,6 +209,39 @@ func TestASentenceBegunWithinTheSilenceIsWrittenWhole(t *testing.T) {
 	}
 }
 
+// A SOUND WITH NO WORDS IN IT IS NOT THE PERSON SPEAKING: it holds dictation only until its (empty) words come; then
+// the silence counts from where it did before, or a place with a noise every few seconds would never end dictation.
+// CONTROL: while another sentence for the field still waits for its words, the count stays at the end of its voice.
+func TestASoundWithoutWordsDoesNotKeepDictationOn(t *testing.T) {
+	r, got, why := newDictRig(t, Config{DictationSilence: 8 * time.Second})
+	r.e.Dictate(true, "asked")
+	said := time.Now().Add(-7 * time.Second)
+	r.e.dictAt, r.e.dictSaid = said, said
+	r.e.onVad(audio.Event{Kind: audio.Start}) // a door, within the silence
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 300 * time.Millisecond})
+	noise := r.e.seq
+	r.e.onTick()
+	if !r.e.Dictating() {
+		t.Fatalf("off before the sound's words came (why %v)", *why)
+	}
+	r.e.onVad(audio.Event{Kind: audio.Start}) // CONTROL: a sentence right after it, its words still to come
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 2 * time.Second, Pitched: 2 * time.Second})
+	spoken := r.e.seq
+	r.e.onHeard(live.Heard{Seq: noise, Text: " ", Final: true})
+	if r.e.dictAt.Equal(said) {
+		t.Fatal("CONTROL: the count went back while a sentence for the field waits for its words")
+	}
+	r.e.onHeard(live.Heard{Seq: spoken, Text: "", Final: true}) // that one was no words either
+	if !r.e.dictAt.Equal(said) || len(*got) != 0 {
+		t.Fatalf("the silence does not count from the last words again: %v (said %v), dictated %v", r.e.dictAt, said, *got)
+	}
+	r.e.dictAt, r.e.dictSaid = time.Now().Add(-9*time.Second), time.Now().Add(-9*time.Second)
+	r.e.onTick()
+	if r.e.Dictating() || len(*why) != 1 || (*why)[0] != "silence" {
+		t.Fatalf("still on after the silence: %v", *why)
+	}
+}
+
 // A note of hers that comes while the person dictates waits, and is said when dictation is over.
 func TestANoteWaitsWhileThePersonDictates(t *testing.T) {
 	r, _, _ := newDictRig(t, Config{Knob: Important})

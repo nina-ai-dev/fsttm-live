@@ -83,6 +83,7 @@ func (e *Engine) Hear(h Hearer, why string) {
 	e.hearer = h
 	if h == HearField {
 		e.dictAt = time.Now()
+		e.dictSaid = e.dictAt
 	}
 	e.Log("dictation", map[string]any{"on": h == HearField, "to": h.String(), "why": why})
 }
@@ -133,7 +134,10 @@ func (e *Engine) heardDictated(h live.Heard) bool {
 		e.dict[h.Seq] = dictDone
 		if strings.TrimSpace(h.Text) != "" {
 			e.dictAt = time.Now()
+			e.dictSaid = e.dictAt
 			e.Log("dictated", map[string]any{"seq": h.Seq, "text": h.Text, "final": true})
+		} else if !e.fieldAwaitsWords() { // a sound with no words in it was not the person speaking: the silence
+			e.dictAt = e.dictSaid // counts from where it did before that sound (K5), or a noisy place never ends it
 		}
 	case dictDropped, dictNobody: // dictNobody: one that was the field's until nobody heard; its words are in no event
 		e.Log("dictation_dropped", map[string]any{"seq": h.Seq})
@@ -143,6 +147,16 @@ func (e *Engine) heardDictated(h live.Heard) bool {
 		e.dict[h.Seq] = dictDone
 	}
 	return true
+}
+
+// fieldAwaitsWords: an utterance begun for the field has its words still to come (or its voice still going).
+func (e *Engine) fieldAwaitsWords() bool {
+	for _, s := range e.dict {
+		if s == dictField {
+			return true
+		}
+	}
+	return false
 }
 
 // dictationTick: dictation off by itself after the silence (counted from the key, the last final words or the end of
