@@ -626,6 +626,9 @@ func (e *Engine) onVad(ev audio.Event) {
 			e.ears.End()
 		}
 		e.open, e.uttEnd = false, time.Now()
+		if e.hearer == HearField && e.dict[e.seq] == dictField { // the person spoke for the field until now: not silence
+			e.dictAt = e.uttEnd // (K5) it counts from here, and the words that come after are the field's
+		}
 		e.voiced[e.seq], e.pitched[e.seq], e.heardV[e.seq] = ev.Voiced, ev.Pitched, ev.Confirmed
 		delete(e.voiced, e.seq-20)
 		delete(e.pitched, e.seq-20)

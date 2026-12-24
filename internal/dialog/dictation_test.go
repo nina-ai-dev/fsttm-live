@@ -183,6 +183,32 @@ func TestDictationEndsAfterSilence(t *testing.T) {
 	}
 }
 
+// A sentence begun for the field within the silence is the field's, whole, though its words come after the silence
+// would have ended: the person was not silent. The silence counts again from the end of their voice. Seen by ear in
+// Nina Qt with nina-car-core (2026-12-24): a sentence begun 7.3 s after the last final words, its voice over at
+// 10.2 s and its words at 10.6 s, was dropped by the silence at 10.2 s: neither the field's nor hers.
+func TestASentenceBegunWithinTheSilenceIsWrittenWhole(t *testing.T) {
+	r, got, why := newDictRig(t, Config{DictationSilence: 8 * time.Second})
+	r.e.Dictate(true, "asked")
+	r.e.dictAt = time.Now().Add(-7 * time.Second)
+	r.e.onVad(audio.Event{Kind: audio.Start})     // within the silence: the field's
+	r.e.dictAt = time.Now().Add(-9 * time.Second) // the voice lasts past the silence's end
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 2 * time.Second, Pitched: 2 * time.Second})
+	r.e.onTick() // its words are not here yet
+	if !r.e.Dictating() {
+		t.Fatalf("off between the end of the voice and its words (why %v)", *why)
+	}
+	r.e.onHeard(live.Heard{Seq: r.e.seq, Text: "and two lemons", Final: true})
+	if n := len(*got); n != 1 || !(*got)[0].final || (*got)[0].text != "and two lemons" {
+		t.Fatalf("the sentence is not the field's: %v", *got)
+	}
+	r.e.dictAt = time.Now().Add(-9 * time.Second) // CONTROL: silence after it ends dictation as before
+	r.e.onTick()
+	if r.e.Dictating() || len(*why) != 1 || (*why)[0] != "silence" {
+		t.Fatalf("still on after the silence: %v", *why)
+	}
+}
+
 // A note of hers that comes while the person dictates waits, and is said when dictation is over.
 func TestANoteWaitsWhileThePersonDictates(t *testing.T) {
 	r, _, _ := newDictRig(t, Config{Knob: Important})

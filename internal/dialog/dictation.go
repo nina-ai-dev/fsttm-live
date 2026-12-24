@@ -145,7 +145,8 @@ func (e *Engine) heardDictated(h live.Heard) bool {
 	return true
 }
 
-// dictationTick: dictation off by itself after the silence; nobody's hearing back to the voice when nobody asks any more.
+// dictationTick: dictation off by itself after the silence (counted from the key, the last final words or the end of
+// the person's last voice for the field: onVad); nobody's hearing back to the voice when nobody asks any more.
 func (e *Engine) dictationTick() {
 	switch e.hearer {
 	case HearField:
