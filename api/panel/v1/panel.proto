@@ -42,6 +42,10 @@ message Status {
   // her mind could not be reached when last tried, in her words for it (no key yet; else her own sentence); "" when
   // nothing failed or her session is open again. A view shows it in place of its invitation to speak
   string unreachable = 11;
+  // what is heard is text for a field of a screen, not a word to her (the action "dictate")
+  bool dictating = 12;
+  // nobody hears: a field that holds a secret is before the person (the action "dictate none"); a view says so
+  bool heard_none = 13;
 }
 
 // Prefs: her preferences (/api/state's prefs; POST /api/prefs takes the fields a patch sets, and answers them all).
@@ -227,6 +231,25 @@ message Said {
 message Interim {
   int32 seq = 1;
   string text = 2;
+}
+
+// Dictated ("dictated"): words heard while dictation is on (the action "dictate": on, off): text for the field that
+// asked, not a word to her: nothing of it reaches her mind or her conversation. final false: the words of this
+// hearing so far, each taking the place of the one before with the same seq; final true: its words, once.
+message Dictated {
+  int32 seq = 1;
+  string text = 2;
+  bool final = 3;
+}
+
+// Dictation ("dictation"): the hearing changed its owner. to: "field" (dictation: on is true), "nobody" (a field
+// that holds a secret is before the person: nothing heard leaves the microphone) or "her". why: "asked" (the
+// action), "silence" (dictation: nothing heard for a while), "gone" (nobody: not asked for again in time), "mic"
+// or "aside" (nothing hears here any more), or a host's own word.
+message Dictation {
+  bool on = 1;
+  string why = 2;
+  string to = 3;
 }
 
 // Heard ("heard"): the words as heard, the hearing's end.
@@ -531,6 +554,8 @@ message Event {
     Aside aside = 25;          // not for her: the bubble closes
     Typed typed = 26;          // a typed line
     AskedCard card = 27;       // a host's card that asks, at each change of it
+    Dictated dictated = 28;    // words heard for a field (dictation on)
+    Dictation dictation = 29;  // dictation on or off
   }
   // seq: her panel's number of this event, going up through one run of hers; with gaps (an event of a kind not typed
   // has a number too). 0: her status, which is whole each time and has no place in the order. run names the run: a

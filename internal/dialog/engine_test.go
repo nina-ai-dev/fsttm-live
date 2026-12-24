@@ -17,11 +17,12 @@ import (
 type fakeEars struct {
 	begun []int
 	audio int
+	ended int
 }
 
 func (f *fakeEars) Begin(seq int) { f.begun = append(f.begun, seq) }
 func (f *fakeEars) Audio([]byte)  { f.audio++ }
-func (f *fakeEars) End()          {}
+func (f *fakeEars) End()          { f.ended++ }
 
 type fakeMind struct {
 	turns       []string

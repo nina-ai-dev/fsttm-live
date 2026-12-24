@@ -84,7 +84,9 @@ type Config struct {
 		HushedAwakeFor time.Duration `yaml:"hushed_awake_for"`
 		StartAsleep    bool          `yaml:"start_asleep"`
 		NoteGap        time.Duration `yaml:"note_gap"`
-		MindLinger     time.Duration `yaml:"mind_linger"` // asleep, her session stays open this long (0: 10 min; a wake soon after needs no new one)
+		// DictationSilence: dictation (the action "dictate") goes off by itself after this long with nothing heard (0: 8s)
+		DictationSilence time.Duration `yaml:"dictation_silence"`
+		MindLinger       time.Duration `yaml:"mind_linger"` // asleep, her session stays open this long (0: 10 min; a wake soon after needs no new one)
 		// Names: the names that wake the voice (each, and with hey, hi, hello before it), the first the one a bare name
 		// is taken to have said, and the transcriber's name hints (models.name_hints). Empty: the defaults of before
 		// (fsttm-live-generic phase A; a host states its own).

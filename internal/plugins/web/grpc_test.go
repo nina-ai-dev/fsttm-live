@@ -1014,3 +1014,34 @@ func TestAHostsAskedCardComesTyped(t *testing.T) {
 		t.Errorf("CONTROL: its conversation: %v", conv)
 	}
 }
+
+// Words heard for a field (dictation) and the hearing's change of owner are typed, and her status says who hears.
+func TestDictationIsTyped(t *testing.T) {
+	d := typedEvent(map[string]any{"ev": "dictated", "seq": 7, "text": "Radio Paradise", "final": true, "t": 1}).GetDictated()
+	if d.GetSeq() != 7 || d.GetText() != "Radio Paradise" || !d.GetFinal() {
+		t.Errorf("dictated: %v", d)
+	}
+	if p := typedEvent(map[string]any{"ev": "dictated", "seq": 7, "text": "Radio", "final": false}).GetDictated(); p == nil || p.GetFinal() || p.GetText() != "Radio" {
+		t.Errorf("a partial: %v", p)
+	}
+	c := typedEvent(map[string]any{"ev": "dictation", "on": false, "to": "nobody", "why": "asked"}).GetDictation()
+	if c == nil || c.GetOn() || c.GetTo() != "nobody" || c.GetWhy() != "asked" {
+		t.Errorf("dictation: %v", c)
+	}
+	typed := func(st plugin.Status) *panelv1.Status { // as her panel's stream and its Do answer do: her JSON, read
+		b, _ := json.Marshal(st)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		out := &panelv1.Status{}
+		if err := read(m, out); err != nil {
+			t.Fatalf("her status %s is not read: %v", b, err)
+		}
+		return out
+	}
+	if s := typed(plugin.Status{Dictating: true}); !s.GetDictating() || s.GetHeardNone() {
+		t.Errorf("her status while a field is dictated to: %v", s)
+	}
+	if s := typed(plugin.Status{HeardNone: true}); s.GetDictating() || !s.GetHeardNone() {
+		t.Errorf("her status while nobody hears: %v", s)
+	}
+}

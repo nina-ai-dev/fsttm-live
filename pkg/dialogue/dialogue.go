@@ -233,7 +233,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	sp := n.prefWake(cfg, log.Ev)
 	n.earsLocal.Store(sp != nil && cfg.Dialog.Wake.Mode == "local")
 	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor, HushedAwakeFor: cfg.Dialog.HushedAwakeFor,
-		ReplyTimeout: 10 * time.Second, Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap,
+		ReplyTimeout: 10 * time.Second, Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap, DictationSilence: cfg.Dialog.DictationSilence,
 		Silent: !cfg.Prefs.Voice, Spoken: voice != nil, StartAsleep: cfg.Dialog.StartAsleep,
 		Asking:  func() bool { f := n.Asking; return f != nil && f() },
 		Outlast: cfg.Audio.Hang + 600*time.Millisecond, Unreachable: func(err error) string {
@@ -478,6 +478,9 @@ func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 		if !p.Mic && n.Ears != nil {
 			n.Ears.Close()
 		}
+		if !p.Mic {
+			n.Engine.Ctl <- func(e *dialog.Engine) { e.Dictate(false, "mic") } // the microphone off: nothing to dictate with
+		}
 	}
 	if p.VoiceName != old.VoiceName {
 		n.Mind.SetVoiceName(p.VoiceName)
@@ -527,7 +530,7 @@ func (n *Dialogue) Status() plugin.Status {
 	}
 	return plugin.Status{Floor: s.Floor, Awake: s.Awake, Hearing: s.Hearing, Replying: s.Replying,
 		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending, Heeding: s.Heeding, Ears: ears, Aside: n.aside.Load(),
-		Unreachable: unreachable}
+		Unreachable: unreachable, Dictating: s.Dictating, HeardNone: s.HeardNone}
 }
 
 // cannotReach: her mind could not be reached just now: her status says so (plugin.Status.Unreachable) in the host's
@@ -651,6 +654,28 @@ func (n *Dialogue) Do(action, arg string) error {
 			return err
 		}
 		e.Do(func(e *dialog.Engine) { e.Program(on) })
+	case "dictate": // whose the hearing is (dialog/dictation.go): "on": a field's of a screen: what is heard is text for
+		// it, told as "dictated" {seq, text, final}, and not a word to her; "none": nobody's (a field with a secret):
+		// nothing heard leaves the microphone, for dialog.NobodyHold unless asked again; "off": hers again. Each
+		// change is told as "dictation" {on, to, why}
+		var to dialog.Hearer
+		switch arg {
+		case "on":
+			to = dialog.HearField
+		case "none":
+			to = dialog.HearNobody
+		case "off":
+			to = dialog.HearHer
+		default:
+			return fmt.Errorf("dictate %q: on, off or none", arg)
+		}
+		if to == dialog.HearField && n.Ears == nil {
+			return fmt.Errorf("dictate: nothing hears on this device")
+		}
+		if to == dialog.HearField && n.deaf() {
+			return fmt.Errorf("dictate: nobody hears now: the microphone is off")
+		}
+		e.Do(func(e *dialog.Engine) { e.Hear(to, "asked") })
 	case "aside": // another window of hers in front, or this one again (not saved: her preferences unchanged)
 		if rest, ok := strings.CutPrefix(arg, "for:"); ok { // aside for a while: told again before its end, longer
 			d, err := time.ParseDuration(rest)
@@ -1109,7 +1134,12 @@ func (n *Dialogue) setAside(on bool) {
 		n.Ears.Close()
 	}
 	silent := (!n.Prefs().Voice || on) && !n.spk.Remote()
-	n.Engine.Ctl <- func(e *dialog.Engine) { e.SetSilent(silent) }
+	n.Engine.Ctl <- func(e *dialog.Engine) {
+		e.SetSilent(silent)
+		if on {
+			e.Dictate(false, "aside") // nothing is heard here now: no field is dictated to
+		}
+	}
 	n.Ev.Ev("aside", map[string]any{"on": on})
 }
 

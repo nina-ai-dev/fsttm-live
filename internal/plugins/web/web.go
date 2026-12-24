@@ -317,6 +317,7 @@ var shown = map[string]bool{"heard": true, "interim": true, "turn": true, "reply
 	"mind_error": true, "no_reply": true, "first_audio": true, "said": true, "plugin": true, "plugin_error": true,
 	"persona": true, "ui": true, "surprises": true, "presence": true, "settings": true, "screen": true,
 	"explanation": true, "narrator_start": true, "narrator_said": true, "narrator_cut": true, "narrator_open": true, "narrator_failed": true, // her explanation, read by her second voice
+	"dictated": true, "dictation": true, // words heard for a field of a screen, and that mode's on and off (dialog/dictation.go)
 	"hush": true, "continue": true, // every other sound stops while the person and she talk, and goes on after (her screens' videos)
 	"kws": true, "bare_name": true, // her name heard (the wake's test, cmd/wake-cycle)
 	"setup_say":   true,                       // nina-live's guided setup: her narration, said by the page's browser speech

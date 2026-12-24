@@ -143,6 +143,8 @@ type Config struct {
 	Unreachable func(err error) string
 	Knob        Level         // the lowest NOTE level spoken while awake (urgent also asleep; Off: none)
 	NoteGap     time.Duration // a NOTE waits until the floor has been free this long
+	// DictationSilence: dictation goes off by itself after this long with nothing final heard (0: 8 s; dictation.go)
+	DictationSilence time.Duration
 	// Spoken: the mind answers in sound (a Live model; not a text one, whose replies have none). A whole reply of its
 	// that has words and no sound is asked for once more.
 	Spoken      bool
@@ -267,14 +269,20 @@ type Engine struct {
 	namedIn  map[int]bool
 	others   []string // the other personas' names she knows here: a call to one of them is not hers
 	uttEnd   time.Time
-	tent     map[int]bool   // seq → started while Nina held the floor (echo until proven otherwise)
-	linger   int            // the asleep close armed last (a wake disarms it)
-	told     bool           // asleep because she was told (a sleep phrase, Sleep): the attention event says so
-	after    string         // words that came with a bare name while she answered it: her next turn
-	bare     map[int]bool   // seq → her name alone, woken to at its end (its transcript adds only the rest)
-	lone     map[int]bool   // seq → her name alone, by its sound, while she was awake (for a transcript with no words)
-	echoOf   map[int]string // seq → what Nina was saying when its barge-in was confirmed
-	interim  string
+	tent     map[int]bool // seq → started while Nina held the floor (echo until proven otherwise)
+	// the hearing's owner (dictation.go): whose it is; since when nothing final was dictated; until when it is
+	// nobody's unless asked again; seq → what an utterance begun under another owner than her is
+	hearer      Hearer
+	dictAt      time.Time
+	nobodyUntil time.Time
+	dict        map[int]int
+	linger      int            // the asleep close armed last (a wake disarms it)
+	told        bool           // asleep because she was told (a sleep phrase, Sleep): the attention event says so
+	after       string         // words that came with a bare name while she answered it: her next turn
+	bare        map[int]bool   // seq → her name alone, woken to at its end (its transcript adds only the rest)
+	lone        map[int]bool   // seq → her name alone, by its sound, while she was awake (for a transcript with no words)
+	echoOf      map[int]string // seq → what Nina was saying when its barge-in was confirmed
+	interim     string
 	// interimAt: when the open (or last) utterance's words last came as an interim not yet final (interimSeq): her
 	// listening window waits for its final (the maintainer, 2026-12-05)
 	interimAt  time.Time
@@ -388,8 +396,8 @@ func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string
 		Typed:   make(chan string, 16),
 		Ctl:     make(chan func(*Engine), 16),
 		NarrEv:  make(chan NarrEvent, 1024),
-		tent:    map[int]bool{},
-		bare:    map[int]bool{}, lone: map[int]bool{}, follows: map[int]bool{},
+		tent:    map[int]bool{}, dict: map[int]int{},
+		bare: map[int]bool{}, lone: map[int]bool{}, follows: map[int]bool{},
 		echoOf:  map[int]string{},
 		outlast: map[int]bool{},
 		voiced:  map[int]time.Duration{},
@@ -461,8 +469,7 @@ func (e *Engine) Run(ctx context.Context) {
 		e.tryNarrate()
 		e.idle.Store(!e.replying && !e.open && e.isFree())
 		e.heed()
-		e.status.Store(Status{Floor: string(e.Turn.State), Awake: e.Attn.Peek(), Hearing: e.open, Heeding: e.heeding,
-			Replying: e.replying, Speaking: e.sounding(), Mind: e.mind.Connected(), Pending: len(e.pending)})
+		e.tellStatus()
 		select {
 		case <-ctx.Done():
 			return
@@ -507,6 +514,16 @@ func (e *Engine) onVad(ev audio.Event) {
 			_ = e.Turn.UserAction('G')
 		}
 		e.kwsHit, e.holding, e.held = "", false, nil
+		if own := e.hearingBegins(e.seq); own != 0 { // not hers: no name is listened for
+			e.nameShape = false
+			if own != dictNobody { // a field's: all of it is transcribed; nobody's: its sound goes nowhere
+				e.ears.Begin(e.seq)
+				e.ears.Audio(ev.PCM)
+			}
+			e.Log("vad_start", map[string]any{"seq": e.seq, "tentative": e.tent[e.seq], "floor": string(e.Turn.State), "ref": ev.Ref,
+				"confirmed": ev.Confirmed, "confirm_ms": ev.ConfirmAt.Milliseconds(), "hearer": e.hearer.String()})
+			return
+		}
 		if k := e.cfg.Spotter; k != nil {
 			k.Begin()
 			e.spotted(k.Feed(ev.PCM))
@@ -532,15 +549,17 @@ func (e *Engine) onVad(ev audio.Event) {
 		if !e.open {
 			return
 		}
-		if k := e.cfg.Spotter; k != nil && e.kwsHit == "" {
+		if k := e.cfg.Spotter; k != nil && e.kwsHit == "" && e.dict[e.seq] == 0 {
 			e.spotted(k.Feed(ev.PCM))
 		}
-		if e.holding {
+		switch {
+		case e.dict[e.seq] == dictNobody: // nobody hears: its sound goes nowhere
+		case e.holding:
 			e.held = append(e.held, ev.PCM)
 			if e.kwsHit != "" {
 				e.release()
 			}
-		} else {
+		default:
 			e.ears.Audio(ev.PCM)
 		}
 	case audio.Barge: // a voice over hers, above her echo: she stops at once (a pause, her place kept), the words decide
@@ -575,7 +594,7 @@ func (e *Engine) onVad(ev audio.Event) {
 			seq := e.seq
 			time.AfterFunc(pauseAfterEnd, func() { e.Ctl <- func(e *Engine) { e.unduck(seq, "timeout") } })
 		}
-		if k := e.cfg.Spotter; k != nil {
+		if k := e.cfg.Spotter; k != nil && e.dict[e.seq] == 0 {
 			if hit := k.End(); e.kwsHit == "" {
 				e.spotted(hit)
 			}
@@ -594,6 +613,7 @@ func (e *Engine) onVad(ev audio.Event) {
 			e.Log("bare_name", map[string]any{"seq": e.seq, "voiced_s": ev.Voiced.Seconds(), "keyword": e.kwsHit})
 		}
 		switch {
+		case e.dict[e.seq] == dictNobody: // nothing of it was sent
 		case e.holding && e.kwsHit != "":
 			e.release()
 			e.ears.End()
@@ -635,6 +655,9 @@ func (e *Engine) onVad(ev audio.Event) {
 }
 
 func (e *Engine) onHeard(h live.Heard) {
+	if e.heardDictated(h) { // an utterance begun under dictation: its words are a field's, or nobody's (dictation.go)
+		return
+	}
 	if !h.Final {
 		if h.Seq == e.seq {
 			e.interim = h.Text
@@ -1639,6 +1662,9 @@ func (e *Engine) tryNote() {
 	if len(e.pending) == 0 || e.replying || e.open || !e.isFree() || time.Now().Before(e.noteRetryAt) {
 		return
 	}
+	if e.hearer == HearField { // the person dictates: a note waits, and is said when dictation is over
+		return
+	}
 	n := e.pending[0]
 	for _, p := range e.pending[1:] {
 		n.Level = max(n.Level, p.Level)
@@ -1745,6 +1771,7 @@ func (e *Engine) shown() bool { return e.cfg.Silent || !e.cfg.Spoken && !e.cfg.L
 
 func (e *Engine) onTick() {
 	e.lateHit()
+	e.dictationTick()
 	if e.replying && !e.mindDone && e.cfg.ReplyTimeout > 0 {
 		since := e.sentT // a shown reply's text still coming is its reply under way, as audio is a played one's
 		if e.shownT.After(since) {
@@ -1830,9 +1857,19 @@ type Status struct {
 	Speaking bool
 	Mind     bool
 	Pending  int
+	// Dictating: what is heard is text for a field, not a word to her; HeardNone: nobody hears (dictation.go)
+	Dictating bool
+	HeardNone bool
 }
 
 func (e *Engine) Status() Status { return e.status.Load().(Status) }
+
+// tellStatus: her status as it is now, for whoever reads it (Status).
+func (e *Engine) tellStatus() {
+	e.status.Store(Status{Floor: string(e.Turn.State), Awake: e.Attn.Peek(), Hearing: e.open, Heeding: e.heeding,
+		Replying: e.replying, Speaking: e.sounding(), Mind: e.mind.Connected(), Pending: len(e.pending),
+		Dictating: e.hearer == HearField, HeardNone: e.hearer == HearNobody})
+}
 
 // sounding: her voice is heard now: a reply's audio under way and not paused for a voice over hers (her card's mouth
 // follows it: the Pixel, 2026-12-19, "when she stops/pauses her lips still moving")

@@ -40,6 +40,12 @@ type Status struct {
 	// shows her microphone and voice as off whatever the preferences are (a person met "say her name" on a machine
 	// with no key and asked what was broken: 2026-12-24).
 	Unreachable string `json:"unreachable,omitempty"`
+	// Dictating: what is heard is text for a field of a screen, not a word to her (the action "dictate"; the events
+	// "dictated" and "dictation"). A screen shows its microphone as the field's while it stands.
+	Dictating bool `json:"dictating,omitempty"`
+	// HeardNone: nobody hears: a field that holds a secret is before the person ("dictate none"). Nothing heard leaves
+	// the microphone; a screen says why she does not hear.
+	HeardNone bool `json:"heard_none,omitempty"`
 }
 
 // Actions a plugin may ask for (Do):

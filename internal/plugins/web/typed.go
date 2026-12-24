@@ -321,6 +321,16 @@ func typedEvent(e map[string]any) *panelv1.Event {
 		if read(typed, x) == nil {
 			return &panelv1.Event{Kind: &panelv1.Event_Plugins{Plugins: x}}
 		}
+	case "dictated":
+		x := &panelv1.Dictated{}
+		if read(project(body, x.ProtoReflect().Descriptor()), x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_Dictated{Dictated: x}}
+		}
+	case "dictation":
+		x := &panelv1.Dictation{}
+		if read(project(body, x.ProtoReflect().Descriptor()), x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_Dictation{Dictation: x}}
+		}
 	case "personas":
 		if l := projPersonas(body); l != nil {
 			x := &panelv1.Personas{}
