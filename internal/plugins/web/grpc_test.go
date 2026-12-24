@@ -985,6 +985,11 @@ func TestAHostsAskedCardComesTyped(t *testing.T) {
 	if x := got[4]; x.GetState() != "answered" || x.GetChosen() != "yes" || x.GetBy() != "tapped" || len(x.GetChosenSet()) != 2 || x.GetChosenSet()[1] != "always" {
 		t.Errorf("answered: %v", x)
 	}
+	// its keys are the host's JSON keys, also the one of two words (a gRPC view that writes the card as JSON reads
+	// chosen_set, as a web view does)
+	if b, err := protojson.Marshal(got[4]); err != nil || !strings.Contains(string(b), `"chosen_set"`) || strings.Contains(string(b), "chosenSet") {
+		t.Errorf("the card as JSON: %s (%v)", b, err)
+	}
 	// a view that opens later: the cards with the conversation, the typed ones
 	conv, err := c.GetConversation(context.Background())
 	if err != nil || len(conv.GetEvents()) != 5 || conv.GetEvents()[4].GetCard().GetState() != "answered" || conv.GetEvents()[0].GetCard().GetState() != "open" {

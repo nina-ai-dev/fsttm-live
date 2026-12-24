@@ -4005,16 +4005,16 @@ type AskedCard struct {
 	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`             // the host's word for what asks
 	Question      string                 `protobuf:"bytes,4,opt,name=question,proto3" json:"question,omitempty"`     // in words
 	Options       []*AskedOption         `protobuf:"bytes,5,rep,name=options,proto3" json:"options,omitempty"`
-	None          string                 `protobuf:"bytes,6,opt,name=none,proto3" json:"none,omitempty"`                             // the option that closes it with none chosen, in words ("" none)
-	To            []string               `protobuf:"bytes,7,rep,name=to,proto3" json:"to,omitempty"`                                 // whom it asks
-	Opened        float64                `protobuf:"fixed64,8,opt,name=opened,proto3" json:"opened,omitempty"`                       // seconds, the host's clock
-	Until         float64                `protobuf:"fixed64,9,opt,name=until,proto3" json:"until,omitempty"`                         // when it lapses (0: it does not)
-	State         string                 `protobuf:"bytes,10,opt,name=state,proto3" json:"state,omitempty"`                          // open | answered | lapsed | replaced | withdrawn
-	Chosen        string                 `protobuf:"bytes,11,opt,name=chosen,proto3" json:"chosen,omitempty"`                        // answered: the option's id
-	By            string                 `protobuf:"bytes,12,opt,name=by,proto3" json:"by,omitempty"`                                // answered: how (tapped, said, message)
-	Multiple      bool                   `protobuf:"varint,13,opt,name=multiple,proto3" json:"multiple,omitempty"`                   // several may be ticked, and then the go
-	Done          string                 `protobuf:"bytes,14,opt,name=done,proto3" json:"done,omitempty"`                            // the go's words
-	ChosenSet     []string               `protobuf:"bytes,15,rep,name=chosen_set,json=chosenSet,proto3" json:"chosen_set,omitempty"` // answered by the go: the options ticked, in the card's order
+	None          string                 `protobuf:"bytes,6,opt,name=none,proto3" json:"none,omitempty"`              // the option that closes it with none chosen, in words ("" none)
+	To            []string               `protobuf:"bytes,7,rep,name=to,proto3" json:"to,omitempty"`                  // whom it asks
+	Opened        float64                `protobuf:"fixed64,8,opt,name=opened,proto3" json:"opened,omitempty"`        // seconds, the host's clock
+	Until         float64                `protobuf:"fixed64,9,opt,name=until,proto3" json:"until,omitempty"`          // when it lapses (0: it does not)
+	State         string                 `protobuf:"bytes,10,opt,name=state,proto3" json:"state,omitempty"`           // open | answered | lapsed | replaced | withdrawn
+	Chosen        string                 `protobuf:"bytes,11,opt,name=chosen,proto3" json:"chosen,omitempty"`         // answered: the option's id
+	By            string                 `protobuf:"bytes,12,opt,name=by,proto3" json:"by,omitempty"`                 // answered: how (tapped, said, message)
+	Multiple      bool                   `protobuf:"varint,13,opt,name=multiple,proto3" json:"multiple,omitempty"`    // several may be ticked, and then the go
+	Done          string                 `protobuf:"bytes,14,opt,name=done,proto3" json:"done,omitempty"`             // the go's words
+	ChosenSet     []string               `protobuf:"bytes,15,rep,name=chosen_set,proto3" json:"chosen_set,omitempty"` // answered by the go: the options ticked, in the card's order
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5175,7 +5175,7 @@ const file_panel_proto_rawDesc = "" +
 	"\n" +
 	"PluginCard\x12\x16\n" +
 	"\x06plugin\x18\x01 \x01(\tR\x06plugin\x12(\n" +
-	"\x04card\x18\x02 \x01(\v2\x14.fsttm.panel.v1.CardR\x04card\"\x85\x03\n" +
+	"\x04card\x18\x02 \x01(\v2\x14.fsttm.panel.v1.CardR\x04card\"\x86\x03\n" +
 	"\tAskedCard\x12\x12\n" +
 	"\x04card\x18\x01 \x01(\tR\x04card\x12\x1e\n" +
 	"\n" +
@@ -5193,9 +5193,10 @@ const file_panel_proto_rawDesc = "" +
 	"\x06chosen\x18\v \x01(\tR\x06chosen\x12\x0e\n" +
 	"\x02by\x18\f \x01(\tR\x02by\x12\x1a\n" +
 	"\bmultiple\x18\r \x01(\bR\bmultiple\x12\x12\n" +
-	"\x04done\x18\x0e \x01(\tR\x04done\x12\x1d\n" +
+	"\x04done\x18\x0e \x01(\tR\x04done\x12\x1e\n" +
 	"\n" +
-	"chosen_set\x18\x0f \x03(\tR\tchosenSet\"c\n" +
+	"chosen_set\x18\x0f \x03(\tR\n" +
+	"chosen_set\"c\n" +
 	"\vAskedOption\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +

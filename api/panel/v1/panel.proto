@@ -476,7 +476,7 @@ message AskedCard {
   string by = 12;           // answered: how (tapped, said, message)
   bool multiple = 13;       // several may be ticked, and then the go
   string done = 14;         // the go's words
-  repeated string chosen_set = 15;  // answered by the go: the options ticked, in the card's order
+  repeated string chosen_set = 15 [json_name = "chosen_set"]; // answered by the go: the options ticked, in the card's order
 }
 
 // AskedOption: one option of a card that asks: its words, a second line (an address in full), and whether it is ticked
