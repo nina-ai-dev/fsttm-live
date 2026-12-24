@@ -834,3 +834,71 @@ func TestTheHeardWordsAndHerSurprisesComeTyped(t *testing.T) {
 		t.Errorf("CONTROL: a panel told of no surprises: %v %v", st.GetFacts(), err)
 	}
 }
+
+// The bubble around the person's words comes typed: every kind a web view of hers draws the microphone's bubble by
+// (a voice begun and ended, a voice over hers, her name alone, no words, an aside, a typed line), each as her
+// dialogue writes it, with its measures, of which the keys a view draws by are typed.
+func TestTheBubbleAroundTheWordsComesTyped(t *testing.T) {
+	h, _, c := both(t, &Web{})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	evs, err := c.Stream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs.Recv() // her status
+	for h.subscribers() < 2 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	// as internal/dialog/engine.go and pkg/dialogue write them
+	hers := []map[string]any{
+		{"ev": "vad_start", "seq": 3, "tentative": true, "floor": "HERs", "ref": 0.4, "confirmed": false, "confirm_ms": 0},
+		{"ev": "barge_pause", "seq": 3, "ref": 0.4},
+		{"ev": "vad_end", "seq": 3, "level_db": -31.5, "dur_s": 1.2, "voiced_s": 0.9, "pitched_s": 0.7, "forced": false, "ref": 0.4, "aec_ref": true, "confirmed": true, "confirm_ms": 180},
+		{"ev": "barge_in", "seq": 3, "heard": "no, the other one", "novel": 4, "replying": true},
+		{"ev": "phantom_name", "seq": 4, "text": "'Nina'", "interims": 0, "why": "no interim wrote it"},
+		{"ev": "asleep_local", "seq": 5, "voiced_s": 0.3, "pitched_s": 0.1},
+		{"ev": "bare_name", "seq": 6, "voiced_s": 0.5, "keyword": true},
+		{"ev": "aside", "text": "pass me the map", "since_spoke_s": 14.2},
+		{"ev": "aside", "on": true},
+		{"ev": "typed", "text": "how far is it"},
+	}
+	for _, e := range hers {
+		if !shown[e["ev"].(string)] {
+			t.Fatalf("%s is not an event her pages are shown: the test tells nothing", e["ev"])
+		}
+		h.emit(e)
+	}
+	var got []*panelv1.Event
+	for range hers {
+		e, err := evs.Recv()
+		if err != nil {
+			t.Fatalf("after %d of %d: %v (the next is %v)", len(got), len(hers), err, hers[len(got)]["ev"])
+		}
+		got = append(got, e)
+	}
+	if x := got[0].GetVadStart(); x.GetSeq() != 3 || !x.GetTentative() {
+		t.Errorf("a voice begins: %v", got[0])
+	}
+	if x := got[1].GetBargePause(); x.GetSeq() != 3 || got[1].GetBargePause() == nil {
+		t.Errorf("a voice over hers: %v", got[1])
+	}
+	if x := got[2].GetVadEnd(); x.GetSeq() != 3 || got[2].GetVadEnd() == nil {
+		t.Errorf("that voice ended: %v", got[2])
+	}
+	if x := got[3].GetBargeIn(); x.GetSeq() != 3 || x.GetHeard() != "no, the other one" {
+		t.Errorf("the person spoke over her: %v", got[3])
+	}
+	if x, y := got[4].GetPhantomName(), got[5].GetAsleepLocal(); x.GetSeq() != 4 || y.GetSeq() != 5 {
+		t.Errorf("no words: %v, %v", got[4], got[5])
+	}
+	if x := got[6].GetBareName(); x.GetSeq() != 6 {
+		t.Errorf("her name alone: %v", got[6])
+	}
+	if x, y := got[7].GetAside(), got[8].GetAside(); x.GetText() != "pass me the map" || x.GetOn() || !y.GetOn() || y.GetText() != "" {
+		t.Errorf("not for her: %v, %v", got[7], got[8])
+	}
+	if x := got[9].GetTyped(); x.GetText() != "how far is it" {
+		t.Errorf("a typed line: %v", got[9])
+	}
+}

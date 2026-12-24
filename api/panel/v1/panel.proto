@@ -250,6 +250,57 @@ message Echo {
   bool overlap = 3;
 }
 
+// The bubble around the words, as a web view of hers draws it while the person speaks. seq is the hearing's number
+// in these too. Her JSON has measures beside these keys (levels, durations, the reference's state): they stay in her
+// log and are not typed.
+//
+// Voice ("vad_start"): a voice begins: a view shows that she listens, before any word. tentative: it began over her
+// own voice and may be hers heard back: a view holds it until a BargePause, a BargeIn, words or an Echo decide.
+message Voice {
+  int32 seq = 1;
+  bool tentative = 2;
+}
+
+// VoiceEnd ("vad_end"): that voice ended (her web view keeps "listening" 2.5 s longer, for the words to come).
+message VoiceEnd {
+  int32 seq = 1;
+}
+
+// BargePause ("barge_pause"): a voice over hers, and she stopped to listen: a tentative hearing is shown from now on.
+message BargePause {
+  int32 seq = 1;
+}
+
+// BargeIn ("barge_in"): the person spoke over her; heard is what they said, the hearing's end.
+message BargeIn {
+  int32 seq = 1;
+  string heard = 2;
+}
+
+// NotWords ("phantom_name", "asleep_local"): what was heard were no words for her (her name written over a noise; a
+// sound while she slept, let pass on the device): the hearing's bubble goes, like an Echo's.
+message NotWords {
+  int32 seq = 1;
+}
+
+// BareName ("bare_name"): her name alone was heard. The turn that follows is this hearing's, and its transcript, when
+// it comes late, corrects that bubble: it is no second one.
+message BareName {
+  int32 seq = 1;
+}
+
+// Aside ("aside"): the words heard were not for her (text), or another window of hers came in front or went (on):
+// the open bubble greys and closes.
+message Aside {
+  string text = 1;
+  bool on = 2;
+}
+
+// Typed ("typed"): a line the person typed, shown at once; its Turn follows with the same text.
+message Typed {
+  string text = 1;
+}
+
 message Reply {
   string said = 1;
   double total_s = 2 [json_name = "total_s"];
@@ -433,6 +484,15 @@ message Event {
     Ignored asleep_ignored = 15; // heard while she slept, and let pass
     Echo echo = 16;            // her own voice heard back
     Surprises surprises = 17;  // her surprises' count changed: the flag
+    Voice vad_start = 18;      // a voice begins
+    VoiceEnd vad_end = 19;
+    BargePause barge_pause = 20; // a voice over hers: she stopped to listen
+    BargeIn barge_in = 21;     // the person spoke over her
+    NotWords phantom_name = 22; // no words: her name written over a noise
+    NotWords asleep_local = 23; // no words: a sound while she slept
+    BareName bare_name = 24;   // her name alone
+    Aside aside = 25;          // not for her: the bubble closes
+    Typed typed = 26;          // a typed line
   }
   // seq: her panel's number of this event, going up through one run of hers; with gaps (an event of a kind not typed
   // has a number too). 0: her status, which is whole each time and has no place in the order. run names the run: a

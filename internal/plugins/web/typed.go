@@ -358,6 +358,52 @@ func typedEvent(e map[string]any) *panelv1.Event {
 		if read(body, x) == nil {
 			return &panelv1.Event{Kind: &panelv1.Event_Surprises{Surprises: x}}
 		}
+	// the bubble around the words: the keys a view draws by; her measures beside them are not typed
+	case "vad_start":
+		x := &panelv1.Voice{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_VadStart{VadStart: x}}
+		}
+	case "vad_end":
+		x := &panelv1.VoiceEnd{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_VadEnd{VadEnd: x}}
+		}
+	case "barge_pause":
+		x := &panelv1.BargePause{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_BargePause{BargePause: x}}
+		}
+	case "barge_in":
+		x := &panelv1.BargeIn{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_BargeIn{BargeIn: x}}
+		}
+	case "phantom_name":
+		x := &panelv1.NotWords{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_PhantomName{PhantomName: x}}
+		}
+	case "asleep_local":
+		x := &panelv1.NotWords{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_AsleepLocal{AsleepLocal: x}}
+		}
+	case "bare_name":
+		x := &panelv1.BareName{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_BareName{BareName: x}}
+		}
+	case "aside":
+		x := &panelv1.Aside{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_Aside{Aside: x}}
+		}
+	case "typed":
+		x := &panelv1.Typed{}
+		if read(body, x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_Typed{Typed: x}}
+		}
 	}
 	return nil
 }

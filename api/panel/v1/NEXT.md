@@ -3,7 +3,7 @@
 Open items, to land together in the next change of `panel.proto` (every copy of it changes with it: nina-car's
 `qt/proto/panel.proto` must equal this one).
 
-Nothing is open now. The three items that were here landed together on 24 December 2026:
+Nothing is open now. The items that were here landed together on 24 December 2026:
 
 - **Events in order** (asked by ivx-controller, 2026-12-22; IVX-API-04): `Event.seq` and `Event.run`; `State` and
   `Events` say `through` and `run`. Her panel numbers each event once, as it takes it into her facts and her
@@ -12,6 +12,11 @@ Nothing is open now. The three items that were here landed together on 24 Decemb
 - **The person's words as they are heard** (s-1b002603, `steps/live-scenarios.md` row 3): `Interim`, `Heard`,
   `Ignored` (`asleep_ignored`), `Echo`. In them `seq` is the hearing's number, her JSON's; the stream's is
   `Event.seq`, one level above.
+- **The bubble around the words** (asked for by the car's view, from what a web view of hers draws): `Voice` (`vad_start`), `VoiceEnd`
+  (`vad_end`), `BargePause`, `BargeIn`, `NotWords` (`phantom_name`, `asleep_local`), `BareName`, `Aside`, `Typed`.
+  The keys a view draws by; her measures beside them stay in her log. `barge_duck`, which older web views still
+  name, is no longer made (since 3a8b85c her ears say `barge_pause`); `typed_shown` is a mark a page puts on a turn
+  itself, no key of her event.
 - **Her surprises** (row 5): `Surprises` (`unseen`, `open`) as an event and in `Facts`.
 
 A stream that falls 256 events behind is ended now, where an event was dropped in silence before: a view takes the
