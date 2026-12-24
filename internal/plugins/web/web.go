@@ -655,6 +655,9 @@ func (w *Web) Run(ctx context.Context, h plugin.Host) error {
 		addr = ln.Addr().String()
 	}
 	h.Log("web", map[string]any{"addr": addr, "token": token != "", "guests": g != nil})
+	if p, ok := h.(plugin.Paneled); ok { // asked inside the host's own process: the routes, none of a wire's checks
+		p.SetPanel(mux)
+	}
 	panel := w.cors(w.guard(token, g, w.writersOnly(mux)))
 	bound := map[string]any{} // where she is reached, as bound (a random port, a socket): her facts' "panel"
 	if ln != nil {

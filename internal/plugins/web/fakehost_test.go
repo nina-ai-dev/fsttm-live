@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -22,7 +23,11 @@ type fakeHost struct {
 	web   *Web // the panel run on it (runWeb): its streams are counted with the subscribers
 	floor string
 	kinds map[string]plugin.Kind // the kinds this host declares (Kinds); nil: none
+	panel http.Handler           // the routes the panel gave this host (plugin.Paneled)
 }
+
+// SetPanel: the panel's routes, for a call inside the process (plugin.Paneled).
+func (h *fakeHost) SetPanel(p http.Handler) { h.mu.Lock(); h.panel = p; h.mu.Unlock() }
 
 // Kinds: the host's declared kinds (plugin.Kinds).
 func (h *fakeHost) Kinds() map[string]plugin.Kind { return h.kinds }

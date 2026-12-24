@@ -14,10 +14,13 @@
 package dialogue
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,7 +108,8 @@ func LoadConfig(path string) (*Config, error) { return config.Load(path) }
 func NewEvents(w ...io.Writer) *Events { return evlog.New(w...) }
 
 type Dialogue struct {
-	kinds kinds // the host's declared event kinds (kinds.go)
+	kinds kinds                        // the host's declared event kinds (kinds.go)
+	panel atomic.Pointer[http.Handler] // the web plugin's routes, once it started (SetPanel, PanelCall)
 	// SavePrefs keeps a preferences change (default: written back to the config file)
 	SavePrefs func(Prefs) error
 	// OnDuck: her voice was ducked (a person over her) or is back; Loudness has changed with it
@@ -517,6 +521,57 @@ func (n *Dialogue) Status() plugin.Status {
 }
 
 func (n *Dialogue) Subscribe() (<-chan map[string]any, func()) { return n.Ev.Subscribe() }
+
+// SetPanel: the web plugin's routes, given as it starts (plugin.Paneled).
+func (n *Dialogue) SetPanel(h http.Handler) { n.panel.Store(&h) }
+
+// PanelCall asks the panel inside this process what a page asks it over HTTP: method and path as the page sends them
+// (the path with its query), body its JSON (nil: none). It answers the status and the body the panel's own handler
+// gave: the same routes and the same JSON as over HTTP, with no socket and none of a wire's checks (the host is no
+// caller from outside: which paths it passes on for others is the host's to decide). A route that streams
+// (/api/events, /api/audio) does not return before ctx ends: follow Subscribe instead. An error: the panel has not
+// started (StartPlugins), or the web plugin is not on.
+func (n *Dialogue) PanelCall(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
+	h := n.panel.Load()
+	if h == nil {
+		return 0, nil, errors.New("the panel has not started")
+	}
+	rd := io.Reader(http.NoBody)
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	r, err := http.NewRequestWithContext(ctx, method, "http://host"+path, rd)
+	if err != nil {
+		return 0, nil, err
+	}
+	if body != nil {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	rec := &panelAnswer{header: http.Header{}}
+	(*h).ServeHTTP(rec, r)
+	if rec.code == 0 {
+		rec.code = http.StatusOK
+	}
+	return rec.code, rec.buf.Bytes(), nil
+}
+
+// panelAnswer: what the panel's handler wrote for a PanelCall.
+type panelAnswer struct {
+	header http.Header
+	code   int
+	buf    bytes.Buffer
+}
+
+func (r *panelAnswer) Header() http.Header { return r.header }
+func (r *panelAnswer) WriteHeader(c int) {
+	if r.code == 0 {
+		r.code = c
+	}
+}
+func (r *panelAnswer) Write(b []byte) (int, error) {
+	r.WriteHeader(http.StatusOK)
+	return r.buf.Write(b)
+}
 
 func (n *Dialogue) Log(kind string, f map[string]any) { n.Ev.Ev(kind, f) }
 

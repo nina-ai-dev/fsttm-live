@@ -8,6 +8,7 @@ package plugin
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"sort"
 
 	"github.com/nina-ai-dev/fsttm-live/internal/config"
@@ -56,6 +57,11 @@ type Host interface {
 type Plugin interface {
 	Run(ctx context.Context, h Host) error
 }
+
+// Paneled: a host that asks the panel inside its own process. The web plugin gives such a host its routes as it starts:
+// the handlers a page reaches over HTTP, without the checks of a wire (the caller's address, a token, a guest's
+// grant): the host is no caller from outside.
+type Paneled interface{ SetPanel(http.Handler) }
 
 // Factory makes a plugin from the config; enabled false: not configured to run.
 type Factory func(c *config.Config) (p Plugin, enabled bool, err error)
