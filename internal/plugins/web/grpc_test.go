@@ -17,6 +17,7 @@ import (
 	"time"
 
 	panelv1 "github.com/nina-ai-dev/fsttm-live/api/panel/v1"
+	"github.com/nina-ai-dev/fsttm-live/internal/plugin"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -900,5 +901,111 @@ func TestTheBubbleAroundTheWordsComesTyped(t *testing.T) {
 	}
 	if x := got[9].GetTyped(); x.GetText() != "how far is it" {
 		t.Errorf("a typed line: %v", got[9])
+	}
+}
+
+// A HOST'S CARD THAT ASKS COMES TYPED: its own event "card", a kind the host declares (shown, and kept with its
+// conversation), with every key of the card as the host writes it: opened, answered by a press, withdrawn and opened
+// again with the same card and generation. A view that opens later gets the cards with the conversation. A "card"
+// event without a card is not typed (HTTP only), and what follows it still comes; a key of a card that the contract
+// lacks is left out, as with every typed event (the host's own test reads its card with unknown keys refused).
+// CONTROL: a host that does not declare the kind is told nothing of it.
+func TestAHostsAskedCardComesTyped(t *testing.T) {
+	h := newFakeHost()
+	h.kinds = map[string]plugin.Kind{"card": {Shown: true, Convo: true}}
+	w := &Web{Addr: "127.0.0.1:0", Grpc: "127.0.0.1:0"}
+	runWeb(t, w, h)
+	cc, err := grpc.NewClient(h.logged(t, "web", "grpc")["grpc"].(string), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cc.Close() })
+	c := panelv1.NewPanelClient(cc)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	evs, err := c.Stream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs.Recv() // her status
+	for h.subscribers() < 2 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	card := func(state string, more map[string]any) map[string]any {
+		v := map[string]any{"card": "confirm:q-7", "generation": "q-7", "kind": "confirm", "question": "Shall I open the window?",
+			"options": []any{map[string]any{"id": "yes", "label": "Yes, this once"}, map[string]any{"id": "no", "label": "No"},
+				map[string]any{"id": "always", "label": "Always for this", "detail": "the rear window", "ticked": true}},
+			"opened": 1798100000.5, "until": 1798100120.5, "state": state}
+		for k, x := range more {
+			v[k] = x
+		}
+		return map[string]any{"ev": "card", "card": v}
+	}
+	hers := []map[string]any{
+		card("open", map[string]any{"to": []any{"owner"}, "none": "None of these", "multiple": true, "done": "Done"}),
+		card("withdrawn", nil),
+		card("open", nil),
+		{"ev": "card"}, // no card: not typed
+		card("open", map[string]any{"colour": "red"}), // a key the contract lacks: typed without it
+		card("answered", map[string]any{"chosen": "yes", "by": "tapped", "chosen_set": []any{"yes", "always"}}),
+	}
+	for _, e := range hers {
+		h.emit(e)
+	}
+	var got []*panelv1.AskedCard
+	for len(got) < 5 {
+		e, err := evs.Recv()
+		if err != nil {
+			t.Fatalf("after %d of 5 cards: %v", len(got), err)
+		}
+		if e.GetCard() == nil {
+			t.Fatalf("an event that is no card: %v", e)
+		}
+		if e.GetSeq() == 0 || e.GetRun() == "" {
+			t.Errorf("a card without its number or run: %v", e)
+		}
+		got = append(got, e.GetCard())
+	}
+	a := got[0]
+	if a.GetCard() != "confirm:q-7" || a.GetGeneration() != "q-7" || a.GetKind() != "confirm" || a.GetQuestion() != "Shall I open the window?" ||
+		a.GetState() != "open" || a.GetOpened() != 1798100000.5 || a.GetUntil() != 1798100120.5 || a.GetNone() != "None of these" ||
+		!a.GetMultiple() || a.GetDone() != "Done" || len(a.GetTo()) != 1 || a.GetTo()[0] != "owner" {
+		t.Errorf("the card opened: %v", a)
+	}
+	if o := a.GetOptions(); len(o) != 3 || o[0].GetId() != "yes" || o[0].GetLabel() != "Yes, this once" || o[1].GetId() != "no" ||
+		o[2].GetId() != "always" || o[2].GetDetail() != "the rear window" || !o[2].GetTicked() || o[0].GetTicked() {
+		t.Errorf("its options: %v", a.GetOptions())
+	}
+	if got[1].GetState() != "withdrawn" || got[2].GetState() != "open" || got[2].GetCard() != a.GetCard() || got[2].GetGeneration() != a.GetGeneration() {
+		t.Errorf("withdrawn and open again: %v, %v", got[1], got[2])
+	}
+	if x := got[3]; x.GetState() != "open" || x.GetQuestion() != a.GetQuestion() {
+		t.Errorf("a card with a key the contract lacks: %v", x)
+	}
+	if x := got[4]; x.GetState() != "answered" || x.GetChosen() != "yes" || x.GetBy() != "tapped" || len(x.GetChosenSet()) != 2 || x.GetChosenSet()[1] != "always" {
+		t.Errorf("answered: %v", x)
+	}
+	// a view that opens later: the cards with the conversation, the typed ones
+	conv, err := c.GetConversation(context.Background())
+	if err != nil || len(conv.GetEvents()) != 5 || conv.GetEvents()[4].GetCard().GetState() != "answered" || conv.GetEvents()[0].GetCard().GetState() != "open" {
+		t.Errorf("the conversation: %v %v", conv, err)
+	}
+	// CONTROL: a host that declares no such kind
+	bare, _, bc := both(t, &Web{})
+	bevs, err := bc.Stream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bevs.Recv()
+	for bare.subscribers() < 2 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	bare.emit(card("open", nil))
+	bare.emit(map[string]any{"ev": "typed", "text": "after it"})
+	if e, err := bevs.Recv(); err != nil || e.GetCard() != nil || e.GetTyped().GetText() != "after it" {
+		t.Errorf("CONTROL: a host that declares no card kind was told %v (%v)", e, err)
+	}
+	if conv, _ := bc.GetConversation(context.Background()); len(conv.GetEvents()) != 0 {
+		t.Errorf("CONTROL: its conversation: %v", conv)
 	}
 }

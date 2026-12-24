@@ -3,7 +3,14 @@
 Open items, to land together in the next change of `panel.proto` (every copy of it changes with it: nina-car's
 `qt/proto/panel.proto` must equal this one).
 
-Nothing is open now. The items that were here landed together on 24 December 2026:
+Nothing is open now. Landed on 24 December 2026, after the items below:
+
+- **A host's card that asks** (asked for the car's question card, s-6cc9d47a `steps/question-card.md`): `AskedCard`
+  and `AskedOption`, as `Event.card`: the host's own event `card` (a kind the host declares), told at every change of
+  the card (open, answered, lapsed, replaced, withdrawn, and open again with the same card and generation). A press
+  goes back through `Do` as the host's action `choice_answer`.
+
+The items that were here before landed together on 24 December 2026:
 
 - **Events in order** (asked by ivx-controller, 2026-12-22; IVX-API-04): `Event.seq` and `Event.run`; `State` and
   `Events` say `through` and `run`. Her panel numbers each event once, as it takes it into her facts and her

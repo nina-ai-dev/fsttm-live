@@ -404,6 +404,11 @@ func typedEvent(e map[string]any) *panelv1.Event {
 		if read(body, x) == nil {
 			return &panelv1.Event{Kind: &panelv1.Event_Typed{Typed: x}}
 		}
+	case "card": // a host's card that asks (a kind the host declares): typed when it has the card
+		x := &panelv1.AskedCard{}
+		if read(body["card"], x) == nil {
+			return &panelv1.Event{Kind: &panelv1.Event_Card{Card: x}}
+		}
 	}
 	return nil
 }

@@ -21,7 +21,11 @@ type fakeHost struct {
 	logCh chan map[string]any
 	web   *Web // the panel run on it (runWeb): its streams are counted with the subscribers
 	floor string
+	kinds map[string]plugin.Kind // the kinds this host declares (Kinds); nil: none
 }
+
+// Kinds: the host's declared kinds (plugin.Kinds).
+func (h *fakeHost) Kinds() map[string]plugin.Kind { return h.kinds }
 
 func newFakeHost() *fakeHost {
 	return &fakeHost{prefs: config.Prefs{Mic: true, Voice: true}, logCh: make(chan map[string]any, 64)}

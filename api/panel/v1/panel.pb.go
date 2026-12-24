@@ -3991,6 +3991,239 @@ func (x *PluginCard) GetCard() *Card {
 	return nil
 }
 
+// AskedCard: one card of a host's that asks, as every screen shows it (the host's own event "card": {"ev": "card",
+// "card": {...}}): the question and its options in plain words, and how it stands. The host tells it at every change
+// of the card and never on a timer: opened, answered (which option, and how), lapsed, replaced by a newer one,
+// withdrawn (what it rested on went). A withdrawn card may be told open again, with the same card and generation: a
+// view opens that card again. A host that declares the kind for its conversation gives a view that opens later the
+// cards with it. A press goes back as an action of the host's ("choice_answer", its argument {card, generation,
+// option}): a press the host does not take is refused, and the card stays.
+type AskedCard struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Card          string                 `protobuf:"bytes,1,opt,name=card,proto3" json:"card,omitempty"`             // the card's id: with generation, what a press names
+	Generation    string                 `protobuf:"bytes,2,opt,name=generation,proto3" json:"generation,omitempty"` // which asking of that card
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`             // the host's word for what asks
+	Question      string                 `protobuf:"bytes,4,opt,name=question,proto3" json:"question,omitempty"`     // in words
+	Options       []*AskedOption         `protobuf:"bytes,5,rep,name=options,proto3" json:"options,omitempty"`
+	None          string                 `protobuf:"bytes,6,opt,name=none,proto3" json:"none,omitempty"`                             // the option that closes it with none chosen, in words ("" none)
+	To            []string               `protobuf:"bytes,7,rep,name=to,proto3" json:"to,omitempty"`                                 // whom it asks
+	Opened        float64                `protobuf:"fixed64,8,opt,name=opened,proto3" json:"opened,omitempty"`                       // seconds, the host's clock
+	Until         float64                `protobuf:"fixed64,9,opt,name=until,proto3" json:"until,omitempty"`                         // when it lapses (0: it does not)
+	State         string                 `protobuf:"bytes,10,opt,name=state,proto3" json:"state,omitempty"`                          // open | answered | lapsed | replaced | withdrawn
+	Chosen        string                 `protobuf:"bytes,11,opt,name=chosen,proto3" json:"chosen,omitempty"`                        // answered: the option's id
+	By            string                 `protobuf:"bytes,12,opt,name=by,proto3" json:"by,omitempty"`                                // answered: how (tapped, said, message)
+	Multiple      bool                   `protobuf:"varint,13,opt,name=multiple,proto3" json:"multiple,omitempty"`                   // several may be ticked, and then the go
+	Done          string                 `protobuf:"bytes,14,opt,name=done,proto3" json:"done,omitempty"`                            // the go's words
+	ChosenSet     []string               `protobuf:"bytes,15,rep,name=chosen_set,json=chosenSet,proto3" json:"chosen_set,omitempty"` // answered by the go: the options ticked, in the card's order
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AskedCard) Reset() {
+	*x = AskedCard{}
+	mi := &file_panel_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AskedCard) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AskedCard) ProtoMessage() {}
+
+func (x *AskedCard) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AskedCard.ProtoReflect.Descriptor instead.
+func (*AskedCard) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *AskedCard) GetCard() string {
+	if x != nil {
+		return x.Card
+	}
+	return ""
+}
+
+func (x *AskedCard) GetGeneration() string {
+	if x != nil {
+		return x.Generation
+	}
+	return ""
+}
+
+func (x *AskedCard) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *AskedCard) GetQuestion() string {
+	if x != nil {
+		return x.Question
+	}
+	return ""
+}
+
+func (x *AskedCard) GetOptions() []*AskedOption {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+func (x *AskedCard) GetNone() string {
+	if x != nil {
+		return x.None
+	}
+	return ""
+}
+
+func (x *AskedCard) GetTo() []string {
+	if x != nil {
+		return x.To
+	}
+	return nil
+}
+
+func (x *AskedCard) GetOpened() float64 {
+	if x != nil {
+		return x.Opened
+	}
+	return 0
+}
+
+func (x *AskedCard) GetUntil() float64 {
+	if x != nil {
+		return x.Until
+	}
+	return 0
+}
+
+func (x *AskedCard) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *AskedCard) GetChosen() string {
+	if x != nil {
+		return x.Chosen
+	}
+	return ""
+}
+
+func (x *AskedCard) GetBy() string {
+	if x != nil {
+		return x.By
+	}
+	return ""
+}
+
+func (x *AskedCard) GetMultiple() bool {
+	if x != nil {
+		return x.Multiple
+	}
+	return false
+}
+
+func (x *AskedCard) GetDone() string {
+	if x != nil {
+		return x.Done
+	}
+	return ""
+}
+
+func (x *AskedCard) GetChosenSet() []string {
+	if x != nil {
+		return x.ChosenSet
+	}
+	return nil
+}
+
+// AskedOption: one option of a card that asks: its words, a second line (an address in full), and whether it is ticked
+// (a card of several).
+type AskedOption struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Detail        string                 `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	Ticked        bool                   `protobuf:"varint,4,opt,name=ticked,proto3" json:"ticked,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AskedOption) Reset() {
+	*x = AskedOption{}
+	mi := &file_panel_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AskedOption) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AskedOption) ProtoMessage() {}
+
+func (x *AskedOption) ProtoReflect() protoreflect.Message {
+	mi := &file_panel_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AskedOption.ProtoReflect.Descriptor instead.
+func (*AskedOption) Descriptor() ([]byte, []int) {
+	return file_panel_proto_rawDescGZIP(), []int{59}
+}
+
+func (x *AskedOption) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *AskedOption) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *AskedOption) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *AskedOption) GetTicked() bool {
+	if x != nil {
+		return x.Ticked
+	}
+	return false
+}
+
 // PluginCode: what a Code element shows, from the plugin's own event its element names (a pairing's code and text;
 // none: the code is gone). Any plugin event with no field but qr and text comes as this.
 type PluginCode struct {
@@ -4005,7 +4238,7 @@ type PluginCode struct {
 
 func (x *PluginCode) Reset() {
 	*x = PluginCode{}
-	mi := &file_panel_proto_msgTypes[58]
+	mi := &file_panel_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4017,7 +4250,7 @@ func (x *PluginCode) String() string {
 func (*PluginCode) ProtoMessage() {}
 
 func (x *PluginCode) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[58]
+	mi := &file_panel_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4030,7 +4263,7 @@ func (x *PluginCode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PluginCode.ProtoReflect.Descriptor instead.
 func (*PluginCode) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{58}
+	return file_panel_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *PluginCode) GetPlugin() string {
@@ -4093,6 +4326,7 @@ type Event struct {
 	//	*Event_BareName
 	//	*Event_Aside
 	//	*Event_Typed
+	//	*Event_Card
 	Kind isEvent_Kind `protobuf_oneof:"kind"`
 	// seq: her panel's number of this event, going up through one run of hers; with gaps (an event of a kind not typed
 	// has a number too). 0: her status, which is whole each time and has no place in the order. run names the run: a
@@ -4109,7 +4343,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_panel_proto_msgTypes[59]
+	mi := &file_panel_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4121,7 +4355,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[59]
+	mi := &file_panel_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4134,7 +4368,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{59}
+	return file_panel_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *Event) GetKind() isEvent_Kind {
@@ -4378,6 +4612,15 @@ func (x *Event) GetTyped() *Typed {
 	return nil
 }
 
+func (x *Event) GetCard() *AskedCard {
+	if x != nil {
+		if x, ok := x.Kind.(*Event_Card); ok {
+			return x.Card
+		}
+	}
+	return nil
+}
+
 func (x *Event) GetSeq() uint64 {
 	if x != nil {
 		return x.Seq
@@ -4500,6 +4743,10 @@ type Event_Typed struct {
 	Typed *Typed `protobuf:"bytes,26,opt,name=typed,proto3,oneof"` // a typed line
 }
 
+type Event_Card struct {
+	Card *AskedCard `protobuf:"bytes,27,opt,name=card,proto3,oneof"` // a host's card that asks, at each change of it
+}
+
 func (*Event_Status) isEvent_Kind() {}
 
 func (*Event_Screen) isEvent_Kind() {}
@@ -4552,6 +4799,8 @@ func (*Event_Aside) isEvent_Kind() {}
 
 func (*Event_Typed) isEvent_Kind() {}
 
+func (*Event_Card) isEvent_Kind() {}
+
 // Events: a list of her events (her conversation so far; what she did lately), of the kinds typed in Event. through and
 // run: as in State, for this list (an event of its kind with a seq up to through is in it).
 type Events struct {
@@ -4565,7 +4814,7 @@ type Events struct {
 
 func (x *Events) Reset() {
 	*x = Events{}
-	mi := &file_panel_proto_msgTypes[60]
+	mi := &file_panel_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4577,7 +4826,7 @@ func (x *Events) String() string {
 func (*Events) ProtoMessage() {}
 
 func (x *Events) ProtoReflect() protoreflect.Message {
-	mi := &file_panel_proto_msgTypes[60]
+	mi := &file_panel_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4590,7 +4839,7 @@ func (x *Events) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Events.ProtoReflect.Descriptor instead.
 func (*Events) Descriptor() ([]byte, []int) {
-	return file_panel_proto_rawDescGZIP(), []int{60}
+	return file_panel_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *Events) GetEvents() []*Event {
@@ -4926,13 +5175,38 @@ const file_panel_proto_rawDesc = "" +
 	"\n" +
 	"PluginCard\x12\x16\n" +
 	"\x06plugin\x18\x01 \x01(\tR\x06plugin\x12(\n" +
-	"\x04card\x18\x02 \x01(\v2\x14.fsttm.panel.v1.CardR\x04card\"^\n" +
+	"\x04card\x18\x02 \x01(\v2\x14.fsttm.panel.v1.CardR\x04card\"\x85\x03\n" +
+	"\tAskedCard\x12\x12\n" +
+	"\x04card\x18\x01 \x01(\tR\x04card\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x02 \x01(\tR\n" +
+	"generation\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x1a\n" +
+	"\bquestion\x18\x04 \x01(\tR\bquestion\x125\n" +
+	"\aoptions\x18\x05 \x03(\v2\x1b.fsttm.panel.v1.AskedOptionR\aoptions\x12\x12\n" +
+	"\x04none\x18\x06 \x01(\tR\x04none\x12\x0e\n" +
+	"\x02to\x18\a \x03(\tR\x02to\x12\x16\n" +
+	"\x06opened\x18\b \x01(\x01R\x06opened\x12\x14\n" +
+	"\x05until\x18\t \x01(\x01R\x05until\x12\x14\n" +
+	"\x05state\x18\n" +
+	" \x01(\tR\x05state\x12\x16\n" +
+	"\x06chosen\x18\v \x01(\tR\x06chosen\x12\x0e\n" +
+	"\x02by\x18\f \x01(\tR\x02by\x12\x1a\n" +
+	"\bmultiple\x18\r \x01(\bR\bmultiple\x12\x12\n" +
+	"\x04done\x18\x0e \x01(\tR\x04done\x12\x1d\n" +
+	"\n" +
+	"chosen_set\x18\x0f \x03(\tR\tchosenSet\"c\n" +
+	"\vAskedOption\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\x12\x16\n" +
+	"\x06ticked\x18\x04 \x01(\bR\x06ticked\"^\n" +
 	"\n" +
 	"PluginCode\x12\x16\n" +
 	"\x06plugin\x18\x01 \x01(\tR\x06plugin\x12\x14\n" +
 	"\x05event\x18\x02 \x01(\tR\x05event\x12\x0e\n" +
 	"\x02qr\x18\x03 \x01(\tR\x02qr\x12\x12\n" +
-	"\x04text\x18\x04 \x01(\tR\x04text\"\x9b\v\n" +
+	"\x04text\x18\x04 \x01(\tR\x04text\"\xcc\v\n" +
 	"\x05Event\x120\n" +
 	"\x06status\x18\x01 \x01(\v2\x16.fsttm.panel.v1.StatusH\x00R\x06status\x120\n" +
 	"\x06screen\x18\x02 \x01(\v2\x16.fsttm.panel.v1.ScreenH\x00R\x06screen\x12-\n" +
@@ -4962,7 +5236,8 @@ const file_panel_proto_rawDesc = "" +
 	"\fasleep_local\x18\x17 \x01(\v2\x18.fsttm.panel.v1.NotWordsH\x00R\vasleepLocal\x127\n" +
 	"\tbare_name\x18\x18 \x01(\v2\x18.fsttm.panel.v1.BareNameH\x00R\bbareName\x12-\n" +
 	"\x05aside\x18\x19 \x01(\v2\x15.fsttm.panel.v1.AsideH\x00R\x05aside\x12-\n" +
-	"\x05typed\x18\x1a \x01(\v2\x15.fsttm.panel.v1.TypedH\x00R\x05typed\x12\x10\n" +
+	"\x05typed\x18\x1a \x01(\v2\x15.fsttm.panel.v1.TypedH\x00R\x05typed\x12/\n" +
+	"\x04card\x18\x1b \x01(\v2\x19.fsttm.panel.v1.AskedCardH\x00R\x04card\x12\x10\n" +
 	"\x03seq\x18\x1e \x01(\x04R\x03seq\x12\x10\n" +
 	"\x03run\x18\x1f \x01(\tR\x03runB\x06\n" +
 	"\x04kind\"c\n" +
@@ -4991,7 +5266,7 @@ func file_panel_proto_rawDescGZIP() []byte {
 	return file_panel_proto_rawDescData
 }
 
-var file_panel_proto_msgTypes = make([]protoimpl.MessageInfo, 61)
+var file_panel_proto_msgTypes = make([]protoimpl.MessageInfo, 63)
 var file_panel_proto_goTypes = []any{
 	(*Status)(nil),        // 0: fsttm.panel.v1.Status
 	(*Prefs)(nil),         // 1: fsttm.panel.v1.Prefs
@@ -5051,10 +5326,12 @@ var file_panel_proto_goTypes = []any{
 	(*Image)(nil),         // 55: fsttm.panel.v1.Image
 	(*Code)(nil),          // 56: fsttm.panel.v1.Code
 	(*PluginCard)(nil),    // 57: fsttm.panel.v1.PluginCard
-	(*PluginCode)(nil),    // 58: fsttm.panel.v1.PluginCode
-	(*Event)(nil),         // 59: fsttm.panel.v1.Event
-	(*Events)(nil),        // 60: fsttm.panel.v1.Events
-	(*emptypb.Empty)(nil), // 61: google.protobuf.Empty
+	(*AskedCard)(nil),     // 58: fsttm.panel.v1.AskedCard
+	(*AskedOption)(nil),   // 59: fsttm.panel.v1.AskedOption
+	(*PluginCode)(nil),    // 60: fsttm.panel.v1.PluginCode
+	(*Event)(nil),         // 61: fsttm.panel.v1.Event
+	(*Events)(nil),        // 62: fsttm.panel.v1.Events
+	(*emptypb.Empty)(nil), // 63: google.protobuf.Empty
 }
 var file_panel_proto_depIdxs = []int32{
 	14, // 0: fsttm.panel.v1.Facts.screen:type_name -> fsttm.panel.v1.Screen
@@ -5104,52 +5381,54 @@ var file_panel_proto_depIdxs = []int32{
 	46, // 44: fsttm.panel.v1.ListItem.button:type_name -> fsttm.panel.v1.Button
 	51, // 45: fsttm.panel.v1.List.items:type_name -> fsttm.panel.v1.ListItem
 	36, // 46: fsttm.panel.v1.PluginCard.card:type_name -> fsttm.panel.v1.Card
-	0,  // 47: fsttm.panel.v1.Event.status:type_name -> fsttm.panel.v1.Status
-	14, // 48: fsttm.panel.v1.Event.screen:type_name -> fsttm.panel.v1.Screen
-	1,  // 49: fsttm.panel.v1.Event.prefs:type_name -> fsttm.panel.v1.Prefs
-	18, // 50: fsttm.panel.v1.Event.turn:type_name -> fsttm.panel.v1.Turn
-	32, // 51: fsttm.panel.v1.Event.reply_done:type_name -> fsttm.panel.v1.Reply
-	34, // 52: fsttm.panel.v1.Event.tool:type_name -> fsttm.panel.v1.Tool
-	35, // 53: fsttm.panel.v1.Event.explanation:type_name -> fsttm.panel.v1.Explanation
-	57, // 54: fsttm.panel.v1.Event.ui_card:type_name -> fsttm.panel.v1.PluginCard
-	10, // 55: fsttm.panel.v1.Event.plugins:type_name -> fsttm.panel.v1.Plugins
-	58, // 56: fsttm.panel.v1.Event.code:type_name -> fsttm.panel.v1.PluginCode
-	19, // 57: fsttm.panel.v1.Event.said:type_name -> fsttm.panel.v1.Said
-	7,  // 58: fsttm.panel.v1.Event.personas:type_name -> fsttm.panel.v1.Personas
-	20, // 59: fsttm.panel.v1.Event.interim:type_name -> fsttm.panel.v1.Interim
-	21, // 60: fsttm.panel.v1.Event.heard:type_name -> fsttm.panel.v1.Heard
-	22, // 61: fsttm.panel.v1.Event.asleep_ignored:type_name -> fsttm.panel.v1.Ignored
-	23, // 62: fsttm.panel.v1.Event.echo:type_name -> fsttm.panel.v1.Echo
-	5,  // 63: fsttm.panel.v1.Event.surprises:type_name -> fsttm.panel.v1.Surprises
-	24, // 64: fsttm.panel.v1.Event.vad_start:type_name -> fsttm.panel.v1.Voice
-	25, // 65: fsttm.panel.v1.Event.vad_end:type_name -> fsttm.panel.v1.VoiceEnd
-	26, // 66: fsttm.panel.v1.Event.barge_pause:type_name -> fsttm.panel.v1.BargePause
-	27, // 67: fsttm.panel.v1.Event.barge_in:type_name -> fsttm.panel.v1.BargeIn
-	28, // 68: fsttm.panel.v1.Event.phantom_name:type_name -> fsttm.panel.v1.NotWords
-	28, // 69: fsttm.panel.v1.Event.asleep_local:type_name -> fsttm.panel.v1.NotWords
-	29, // 70: fsttm.panel.v1.Event.bare_name:type_name -> fsttm.panel.v1.BareName
-	30, // 71: fsttm.panel.v1.Event.aside:type_name -> fsttm.panel.v1.Aside
-	31, // 72: fsttm.panel.v1.Event.typed:type_name -> fsttm.panel.v1.Typed
-	59, // 73: fsttm.panel.v1.Events.events:type_name -> fsttm.panel.v1.Event
-	61, // 74: fsttm.panel.v1.Panel.Stream:input_type -> google.protobuf.Empty
-	61, // 75: fsttm.panel.v1.Panel.GetState:input_type -> google.protobuf.Empty
-	61, // 76: fsttm.panel.v1.Panel.GetConversation:input_type -> google.protobuf.Empty
-	61, // 77: fsttm.panel.v1.Panel.GetRecent:input_type -> google.protobuf.Empty
-	17, // 78: fsttm.panel.v1.Panel.Do:input_type -> fsttm.panel.v1.Action
-	1,  // 79: fsttm.panel.v1.Panel.SetPrefs:input_type -> fsttm.panel.v1.Prefs
-	15, // 80: fsttm.panel.v1.Panel.SetScreen:input_type -> fsttm.panel.v1.ScreenWrite
-	59, // 81: fsttm.panel.v1.Panel.Stream:output_type -> fsttm.panel.v1.Event
-	11, // 82: fsttm.panel.v1.Panel.GetState:output_type -> fsttm.panel.v1.State
-	60, // 83: fsttm.panel.v1.Panel.GetConversation:output_type -> fsttm.panel.v1.Events
-	60, // 84: fsttm.panel.v1.Panel.GetRecent:output_type -> fsttm.panel.v1.Events
-	0,  // 85: fsttm.panel.v1.Panel.Do:output_type -> fsttm.panel.v1.Status
-	1,  // 86: fsttm.panel.v1.Panel.SetPrefs:output_type -> fsttm.panel.v1.Prefs
-	16, // 87: fsttm.panel.v1.Panel.SetScreen:output_type -> fsttm.panel.v1.ScreenAnswer
-	81, // [81:88] is the sub-list for method output_type
-	74, // [74:81] is the sub-list for method input_type
-	74, // [74:74] is the sub-list for extension type_name
-	74, // [74:74] is the sub-list for extension extendee
-	0,  // [0:74] is the sub-list for field type_name
+	59, // 47: fsttm.panel.v1.AskedCard.options:type_name -> fsttm.panel.v1.AskedOption
+	0,  // 48: fsttm.panel.v1.Event.status:type_name -> fsttm.panel.v1.Status
+	14, // 49: fsttm.panel.v1.Event.screen:type_name -> fsttm.panel.v1.Screen
+	1,  // 50: fsttm.panel.v1.Event.prefs:type_name -> fsttm.panel.v1.Prefs
+	18, // 51: fsttm.panel.v1.Event.turn:type_name -> fsttm.panel.v1.Turn
+	32, // 52: fsttm.panel.v1.Event.reply_done:type_name -> fsttm.panel.v1.Reply
+	34, // 53: fsttm.panel.v1.Event.tool:type_name -> fsttm.panel.v1.Tool
+	35, // 54: fsttm.panel.v1.Event.explanation:type_name -> fsttm.panel.v1.Explanation
+	57, // 55: fsttm.panel.v1.Event.ui_card:type_name -> fsttm.panel.v1.PluginCard
+	10, // 56: fsttm.panel.v1.Event.plugins:type_name -> fsttm.panel.v1.Plugins
+	60, // 57: fsttm.panel.v1.Event.code:type_name -> fsttm.panel.v1.PluginCode
+	19, // 58: fsttm.panel.v1.Event.said:type_name -> fsttm.panel.v1.Said
+	7,  // 59: fsttm.panel.v1.Event.personas:type_name -> fsttm.panel.v1.Personas
+	20, // 60: fsttm.panel.v1.Event.interim:type_name -> fsttm.panel.v1.Interim
+	21, // 61: fsttm.panel.v1.Event.heard:type_name -> fsttm.panel.v1.Heard
+	22, // 62: fsttm.panel.v1.Event.asleep_ignored:type_name -> fsttm.panel.v1.Ignored
+	23, // 63: fsttm.panel.v1.Event.echo:type_name -> fsttm.panel.v1.Echo
+	5,  // 64: fsttm.panel.v1.Event.surprises:type_name -> fsttm.panel.v1.Surprises
+	24, // 65: fsttm.panel.v1.Event.vad_start:type_name -> fsttm.panel.v1.Voice
+	25, // 66: fsttm.panel.v1.Event.vad_end:type_name -> fsttm.panel.v1.VoiceEnd
+	26, // 67: fsttm.panel.v1.Event.barge_pause:type_name -> fsttm.panel.v1.BargePause
+	27, // 68: fsttm.panel.v1.Event.barge_in:type_name -> fsttm.panel.v1.BargeIn
+	28, // 69: fsttm.panel.v1.Event.phantom_name:type_name -> fsttm.panel.v1.NotWords
+	28, // 70: fsttm.panel.v1.Event.asleep_local:type_name -> fsttm.panel.v1.NotWords
+	29, // 71: fsttm.panel.v1.Event.bare_name:type_name -> fsttm.panel.v1.BareName
+	30, // 72: fsttm.panel.v1.Event.aside:type_name -> fsttm.panel.v1.Aside
+	31, // 73: fsttm.panel.v1.Event.typed:type_name -> fsttm.panel.v1.Typed
+	58, // 74: fsttm.panel.v1.Event.card:type_name -> fsttm.panel.v1.AskedCard
+	61, // 75: fsttm.panel.v1.Events.events:type_name -> fsttm.panel.v1.Event
+	63, // 76: fsttm.panel.v1.Panel.Stream:input_type -> google.protobuf.Empty
+	63, // 77: fsttm.panel.v1.Panel.GetState:input_type -> google.protobuf.Empty
+	63, // 78: fsttm.panel.v1.Panel.GetConversation:input_type -> google.protobuf.Empty
+	63, // 79: fsttm.panel.v1.Panel.GetRecent:input_type -> google.protobuf.Empty
+	17, // 80: fsttm.panel.v1.Panel.Do:input_type -> fsttm.panel.v1.Action
+	1,  // 81: fsttm.panel.v1.Panel.SetPrefs:input_type -> fsttm.panel.v1.Prefs
+	15, // 82: fsttm.panel.v1.Panel.SetScreen:input_type -> fsttm.panel.v1.ScreenWrite
+	61, // 83: fsttm.panel.v1.Panel.Stream:output_type -> fsttm.panel.v1.Event
+	11, // 84: fsttm.panel.v1.Panel.GetState:output_type -> fsttm.panel.v1.State
+	62, // 85: fsttm.panel.v1.Panel.GetConversation:output_type -> fsttm.panel.v1.Events
+	62, // 86: fsttm.panel.v1.Panel.GetRecent:output_type -> fsttm.panel.v1.Events
+	0,  // 87: fsttm.panel.v1.Panel.Do:output_type -> fsttm.panel.v1.Status
+	1,  // 88: fsttm.panel.v1.Panel.SetPrefs:output_type -> fsttm.panel.v1.Prefs
+	16, // 89: fsttm.panel.v1.Panel.SetScreen:output_type -> fsttm.panel.v1.ScreenAnswer
+	83, // [83:90] is the sub-list for method output_type
+	76, // [76:83] is the sub-list for method input_type
+	76, // [76:76] is the sub-list for extension type_name
+	76, // [76:76] is the sub-list for extension extendee
+	0,  // [0:76] is the sub-list for field type_name
 }
 
 func init() { file_panel_proto_init() }
@@ -5178,7 +5457,7 @@ func file_panel_proto_init() {
 		(*Element_Code)(nil),
 	}
 	file_panel_proto_msgTypes[41].OneofWrappers = []any{}
-	file_panel_proto_msgTypes[59].OneofWrappers = []any{
+	file_panel_proto_msgTypes[61].OneofWrappers = []any{
 		(*Event_Status)(nil),
 		(*Event_Screen)(nil),
 		(*Event_Prefs)(nil),
@@ -5205,6 +5484,7 @@ func file_panel_proto_init() {
 		(*Event_BareName)(nil),
 		(*Event_Aside)(nil),
 		(*Event_Typed)(nil),
+		(*Event_Card)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -5212,7 +5492,7 @@ func file_panel_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_panel_proto_rawDesc), len(file_panel_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   61,
+			NumMessages:   63,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

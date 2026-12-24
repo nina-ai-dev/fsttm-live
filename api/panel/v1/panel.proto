@@ -454,6 +454,40 @@ message PluginCard {
   Card card = 2;
 }
 
+// AskedCard: one card of a host's that asks, as every screen shows it (the host's own event "card": {"ev": "card",
+// "card": {...}}): the question and its options in plain words, and how it stands. The host tells it at every change
+// of the card and never on a timer: opened, answered (which option, and how), lapsed, replaced by a newer one,
+// withdrawn (what it rested on went). A withdrawn card may be told open again, with the same card and generation: a
+// view opens that card again. A host that declares the kind for its conversation gives a view that opens later the
+// cards with it. A press goes back as an action of the host's ("choice_answer", its argument {card, generation,
+// option}): a press the host does not take is refused, and the card stays.
+message AskedCard {
+  string card = 1;          // the card's id: with generation, what a press names
+  string generation = 2;    // which asking of that card
+  string kind = 3;          // the host's word for what asks
+  string question = 4;      // in words
+  repeated AskedOption options = 5;
+  string none = 6;          // the option that closes it with none chosen, in words ("" none)
+  repeated string to = 7;   // whom it asks
+  double opened = 8;        // seconds, the host's clock
+  double until = 9;         // when it lapses (0: it does not)
+  string state = 10;        // open | answered | lapsed | replaced | withdrawn
+  string chosen = 11;       // answered: the option's id
+  string by = 12;           // answered: how (tapped, said, message)
+  bool multiple = 13;       // several may be ticked, and then the go
+  string done = 14;         // the go's words
+  repeated string chosen_set = 15;  // answered by the go: the options ticked, in the card's order
+}
+
+// AskedOption: one option of a card that asks: its words, a second line (an address in full), and whether it is ticked
+// (a card of several).
+message AskedOption {
+  string id = 1;
+  string label = 2;
+  string detail = 3;
+  bool ticked = 4;
+}
+
 // PluginCode: what a Code element shows, from the plugin's own event its element names (a pairing's code and text;
 // none: the code is gone). Any plugin event with no field but qr and text comes as this.
 message PluginCode {
@@ -493,6 +527,7 @@ message Event {
     BareName bare_name = 24;   // her name alone
     Aside aside = 25;          // not for her: the bubble closes
     Typed typed = 26;          // a typed line
+    AskedCard card = 27;       // a host's card that asks, at each change of it
   }
   // seq: her panel's number of this event, going up through one run of hers; with gaps (an event of a kind not typed
   // has a number too). 0: her status, which is whole each time and has no place in the order. run names the run: a
