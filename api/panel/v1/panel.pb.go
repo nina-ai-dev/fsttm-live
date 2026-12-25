@@ -63,7 +63,11 @@ type Status struct {
 	// what is heard is text for a field of a screen, not a word to her (the action "dictate")
 	Dictating bool `protobuf:"varint,12,opt,name=dictating,proto3" json:"dictating,omitempty"`
 	// nobody hears: a field that holds a secret is before the person (the action "dictate none"); a view says so
-	HeardNone     bool `protobuf:"varint,13,opt,name=heard_none,json=heardNone,proto3" json:"heard_none,omitempty"`
+	HeardNone bool `protobuf:"varint,13,opt,name=heard_none,json=heardNone,proto3" json:"heard_none,omitempty"`
+	// why she does not hear though her microphone is switched on, in the host's words (a device where something else
+	// decides who may hear: taken for a call, muted there, not granted); "" when she hears, when her microphone is
+	// switched off, and on every host that says nothing of it. ears is "" while it stands. A view may say it
+	Deaf          string `protobuf:"bytes,14,opt,name=deaf,proto3" json:"deaf,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -187,6 +191,13 @@ func (x *Status) GetHeardNone() bool {
 		return x.HeardNone
 	}
 	return false
+}
+
+func (x *Status) GetDeaf() string {
+	if x != nil {
+		return x.Deaf
+	}
+	return ""
 }
 
 // Prefs: her preferences (/api/state's prefs; POST /api/prefs takes the fields a patch sets, and answers them all).
@@ -5158,7 +5169,7 @@ var File_panel_proto protoreflect.FileDescriptor
 
 const file_panel_proto_rawDesc = "" +
 	"\n" +
-	"\vpanel.proto\x12\x0efsttm.panel.v1\x1a\x1bgoogle/protobuf/empty.proto\"\xd7\x02\n" +
+	"\vpanel.proto\x12\x0efsttm.panel.v1\x1a\x1bgoogle/protobuf/empty.proto\"\xeb\x02\n" +
 	"\x06Status\x12\x14\n" +
 	"\x05floor\x18\x01 \x01(\tR\x05floor\x12\x14\n" +
 	"\x05awake\x18\x02 \x01(\bR\x05awake\x12\x18\n" +
@@ -5174,7 +5185,8 @@ const file_panel_proto_rawDesc = "" +
 	"\vunreachable\x18\v \x01(\tR\vunreachable\x12\x1c\n" +
 	"\tdictating\x18\f \x01(\bR\tdictating\x12\x1d\n" +
 	"\n" +
-	"heard_none\x18\r \x01(\bR\theardNone\"\xc2\x05\n" +
+	"heard_none\x18\r \x01(\bR\theardNone\x12\x12\n" +
+	"\x04deaf\x18\x0e \x01(\tR\x04deaf\"\xc2\x05\n" +
 	"\x05Prefs\x12\x15\n" +
 	"\x03mic\x18\x01 \x01(\bH\x00R\x03mic\x88\x01\x01\x12\x19\n" +
 	"\x05voice\x18\x02 \x01(\bH\x01R\x05voice\x88\x01\x01\x12#\n" +

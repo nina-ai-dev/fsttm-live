@@ -1057,4 +1057,11 @@ func TestDictationIsTyped(t *testing.T) {
 	if s := typed(plugin.Status{HeardNone: true}); s.GetDictating() || !s.GetHeardNone() {
 		t.Errorf("her status while nobody hears: %v", s)
 	}
+	// why she does not hear, in the host's words; absent when the host says nothing of it
+	if s := typed(plugin.Status{Deaf: "The device has taken the microphone."}); s.GetDeaf() != "The device has taken the microphone." || s.GetEars() != "" {
+		t.Errorf("her status while the host says why she does not hear: %v", s)
+	}
+	if b, _ := json.Marshal(plugin.Status{}); strings.Contains(string(b), "deaf") {
+		t.Errorf("a status with nothing said of it carries the key: %s", b)
+	}
 }

@@ -111,6 +111,7 @@ type Dialogue struct {
 	kinds       kinds                        // the host's declared event kinds (kinds.go)
 	panel       atomic.Pointer[http.Handler] // the web plugin's routes, once it started (SetPanel, PanelCall)
 	unreachable atomic.Pointer[string]       // her words while her mind cannot be reached (cannotReach); nil: nothing failed
+	deafWhy     atomic.Pointer[string]       // the host's words for why she does not hear (Deaf); nil: it says nothing
 	// SavePrefs keeps a preferences change (default: written back to the config file)
 	SavePrefs func(Prefs) error
 	// OnDuck: her voice was ducked (a person over her) or is back; Loudness has changed with it
@@ -531,7 +532,26 @@ func (n *Dialogue) Status() plugin.Status {
 	}
 	return plugin.Status{Floor: s.Floor, Awake: s.Awake, Hearing: s.Hearing, Replying: s.Replying,
 		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending, Heeding: s.Heeding, Ears: ears, Aside: n.aside.Load(),
-		Unreachable: unreachable, Dictating: s.Dictating, HeardNone: s.HeardNone}
+		Unreachable: unreachable, Dictating: s.Dictating, HeardNone: s.HeardNone, Deaf: n.deafWords()}
+}
+
+// Deaf: the host says why she does not hear though her microphone is switched on (plugin.Status.Deaf), in its own
+// words, for a device where something else decides who may hear its microphone; "": she hears, or it is switched
+// off: nothing to say. The words only: what reaches her is the host's (HomeMic, HomeFrame). Her screens are told at
+// their next look at her status.
+func (n *Dialogue) Deaf(why string) {
+	if why = strings.TrimSpace(why); why == "" {
+		n.deafWhy.Store(nil)
+		return
+	}
+	n.deafWhy.Store(&why)
+}
+
+func (n *Dialogue) deafWords() string {
+	if w := n.deafWhy.Load(); w != nil {
+		return *w
+	}
+	return ""
 }
 
 // cannotReach: her mind could not be reached just now: her status says so (plugin.Status.Unreachable) in the host's

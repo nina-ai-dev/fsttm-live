@@ -46,6 +46,10 @@ type Status struct {
 	// HeardNone: nobody hears: a field that holds a secret is before the person ("dictate none"). Nothing heard leaves
 	// the microphone; a screen says why she does not hear.
 	HeardNone bool `json:"heard_none,omitempty"`
+	// Deaf: why she does not hear though her microphone is switched on, in the host's words (a device where something
+	// else decides who may hear its microphone: taken for a call, muted there, not granted); "" when she hears, when
+	// it is switched off, and on every host that says nothing of it (the dialogue's Deaf).
+	Deaf string `json:"deaf,omitempty"`
 }
 
 // Actions a plugin may ask for (Do):

@@ -71,3 +71,27 @@ func TestHerStatusSaysWhenHerMindCannotBeReached(t *testing.T) {
 		t.Error("the failure is kept after her session opened: it would be said again at the next gap")
 	}
 }
+
+// WHY SHE DOES NOT HEAR, IN THE HOST'S WORDS (plugin.Status.Deaf): on a device where something else decides who may
+// hear its microphone, the host says why she does not though her microphone is switched on; her status carries the
+// words until the host takes them back. CONTROL: a host that says nothing: nothing in her status.
+func TestHerStatusSaysWhyTheHostKeepsHerDeaf(t *testing.T) {
+	e := dialog.New(dialog.Config{}, nil, reach{on: make(chan bool)}, nil, nil, func(string, map[string]any) {})
+	n := &Dialogue{Engine: e, spk: audio.NewSpeaker("", 24000)}
+	n.Ev = evlog.New(io.Discard)
+	if s := n.Status(); s.Deaf != "" {
+		t.Fatalf("CONTROL: the host said nothing, and her status says %q", s.Deaf)
+	}
+	n.Deaf("  The device has taken the microphone for a call.  ")
+	if s := n.Status(); s.Deaf != "The device has taken the microphone for a call." {
+		t.Fatalf("her status: %q", s.Deaf)
+	}
+	n.Deaf("Muted on the device.")
+	if s := n.Status(); s.Deaf != "Muted on the device." {
+		t.Fatalf("the newer words: %q", s.Deaf)
+	}
+	n.Deaf("")
+	if s := n.Status(); s.Deaf != "" {
+		t.Fatalf("taken back, and her status says %q", s.Deaf)
+	}
+}
