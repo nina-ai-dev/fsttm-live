@@ -134,6 +134,10 @@ type Config struct {
 	// hours, her sleep) it changes nothing (2026-12-19: a yes 30 s after her question was taken as an aside).
 	Asking       func() bool
 	ReplyTimeout time.Duration // no audio this long after a turn: the floor is released
+	// ReplySilence: once a reply's sound began: nothing new from her mind and nothing left to hear for this long, and
+	// the reply is ended as cut and the floor released (stalled; 0: 8 s; negative: never). A tool that runs has its
+	// own deadline; after its result the silence counts from there.
+	ReplySilence time.Duration
 	// Fallback: a local voice for when her own cannot be reached (nil: none). Whatever voice the person chose, she
 	// says at once that she can't reach her voice (the user, 2026-11-30: a DNS failure left her name unanswered).
 	Fallback TTS
@@ -338,6 +342,8 @@ type Engine struct {
 	sentT       time.Time
 	shownT      time.Time // the last piece of a shown reply's text (shown): its reply is under way
 	timedOut    bool      // the reply timeout ended this reply (no_reply)
+	newsT       time.Time // this reply: when her mind last sent anything (sound, words, a tool's call)
+	heardT      time.Time // this reply: when her speaker last had something of it still to play
 	firstT      time.Time
 	said        strings.Builder
 	prevSaid    string          // the reply before: a cut reply's tail may still be in the room
@@ -1342,6 +1348,7 @@ func (e *Engine) beginReply() {
 	e.replying, e.mindDone, e.audioOut = true, false, false
 	e.whole, e.cutShort, e.timedOut = false, false, false
 	e.shownT = time.Time{}
+	e.newsT, e.heardT = time.Now(), time.Time{}
 	e.notePlayed = false
 	e.toolUsed, e.nudged, e.nudgeNext = false, e.nudgeNext, false
 	e.toolCalls, e.toolQuiet = 0, 0
@@ -1404,6 +1411,7 @@ func (e *Engine) onMind(m live.MindEvent) {
 	if !e.replying || m.Turn != e.turnID {
 		return // an earlier turn's tail
 	}
+	e.newsT = time.Now()
 	switch m.Kind {
 	case live.MindAudio:
 		if !e.cfg.LocalVoice {
@@ -1803,11 +1811,68 @@ func (e *Engine) onTick() {
 			e.finishReply()
 		}
 	}
+	e.stalled()
 	if e.asking() { // her question open: no sleep for want of a turn (asleep, a touch wakes nothing)
 		e.Attn.Touch()
 	}
 	e.awakeChanged()
 	e.maybeContinue()
+}
+
+// defaultReplySilence: how long a reply that has begun may say nothing new with nothing left to hear.
+// heardOut: a reply is heard to its end when less than this of it is left (her speaker counts what it played piece
+// by piece, 20 ms each, and rounds each down: what is heard stays a hair under what was written for ever).
+const (
+	defaultReplySilence = 8 * time.Second
+	heardOut            = 50 * time.Millisecond
+)
+
+// stalled: a reply whose sound began, and then her mind sent nothing more: no sound, no words, no call, no end. The
+// reply timeout does not see it (it ends a reply that never began), so she held the floor silent until the person's
+// next words cut her (a rehearsal of 25 December 2026: 0.82 s of sound, then 40 s of nothing). After
+// ReplySilence with nothing new from her mind AND nothing of what it sent still to be heard, the reply is ended as
+// cut: her speaker is stopped, her mind's turn retired as a timeout retires it, the floor released, and her log
+// says why (reply_stalled). The silence counts from the later of the two, so a long answer that came in bursts
+// ahead of her speaker, or one with pauses under the bound, is not cut; a speaker that is held (paused) is not
+// silent; a tool that runs has its own deadline (the mind's Expire), and after its result the silence counts from
+// there. Nothing is told to her mind about it.
+func (e *Engine) stalled() {
+	bound := e.cfg.ReplySilence
+	if bound == 0 {
+		bound = defaultReplySilence
+	}
+	if !e.replying || e.mindDone || !e.audioOut || bound < 0 {
+		return
+	}
+	now := time.Now()
+	if sp, ok := e.spk.(interface {
+		Position() (time.Duration, time.Duration)
+	}); ok {
+		if heard, written := sp.Position(); written-heard > heardOut {
+			e.heardT = now
+		}
+	}
+	since := e.newsT
+	if e.heardT.After(since) {
+		since = e.heardT
+	}
+	waited, expired := now.Sub(since), false
+	if mind, ok := e.mind.(expiringMind); ok {
+		waited, expired = mind.Expire(e.turnID, since, bound)
+	} else if waited > bound {
+		e.mind.Cancel(e.turnID)
+		e.mind.Close()
+		expired = true
+	}
+	if !expired {
+		return
+	}
+	heard, written := e.spk.Cut()
+	e.cutShort = true
+	e.Log("reply_stalled", map[string]any{"silent_s": waited.Seconds(), "heard_s": heard.Seconds(), "written_s": written.Seconds(),
+		"said": strings.TrimSpace(e.said.String()), "why": "her mind sent nothing more after her reply's sound began"})
+	e.toolUsed = false // as after a timeout: no follow-up to wait for as well
+	e.finishReply()
 }
 
 func (e *Engine) awakeChanged() {

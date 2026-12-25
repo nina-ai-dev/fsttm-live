@@ -234,7 +234,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	sp := n.prefWake(cfg, log.Ev)
 	n.earsLocal.Store(sp != nil && cfg.Dialog.Wake.Mode == "local")
 	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor, HushedAwakeFor: cfg.Dialog.HushedAwakeFor,
-		ReplyTimeout: 10 * time.Second, Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap, DictationSilence: cfg.Dialog.DictationSilence,
+		ReplyTimeout: 10 * time.Second, Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap, DictationSilence: cfg.Dialog.DictationSilence, ReplySilence: cfg.Dialog.ReplySilence,
 		Silent: !cfg.Prefs.Voice, Spoken: voice != nil, StartAsleep: cfg.Dialog.StartAsleep,
 		Asking:  func() bool { f := n.Asking; return f != nil && f() },
 		Outlast: cfg.Audio.Hang + 600*time.Millisecond, Unreachable: func(err error) string {
