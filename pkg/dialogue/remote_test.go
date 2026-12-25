@@ -207,3 +207,16 @@ func TestTheDeviceIsToldWhenAReplyIsAllWithIt(t *testing.T) {
 		t.Fatalf("the word asked for under a terminal: told %d times of the terminal's reply", c)
 	}
 }
+
+// The device's application says that its microphone opened in the middle of a sound (HomeMissedStart): the word goes
+// to her dialogue's own goroutine, as every word to it does, and is taken there.
+func TestTheDeviceSaysThatItMissedTheStart(t *testing.T) {
+	n := &Dialogue{Engine: dialog.New(dialog.Config{}, nil, nil, nil, nil, func(string, map[string]any) {})}
+	n.HomeMissedStart()
+	select {
+	case f := <-n.Engine.Ctl:
+		f(n.Engine)
+	default:
+		t.Fatal("nothing was said to her dialogue")
+	}
+}

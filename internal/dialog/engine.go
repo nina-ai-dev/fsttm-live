@@ -274,6 +274,13 @@ type Engine struct {
 	others   []string // the other personas' names she knows here: a call to one of them is not hers
 	uttEnd   time.Time
 	tent     map[int]bool // seq → started while the voice held the floor (echo until proven otherwise)
+	// A device whose microphone was shut and opened in the middle of a sound says so (MissedStart): the utterance
+	// that is open then, or begins within missedStartWithin, lacks its beginning, and the turn its words become
+	// says that ("missed_start"). missedAt: when it was said and no utterance has begun since; missed: seq → such an
+	// utterance; missedNow: the final being handled is one's (onHeard).
+	missedAt  time.Time
+	missed    map[int]bool
+	missedNow bool
 	// the hearing's owner (dictation.go): whose it is; since when nothing final was dictated; until when it is
 	// nobody's unless asked again; seq → what an utterance begun under another owner than her is
 	hearer      Hearer
@@ -403,7 +410,7 @@ func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string
 		Typed:   make(chan string, 16),
 		Ctl:     make(chan func(*Engine), 16),
 		NarrEv:  make(chan NarrEvent, 1024),
-		tent:    map[int]bool{}, dict: map[int]int{},
+		tent:    map[int]bool{}, dict: map[int]int{}, missed: map[int]bool{},
 		bare: map[int]bool{}, lone: map[int]bool{}, follows: map[int]bool{},
 		echoOf:  map[int]string{},
 		outlast: map[int]bool{},
@@ -510,6 +517,12 @@ func (e *Engine) onVad(ev audio.Event) {
 	switch ev.Kind {
 	case audio.Start:
 		e.seq++
+		if !e.missedAt.IsZero() {
+			if time.Since(e.missedAt) <= missedStartWithin {
+				e.missed[e.seq] = true
+			}
+			e.missedAt = time.Time{}
+		}
 		if e.narrStop != nil { // the person speaks: her explanation's reading stops at once (what it heard of her: an echo)
 			e.echoOf[e.seq] = e.narrText
 			e.cutNarration("barge_in")
@@ -693,6 +706,11 @@ func (e *Engine) onHeard(h live.Heard) {
 			e.checkBarge(h.Seq, h.Text)
 		}
 		return
+	}
+	if e.missed[h.Seq] { // a turn these words become, now, says that their beginning was not heard (send)
+		e.missedNow = true
+		defer func() { e.missedNow = false }()
+		delete(e.missed, h.Seq)
 	}
 	since := time.Duration(0)
 	if !e.uttEnd.IsZero() {
@@ -1333,6 +1351,9 @@ func (e *Engine) send(text string) {
 	e.turnID = id
 	e.sentT = time.Now()
 	d := map[string]any{"turn": id, "text": text, "after_end_ms": time.Since(e.uttEnd).Milliseconds()}
+	if e.missedNow {
+		d["missed_start"] = true
+	}
 	if note != "" {
 		d["context"] = strings.TrimSpace(note)
 	}
@@ -2015,6 +2036,23 @@ func (e *Engine) Talk() {
 		return
 	}
 	e.Wake()
+}
+
+// missedStartWithin: an utterance that begins this long after a device said MissedStart is the sound it opened on:
+// the local detector needs a moment of voice before it says that one began. Later, it is a new one, heard whole.
+var missedStartWithin = time.Second
+
+// MissedStart: a device says that what its microphone hears now began before it could hear: it was shut (for her
+// own voice, where nothing cancels it) and opened in the middle of a sound. If that sound is a person speaking, the
+// utterance lacks its beginning: the one open now, or the one that begins within missedStartWithin. The turn its
+// words become carries "missed_start": true, for whoever decides what such a turn may do. A sound that brings no
+// utterance in that time was no speech, and nothing is marked. In the dialog's goroutine.
+func (e *Engine) MissedStart() {
+	if e.open {
+		e.missed[e.seq] = true
+		return
+	}
+	e.missedAt = time.Now()
 }
 
 func (e *Engine) SetSilent(on bool) {

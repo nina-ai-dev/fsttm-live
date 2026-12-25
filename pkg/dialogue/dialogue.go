@@ -1132,6 +1132,13 @@ func (n *Dialogue) HomeVoiceOver(over func()) {
 	}
 }
 
+// HomeMissedStart: the device's application says that what its microphone hears now began before it could hear (it
+// was shut, and opened in the middle of a sound). The person's turn that this sound becomes, if it becomes one,
+// carries "missed_start" in its event (dialog.Engine.MissedStart). See HomeMic.
+func (n *Dialogue) HomeMissedStart() {
+	n.Engine.Ctl <- func(e *dialog.Engine) { e.MissedStart() }
+}
+
 // deaf: this machine's microphone not heard (switched off, or aside), and no remote screen's microphone in its place.
 func (n *Dialogue) deaf() bool { return (n.muted.Load() || n.aside.Load()) && !n.remoteMic.Load() }
 
