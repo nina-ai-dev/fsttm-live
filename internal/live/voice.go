@@ -72,6 +72,17 @@ func nowLine() string {
 // (a turn sent while the previous is still generating interrupts it, which closes it too).
 // Cancel stops delivering a turn's output (the speaker was cut); its tail is discarded here.
 // The session resumes with its handle when it ends, so the conversation's context survives.
+// Reported: the default heading over what was reported since the model's last turn (Voice.Reported): a home's.
+const Reported = "HOME (reported by the home's systems since your last turn; for you, not to announce):"
+
+// reported: the heading a host gave, or the default.
+func reported(heading string) string {
+	if h := strings.TrimSpace(heading); h != "" {
+		return h
+	}
+	return Reported
+}
+
 type Voice struct {
 	Client    *genai.Client
 	Open      func(context.Context) (*genai.Client, error) // instead of Client: for each session, so that a new key is used
@@ -93,8 +104,11 @@ type Voice struct {
 	// 24 000-token trigger, set when the setup was small, sat at the setup's size after her tools grew to 19 000, and
 	// every turn cut the conversation back to the setup and the turn.
 	Window int64
-	Out    chan<- MindEvent
-	Log    func(string, map[string]any)
+	// Reported: the heading over what the place's systems reported since the model's last turn, told with the next
+	// turn (config.Words.Reported: a host that is no home says its own place's word). "": Reported, the default.
+	Reported string
+	Out      chan<- MindEvent
+	Log      func(string, map[string]any)
 
 	mu     sync.Mutex
 	fmu    sync.RWMutex // Funcs, as AddTools replaces it while she runs (taken after mu, never before it)
@@ -310,7 +324,7 @@ func (v *Voice) Turn(ctx context.Context, text string) (int, error) {
 		for _, c := range v.ctxq {
 			ls = append(ls, c.text)
 		}
-		turns = append(turns, &genai.Content{Role: "user", Parts: []*genai.Part{{Text: now + "\nHOME (reported by the home's systems since your last turn; for you, not to announce):\n" + strings.Join(ls, "\n")}}})
+		turns = append(turns, &genai.Content{Role: "user", Parts: []*genai.Part{{Text: now + "\n" + reported(v.Reported) + "\n" + strings.Join(ls, "\n")}}})
 		v.Log("voice_context", map[string]any{"lines": len(v.ctxq)})
 		v.ctxq = nil
 	} else {

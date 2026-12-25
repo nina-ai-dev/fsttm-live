@@ -196,11 +196,12 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	var text *live.TextMind
 	if url, key, models, ok := textMind(cfg); ok { // a mind without a voice (headless: the SITL)
 		text = &live.TextMind{URL: url, Model: models[0], Fallbacks: models[1:], KeyFile: cfg.Expand(key),
-			System: string(sys), Tools: tools.Decls, Funcs: tools.Funcs, Offer: tools.Offer, Log: log.Ev}
+			System: string(sys), Tools: tools.Decls, Funcs: tools.Funcs, Offer: tools.Offer, Reported: cfg.Dialog.Words.Reported, Log: log.Ev}
 		n.Mind = text
 	} else {
 		voice = &live.Voice{Open: open, Model: cfg.Models.Mind, VoiceName: cfg.Prefs.VoiceName, System: string(sys),
-			Tools: tools.Decls, Funcs: tools.Funcs, Offer: tools.Offer, Ordered: tools.Ordered, Window: voiceWindow, Log: log.Ev}
+			Tools: tools.Decls, Funcs: tools.Funcs, Offer: tools.Offer, Ordered: tools.Ordered, Window: voiceWindow,
+			Reported: cfg.Dialog.Words.Reported, Log: log.Ev}
 		n.Mind = voice
 	}
 	if len(cfg.Models.Vocab) > 0 {

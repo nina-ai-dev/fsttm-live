@@ -32,6 +32,7 @@ type TextMind struct {
 	Tools     []*genai.Tool
 	Funcs     map[string]ToolFunc
 	Offer     func(name string) bool // as Voice's: asked at each call (a text mind has no session to wait for)
+	Reported  string                 // as Voice's
 	Out       chan<- MindEvent
 	Log       func(string, map[string]any)
 
@@ -177,7 +178,7 @@ func (m *TextMind) Turn(ctx context.Context, text string) (int, error) {
 		for _, c := range m.ctxq {
 			ls = append(ls, c.text)
 		}
-		user += "\nHOME (reported by the home's systems since your last turn; for you, not to announce):\n" + strings.Join(ls, "\n")
+		user += "\n" + reported(m.Reported) + "\n" + strings.Join(ls, "\n")
 		m.ctxq = nil
 	}
 	m.history = append(m.history, map[string]any{"role": "user", "content": user + "\n\n" + text})

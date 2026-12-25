@@ -37,6 +37,9 @@ type Words struct {
 	// her voice reads them, and an engine's own name for it was taken for something heard (a host, 2026-12-14: her
 	// voice recorded "barge_in, surprises waiting" as what she heard).
 	CutWhy map[string]string `yaml:"cut_why"`
+	// Reported: the heading over what the place's systems reported since the model's last turn, told with its next
+	// turn. The default names a home; a host elsewhere (a car) says its own place's word here.
+	Reported string `yaml:"reported"`
 }
 
 // DefaultWords are the engine's lines when the host gives none.
@@ -62,6 +65,7 @@ var DefaultWords = Words{
 	CutWhy: map[string]string{"barge_in": "the person spoke over it", "reply": "your own reply came first",
 		"sleep": "you went to sleep", "stop": "the person stopped it", "newer": "a newer explanation came",
 		"error": "it could not be read aloud"},
+	Reported: "HOME (reported by the home's systems since your last turn; for you, not to announce):",
 }
 
 // Or: w with each empty field taken from d.
@@ -78,7 +82,7 @@ func (w Words) Or(d Words) Words {
 		ProgramOn: pick(w.ProgramOn, d.ProgramOn), ProgramOff: pick(w.ProgramOff, d.ProgramOff),
 		StopTail: pick(w.StopTail, d.StopTail), ReadAloud: pick(w.ReadAloud, d.ReadAloud),
 		ReadCut: pick(w.ReadCut, d.ReadCut), ReadShown: pick(w.ReadShown, d.ReadShown),
-		ReadShownSay: pick(w.ReadShownSay, d.ReadShownSay), CutWhy: w.CutWhy,
+		ReadShownSay: pick(w.ReadShownSay, d.ReadShownSay), CutWhy: w.CutWhy, Reported: pick(w.Reported, d.Reported),
 	}
 }
 
