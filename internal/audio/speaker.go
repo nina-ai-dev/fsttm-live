@@ -49,6 +49,7 @@ type Speaker struct {
 	cur0   []byte  // the current reply's, while it comes
 	ducked atomic.Bool
 	sink   func([]byte) // a remote listener (SetRemote), nil: the speakers
+	over   func()       // told when a reply's last piece has gone to the listener (SetRemoteOver)
 }
 
 // DuckGain is her voice while a person speaks over it (-12 dB): the barge-in's feedback, before
@@ -273,6 +274,16 @@ func (s *Speaker) SetRemote(sink func(pcm []byte)) {
 	s.mu.Unlock()
 }
 
+// SetRemoteOver: the remote listener is told (over) when the last piece of a reply has gone to its sink, the silence
+// that ends it included: nothing of that reply follows, and what the listener holds is all there is to play. A reply
+// that is cut is not told (sink(nil) says that). A reply that was paused after its last piece and plays its rest again
+// is told once more, after that rest. From the next reply on, as SetRemote; nil: nobody is told.
+func (s *Speaker) SetRemoteOver(over func()) {
+	s.mu.Lock()
+	s.over = over
+	s.mu.Unlock()
+}
+
 // Remote reports whether her voice goes to a remote listener.
 func (s *Speaker) Remote() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.sink != nil }
 
@@ -289,6 +300,7 @@ type remoteOut struct {
 	s    *Speaker
 	r    *reply
 	sink func([]byte)
+	over func() // SetRemoteOver's, as it was when the reply began
 }
 
 func (o *remoteOut) write(p []byte) error {
@@ -306,6 +318,9 @@ func (o *remoteOut) write(p []byte) error {
 func (o *remoteOut) stop() { o.sink(nil) }
 
 func (o *remoteOut) end() {
+	if o.over != nil {
+		o.over()
+	}
 	o.s.mu.Lock()
 	left := time.Until(o.r.base.Add(o.r.at))
 	o.s.mu.Unlock()
@@ -319,9 +334,9 @@ type localOut struct {
 	// (2026-12-19: start re-locked s.mu to read Device and her engine's loop hung at her narrator's first chunk)
 	device string
 	mu     sync.Mutex
-	cmd  *exec.Cmd
-	w    io.WriteCloser
-	fail bool // the player could not be started
+	cmd    *exec.Cmd
+	w      io.WriteCloser
+	fail   bool // the player could not be started
 }
 
 func (o *localOut) start() error {
@@ -402,7 +417,7 @@ func (s *Speaker) dur(n int) time.Duration {
 func (s *Speaker) openRemote(sink func([]byte)) *reply {
 	s.ducked.Store(false)
 	r := &reply{q: make(chan []byte, 8192), start: time.Now(), sink: sink}
-	r.out = &remoteOut{s: s, r: r, sink: sink}
+	r.out = &remoteOut{s: s, r: r, sink: sink, over: s.over} // under the caller's s.mu
 	go s.play(r, r.q, r.out)
 	return r
 }

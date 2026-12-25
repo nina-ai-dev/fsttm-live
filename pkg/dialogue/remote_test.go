@@ -147,3 +147,63 @@ func TestATerminalLeavingGivesHerBackToTheDevice(t *testing.T) {
 		t.Fatalf("CONTROL: the app's microphone off, still heard: %d", a)
 	}
 }
+
+// The device's application is told when a reply's last piece is with its speaker (HomeVoiceOver), so it need not
+// guess a reply's end from a pause. It is the device's word: a reply that a terminal hears is not told to it, and
+// when the terminal leaves the device is told again. CONTROL: an application that asked for no word gets none.
+func TestTheDeviceIsToldWhenAReplyIsAllWithIt(t *testing.T) {
+	spk := audio.NewSpeaker("", 24000)
+	n := &Dialogue{frames: make(chan audio.Frame, 16), spk: spk, Engine: dialog.New(dialog.Config{}, nil, nil, nil, nil, func(string, map[string]any) {})}
+	n.Ev = evlog.New(io.Discard)
+	told := make(chan struct{}, 8)
+	reply := func() int {
+		t.Helper()
+		spk.Write(make([]byte, 4800))
+		spk.Finish()
+		select {
+		case <-spk.Done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the reply never ended")
+		}
+		c := 0
+		for {
+			select {
+			case <-told:
+				c++
+			default:
+				return c
+			}
+		}
+	}
+	n.HomeVoice(func([]byte) {})
+	if c := reply(); c != 0 { // CONTROL
+		t.Fatalf("no word asked for, told %d times", c)
+	}
+	n.HomeVoiceOver(func() { told <- struct{}{} })
+	if c := reply(); c != 1 {
+		t.Fatalf("the device's reply: told %d times, want once", c)
+	}
+	n.RemoteVoice(func([]byte) {})
+	if c := reply(); c != 0 {
+		t.Fatalf("a terminal heard the reply, and the device was told %d times", c)
+	}
+	n.RemoteVoice(nil)
+	if c := reply(); c != 1 {
+		t.Fatalf("after the terminal left: told %d times, want once", c)
+	}
+	// the word asked for before the speaker is given: the same
+	m := &Dialogue{frames: make(chan audio.Frame, 16), spk: spk, Engine: n.Engine}
+	m.Ev = evlog.New(io.Discard)
+	n.HomeVoice(nil)
+	m.HomeVoiceOver(func() { told <- struct{}{} })
+	m.HomeVoice(func([]byte) {})
+	if c := reply(); c != 1 {
+		t.Fatalf("the word asked for first: told %d times, want once", c)
+	}
+	// while a terminal has her voice, the device's word waits with its speaker
+	m.RemoteVoice(func([]byte) {})
+	m.HomeVoiceOver(func() { told <- struct{}{} })
+	if c := reply(); c != 0 {
+		t.Fatalf("the word asked for under a terminal: told %d times of the terminal's reply", c)
+	}
+}

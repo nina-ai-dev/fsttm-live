@@ -151,6 +151,7 @@ type Dialogue struct {
 	homeMic   atomic.Bool  // the device's own microphone, through its application, is on (HomeMic)
 	termVoice bool         // a terminal has her voice (RemoteVoice), under mu
 	homeSink  func([]byte) // the device's own speaker, through its application (HomeVoice), under mu
+	homeOver  func()       // the application told that a reply's last piece is with it (HomeVoiceOver), under mu
 	frames    chan audio.Frame
 	fmu       sync.Mutex
 	fclosed   bool
@@ -1096,10 +1097,12 @@ func (n *Dialogue) hear(pcm []byte) {
 func (n *Dialogue) RemoteVoice(sink func([]byte)) {
 	n.mu.Lock()
 	n.termVoice = sink != nil
+	var over func()
 	if sink == nil {
-		sink = n.homeSink // the device's own speaker again, where its application has one
+		sink, over = n.homeSink, n.homeOver // the device's own speaker again, where its application has one
 	}
 	n.mu.Unlock()
+	n.spk.SetRemoteOver(over)
 	n.voiceTo(sink)
 }
 
@@ -1111,7 +1114,21 @@ func (n *Dialogue) HomeVoice(sink func([]byte)) {
 	term := n.termVoice
 	n.mu.Unlock()
 	if !term {
-		n.voiceTo(sink)
+		n.voiceTo(sink) // who is told of a reply's end is with her speaker already (HomeVoiceOver, RemoteVoice)
+	}
+}
+
+// HomeVoiceOver: the device's application is told (over) when the last piece of a reply of hers has gone to its
+// speaker (HomeVoice's sink), the silence that ends it included: nothing of that reply follows, so the application
+// knows the reply's end without guessing it from a pause. Not told of a reply that is cut (the sink's nil says that),
+// nor of one that a terminal hears. nil: nobody is told.
+func (n *Dialogue) HomeVoiceOver(over func()) {
+	n.mu.Lock()
+	n.homeOver = over
+	term := n.termVoice
+	n.mu.Unlock()
+	if !term {
+		n.spk.SetRemoteOver(over)
 	}
 }
 
