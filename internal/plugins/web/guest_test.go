@@ -206,6 +206,35 @@ func TestAMapperTicketIsBoundToItsRoute(t *testing.T) {
 	}
 }
 
+// A phone that scans on an open network (the Wi-Fi named in Open) is its guest for the hour: its page reads its own
+// claims, and it reaches its grant alone. CONTROLs: the same network without a session is open as before; once the
+// session ends, the phone is any device of that network again.
+func TestAGuestOnAnOpenNetworkIsItsSession(t *testing.T) {
+	r := newGuestRig(t, Guests{Base: "http://192.168.1.20:8770", Open: []string{"192.168.1.0/24"}})
+	if code, _ := r.do(t, phone(), "GET", "/api/conversation", "", lan); code != 200 {
+		t.Fatalf("CONTROL: the open network without a session: %d", code)
+	}
+	id, _ := r.mintFor(t, `{"scope":"mapper","landing":"/plugins/mapper/phone.html","paths":["/plugins/mapper/"],"actions":[],
+		"voice":false,"uses":1,"claims":{"route":"r1"}}`)
+	p := phone()
+	if code, loc := r.do(t, p, "GET", "/g/"+id, "", lan); code != http.StatusSeeOther || loc != "/plugins/mapper/phone.html" {
+		t.Fatalf("its scan: %d %s", code, loc)
+	}
+	if code, b := r.do(t, p, "GET", guestPath, "", lan); code != 200 || !strings.Contains(b, `"claims":{"route":"r1"}`) {
+		t.Errorf("its claims on the open network: %d %s", code, b)
+	}
+	if code, _ := r.do(t, p, "GET", "/plugins/mapper/phone.html", "", lan); code != 200 {
+		t.Errorf("its page: %d", code)
+	}
+	if code, _ := r.do(t, p, "GET", "/api/conversation", "", lan); code != http.StatusForbidden {
+		t.Errorf("beyond its grant on the open network: %d", code)
+	}
+	r.now = r.now.Add(61 * time.Minute)
+	if code, _ := r.do(t, p, "GET", "/api/conversation", "", lan); code != 200 {
+		t.Errorf("CONTROL: its session ended, the open network as any device: %d", code)
+	}
+}
+
 // A ticket's address is never this device's loopback: the address the asker reached the panel at, else this
 // device's network address with the panel's port.
 func TestATicketsAddressIsNeverLoopback(t *testing.T) {
