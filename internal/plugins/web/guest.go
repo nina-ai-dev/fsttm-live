@@ -300,7 +300,7 @@ func guestOf(r *http.Request) *guest {
 	return s
 }
 
-// guard: her panel on the network (Guests set): her token, an open source, or a guest session; a scan of a ticket
+// guard: her panel on the network (Guests set): her token, a guest session, or an open source; a scan of a ticket
 // opens one. Without Guests: her token alone (tokenOnly), as before.
 func (w *Web) guard(token string, g *guests, next http.Handler) http.Handler {
 	if g == nil {
@@ -322,14 +322,12 @@ func (w *Web) guard(token string, g *guests, next http.Handler) http.Handler {
 			http.Redirect(rw, r, s.t.grant.Landing, http.StatusSeeOther)
 			return
 		}
-		if g.open(r) {
-			next.ServeHTTP(rw, r)
-			return
-		}
 		if token != "" && carries(r, token, w.cookie()) {
 			owner.ServeHTTP(rw, r)
 			return
 		}
+		// a live guest session before an open source: a phone that scanned on an open network (the Wi-Fi) is that
+		// guest for its hour, its page reading its own claims; an ended one falls to the source as any device
 		if c, err := r.Cookie(gcookie); err == nil {
 			if s := g.of(c.Value); s != nil {
 				action := ""
@@ -347,6 +345,10 @@ func (w *Web) guard(token string, g *guests, next http.Handler) http.Handler {
 				next.ServeHTTP(rw, r.WithContext(context.WithValue(r.Context(), guestKey{}, s)))
 				return
 			}
+		}
+		if g.open(r) {
+			next.ServeHTTP(rw, r)
+			return
 		}
 		refuse(rw, r, name, http.StatusUnauthorized, name+"'s panel: scan the QR code on its screen to talk from this device.")
 	})
