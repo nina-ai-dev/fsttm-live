@@ -12,12 +12,15 @@ package audio
 
 /*
 #cgo pkg-config: libpipewire-0.3
+#define _GNU_SOURCE
 #include <pipewire/pipewire.h>
 #include <spa/param/audio/format-utils.h>
 #include <spa/utils/result.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdlib.h>
+#include <sys/ioctl.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -29,6 +32,10 @@ typedef struct flive_pw {
 	int capture;
 	int stride;     // bytes of a frame of all channels
 	int draining;   // her voice: its writer is done, what is queued plays out
+	int buffering;  // her voice: gathering prebuf bytes before it sounds (at its start, and after the pipe ran dry)
+	int prebuf;     // her voice: that many bytes (flive_pw_plan)
+	int quantum;    // frames of a cycle she asked for (node.latency): a cycle's size where PipeWire does not say it
+	volatile int underruns; // her voice: how often the pipe ran dry while she sounded
 	volatile int state; // 0 opening, 1 streaming, 2 played out, -1 failed
 	char err[160];
 } flive_pw;
@@ -52,6 +59,21 @@ static void flive_pw_drained(void *data) {
 	pw_thread_loop_signal(p->loop, false);
 }
 
+// flive_pw_plan: one cycle of her voice. avail: the bytes in the pipe; hup: its writer is closed (all of it is there);
+// want: the bytes the cycle asks. Returns the bytes to read now (0: the cycle is silence). She sounds only once prebuf
+// bytes are there, at her start and after the pipe ran dry, as pacat's prebuf does: a cycle is never cut short while
+// she speaks, what the pipe lacks is padded with silence and she gathers again (a short buffer is an underrun in the
+// graph, and a gap in every cycle after it). With hup what is left plays at once.
+static int flive_pw_plan(int *buffering, int avail, int hup, int want, int prebuf) {
+	if (*buffering) {
+		if (avail < prebuf && !hup) return 0;
+		*buffering = 0;
+	}
+	if (avail >= want) return want;
+	if (!hup) *buffering = 1;
+	return avail;
+}
+
 static void flive_pw_process(void *data) {
 	flive_pw *p = data;
 	if (!p->capture && p->draining) return;
@@ -69,22 +91,32 @@ static void flive_pw_process(void *data) {
 		pw_stream_queue_buffer(p->stream, b);
 		return;
 	}
-	uint32_t want = d->maxsize;
+	// a cycle: what the graph asks (b->requested, PipeWire 0.3.49 on), else the quantum she asked for; never the whole
+	// buffer, which is larger than her pipe and would make every cycle look dry
+	uint32_t want = (uint32_t)p->quantum * p->stride;
 #if PW_CHECK_VERSION(0, 3, 49)
-	if (b->requested > 0 && b->requested * p->stride < want) want = b->requested * p->stride; // what the graph asks
+	if (b->requested > 0) want = b->requested * p->stride;
 #endif
+	if (want == 0 || want > d->maxsize) want = d->maxsize;
 	want -= want % p->stride;
 	uint8_t *dst = d->data;
+	int avail = 0;
+	if (ioctl(p->fd, FIONREAD, &avail) < 0) avail = 0;
+	struct pollfd q = { .fd = p->fd, .events = POLLIN };
+	int hup = poll(&q, 1, 0) > 0 && (q.revents & POLLHUP) != 0; // her writer closed: the reply is all here
+	int was = p->buffering;
+	uint32_t n = (uint32_t)flive_pw_plan(&p->buffering, avail, hup, (int)want, p->prebuf);
+	if (!was && p->buffering) p->underruns++;
+	n -= n % p->stride;
 	uint32_t got = 0;
-	int eof = 0;
-	while (got < want) {
-		ssize_t r = read(p->fd, dst + got, want - got);
-		if (r > 0) { got += r; continue; }
-		if (r == 0) eof = 1; // her writer closed: the reply is all here
-		break;               // EAGAIN: nothing more yet
+	while (got < n) {
+		ssize_t r = read(p->fd, dst + got, n - got);
+		if (r <= 0) break;
+		got += r;
 	}
-	if (got == 0 && !eof) { memset(dst, 0, want); got = want; } // nothing yet: silence keeps her stream running
 	got -= got % p->stride;
+	int eof = hup && avail <= (int)got; // nothing is left after this cycle
+	if (!eof && got < want) { memset(dst + got, 0, want - got); got = want; } // a whole cycle: silence where none is
 	d->chunk->offset = 0;
 	d->chunk->stride = p->stride;
 	d->chunk->size = got;
@@ -117,7 +149,18 @@ static flive_pw *flive_pw_open(int capture, const char *target, const char *role
 	p->fd = fd;
 	p->capture = capture;
 	p->stride = 2 * channels;
+	p->quantum = quantum;
 	fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+	if (!capture) {
+		// 60 ms gathered before she sounds (pacat's --latency-msec=60), at most half the pipe: a pipe keeps what is
+		// left of a page partly read where it is, and its writer cannot add to that page, so only the pages beyond it
+		// are sure to fill (a one-page pipe, partly read, held 2112 bytes and her writer waited for room for good)
+		int pipe = fcntl(fd, F_GETPIPE_SZ);
+		p->prebuf = rate * p->stride * 60 / 1000;
+		if (pipe > 0 && p->prebuf > pipe / 2) p->prebuf = pipe / 2;
+		p->prebuf -= p->prebuf % p->stride;
+		p->buffering = 1;
+	}
 	p->loop = pw_thread_loop_new(capture ? "fsttm-live-mic" : "fsttm-live-voice", NULL);
 	if (p->loop == NULL || pw_thread_loop_start(p->loop) < 0) {
 		snprintf(err, errlen, "pipewire: no thread loop");
@@ -258,7 +301,7 @@ func pwRecord(target string, rate, channels int) (io.ReadCloser, error) {
 // errNotPlayed: her voice's stream ended before PipeWire said that all of it had played (a cut, a failure, the wait)
 var errNotPlayed = errors.New("pipewire: her voice ended before it had played out")
 
-// pwPlayer: her voice to a PipeWire node; Write as pacat's input (a small pipe: what is written plays within ~85 ms),
+// pwPlayer: her voice to a PipeWire node; Write as pacat's input (a small pipe: what is written plays within ~170 ms),
 // Close lets what was written play out, Kill ends it now (also while Close waits: the stream goes, and so the wait).
 type pwPlayer struct {
 	w      *os.File
@@ -292,6 +335,30 @@ func (p *pwPlayer) Close() error {
 	return nil
 }
 
+// Underruns: how often her pipe ran dry while she sounded (each time she gathered 60 ms again, in silence).
+func (p *pwPlayer) Underruns() int {
+	p.s.mu.Lock()
+	defer p.s.mu.Unlock()
+	if p.s.p == nil {
+		return 0
+	}
+	return int(p.s.p.underruns)
+}
+
+// pwPlan: flive_pw_plan, one cycle of her voice (for its tests).
+func pwPlan(buffering *bool, avail int, hup bool, want, prebuf int) int {
+	b, h := C.int(0), C.int(0)
+	if *buffering {
+		b = 1
+	}
+	if hup {
+		h = 1
+	}
+	n := C.flive_pw_plan(&b, C.int(avail), h, C.int(want), C.int(prebuf))
+	*buffering = b != 0
+	return int(n)
+}
+
 // Kill: cut: the stream ends now, what was queued unplayed.
 func (p *pwPlayer) Kill() {
 	p.s.close()
@@ -303,7 +370,7 @@ func pwPlay(target string, rate int) (*pwPlayer, error) {
 	if err := syscall.Pipe2(fds[:], syscall.O_CLOEXEC); err != nil {
 		return nil, err
 	}
-	unix.FcntlInt(uintptr(fds[1]), unix.F_SETPIPE_SZ, 4096)
+	unix.FcntlInt(uintptr(fds[1]), unix.F_SETPIPE_SZ, 8192)                // two pages: 60 ms always gathers (flive_pw_open)
 	s, err := pwOpen(false, target, "Assistant", rate, 1, rate/25, fds[0]) // 40 ms
 	if err != nil {
 		syscall.Close(fds[0])

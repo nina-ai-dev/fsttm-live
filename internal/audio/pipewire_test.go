@@ -74,6 +74,39 @@ func TestPipeWireHerVoicePlaysOutAndACutEndsIt(t *testing.T) {
 	}
 }
 
+// Her voice when what she says comes slower than she speaks (a network that stalls): the pipe runs dry, she gathers
+// again in silence (counted), and all of it still plays out. A reply shorter than the 60 ms she gathers plays too:
+// its end is never waited for.
+func TestPipeWireHerVoiceRunsDryGathersAgainAndPlaysOut(t *testing.T) {
+	sink, _ := pwNodes(t)
+	p, err := pwPlay(sink, 24000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Write(tone24k(300 * time.Millisecond))
+	time.Sleep(700 * time.Millisecond) // nothing comes: the 300 ms play and the pipe runs dry
+	p.Write(tone24k(300 * time.Millisecond))
+	under := p.Underruns()
+	if err := p.Close(); err != nil {
+		t.Fatalf("a reply that stalled once: %v", err)
+	}
+	if under < 1 {
+		t.Errorf("a stall counted %d times", under)
+	}
+	p, err = pwPlay(sink, 24000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Write(tone24k(20 * time.Millisecond))
+	t0 := time.Now()
+	if err := p.Close(); err != nil {
+		t.Fatalf("20 ms of her voice: %v", err)
+	}
+	if took := time.Since(t0); took > 1500*time.Millisecond {
+		t.Errorf("20 ms of her voice took %v to play out", took)
+	}
+}
+
 // Her microphone through Capture (Device pipewire:NODE): 20 ms frames at 16 kHz, paced by the graph (a second of them
 // in about a second); Stop ends the capture.
 func TestPipeWireHerMicrophoneGivesFramesAtItsRate(t *testing.T) {
