@@ -599,6 +599,9 @@ func (e *Engine) onVad(ev audio.Event) {
 		if p, ok := e.spk.(interface{ Pause(bool) }); ok && e.open && e.tent[e.seq] && e.speaking.Load() != 0 && e.duckSeq == 0 {
 			p.Pause(true)
 			e.duckSeq, e.pausedAt, e.pauseTail = e.seq, time.Now(), e.heardTail()
+			// the person claims the floor while she keeps it: SYSTEM →(K,G) BOTHs (N09-1071), until the words decide
+			// (takeBarge: →(R,K) USER) or none come (unduck: →(K,R) SYSTEM)
+			_ = e.Turn.UserAction('G')
 			e.Log("barge_pause", map[string]any{"seq": e.seq, "ref": ev.Ref})
 			seq := e.seq
 			time.AfterFunc(maxPause, func() { e.Ctl <- func(e *Engine) { e.unduck(seq, "bound") } })
@@ -1089,6 +1092,9 @@ func (e *Engine) takeBarge(seq int, text string, novel []string) {
 	} else if e.duckSeq != 0 { // her reply's turn over, its voice still paused here: the person's words, not it, go on
 		e.duckSeq = 0
 		e.spk.Cut()
+		if e.Turn.State == fsm.BothS { // she yields: BOTHs →(R,K) USER
+			_ = e.Turn.SystemAction('R')
+		}
 	}
 	if !e.replying && seq == e.seq && e.open {
 		_ = e.Turn.UserAction('G') // she had finished: the utterance is simply the person's
@@ -1209,6 +1215,9 @@ func (e *Engine) unduck(seq int, why string) {
 	if p, ok := e.spk.(interface{ Pause(bool) }); ok {
 		p.Pause(false)
 		e.Log("barge_resume", map[string]any{"seq": seq, "why": why, "paused_ms": time.Since(e.pausedAt).Milliseconds()})
+	}
+	if e.Turn.State == fsm.BothS { // a failed interruption: the person withdrew, BOTHs →(K,R) SYSTEM (N09-1071)
+		_ = e.Turn.UserAction('R')
 	}
 }
 
