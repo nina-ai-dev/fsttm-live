@@ -31,12 +31,13 @@ type Frame struct {
 
 // Capture runs arecord and sends frames until the process ends.
 type Capture struct {
-	Device   string // ALSA device (hw:ArrayUAC10), pulse:SOURCE, or none (silence: headless, a SITL)
+	Device   string // ALSA device (hw:ArrayUAC10), pulse:SOURCE, pipewire:NODE (pipewire.go), or none (silence: headless, a SITL)
 	Channels int    // 6 for the ReSpeaker (firmware 6ch), 1 for a plain mic
 	Speech   int    // the channel to keep (0: the ReSpeaker's processed speech)
 	Ref      int    // the echo reference channel, -1 for none
 	mu       sync.Mutex
 	cmd      *exec.Cmd
+	pw       io.Closer // a pipewire: device's stream (no process)
 }
 
 // Move takes the running recording to another PulseAudio source without stopping it (pactl move-source-output: no
@@ -75,6 +76,19 @@ func (c *Capture) Run(out chan<- Frame) error {
 		}
 		return nil
 	}
+	if node, ok := strings.CutPrefix(c.Device, "pipewire:"); ok { // a PipeWire node: her own stream, no program
+		c.mu.Lock()
+		r, err := pwRecord(node, Rate, c.Channels)
+		if err == nil {
+			c.pw = r
+		}
+		c.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		defer func() { c.mu.Lock(); r.Close(); c.pw = nil; c.mu.Unlock() }()
+		return c.frames(r, out)
+	}
 	c.mu.Lock() // Move may change the device and needs the process
 	var cmd *exec.Cmd
 	if src, ok := strings.CutPrefix(c.Device, "pulse:"); ok { // a PulseAudio source, e.g. an echo canceller's
@@ -95,6 +109,11 @@ func (c *Capture) Run(out chan<- Frame) error {
 		return err
 	}
 	defer cmd.Wait()
+	return c.frames(r, out)
+}
+
+// frames: the recording's interleaved channels, 20 ms at a time: the one she hears, and the reference's level.
+func (c *Capture) frames(r io.Reader, out chan<- Frame) error {
 	buf := make([]byte, frameByte*c.Channels)
 	stride := 2 * c.Channels
 	for {
@@ -122,6 +141,9 @@ func (c *Capture) Stop() {
 	defer c.mu.Unlock()
 	if c.cmd != nil && c.cmd.Process != nil {
 		c.cmd.Process.Kill()
+	}
+	if c.pw != nil {
+		c.pw.Close()
 	}
 }
 

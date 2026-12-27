@@ -336,11 +336,24 @@ type localOut struct {
 	mu     sync.Mutex
 	cmd    *exec.Cmd
 	w      io.WriteCloser
-	fail   bool // the player could not be started
+	pw     *pwPlayer // a pipewire: device's stream (no process): w is it
+	fail   bool      // the player could not be started
 }
+
+// running: a player is open (a program, or a PipeWire stream)
+func (o *localOut) running() bool { return o.cmd != nil || o.pw != nil }
 
 func (o *localOut) start() error {
 	device := o.device
+	if node, ok := strings.CutPrefix(device, "pipewire:"); ok { // a PipeWire node: her own stream, no program
+		p, err := pwPlay(node, o.s.Rate)
+		if err != nil {
+			o.fail = true
+			return err
+		}
+		o.pw, o.w = p, p
+		return nil
+	}
 	var cmd *exec.Cmd
 	if sink, ok := strings.CutPrefix(device, "pulse:"); ok { // a PulseAudio sink, e.g. an echo canceller's
 		cmd = exec.Command("pacat", "-d", sink, "--rate="+strconv.Itoa(o.s.Rate), "--channels=1", "--format=s16le", "--latency-msec=60")
@@ -369,7 +382,7 @@ func (o *localOut) start() error {
 
 func (o *localOut) write(p []byte) error {
 	o.mu.Lock()
-	if o.cmd == nil {
+	if !o.running() {
 		if err := o.start(); err != nil {
 			o.mu.Unlock()
 			return err
@@ -383,27 +396,33 @@ func (o *localOut) write(p []byte) error {
 
 func (o *localOut) stop() {
 	o.mu.Lock()
-	cmd, w := o.cmd, o.w
-	o.cmd, o.w = nil, nil
+	cmd, w, pw := o.cmd, o.w, o.pw
+	o.cmd, o.w, o.pw = nil, nil, nil
 	o.mu.Unlock()
 	if cmd != nil {
 		cmd.Process.Kill()
 		w.Close()
 		go cmd.Wait()
 	}
+	if pw != nil {
+		pw.Kill()
+	}
 }
 
 func (o *localOut) end() {
 	o.mu.Lock()
-	cmd, w := o.cmd, o.w
+	cmd, w, pw := o.cmd, o.w, o.pw
 	o.mu.Unlock()
 	if cmd != nil {
 		w.Close()
 		cmd.Wait()
 	}
+	if pw != nil {
+		pw.Close() // what was written plays out
+	}
 	o.mu.Lock()
-	if o.cmd == cmd {
-		o.cmd, o.w = nil, nil // played out: a piece after a pause starts the player again
+	if o.cmd == cmd && o.pw == pw {
+		o.cmd, o.w, o.pw = nil, nil, nil // played out: a piece after a pause starts the player again
 	}
 	o.mu.Unlock()
 }
