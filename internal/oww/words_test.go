@@ -81,7 +81,7 @@ func TestStopWordsRideTheWakeWordsDetector(t *testing.T) {
 				out[1] = sc[0]
 			}
 			rider.Ride(out)
-		})
+		}, nil)
 		rng := rand.New(rand.NewSource(5))
 		for i := 0; i < 150; i++ {
 			b := pcm(rng, 640, 200+float64(i%30)*120)

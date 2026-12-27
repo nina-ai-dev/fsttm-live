@@ -36,14 +36,18 @@ type Stream struct {
 	dump string
 	ring []byte
 	// ride: given each frame's scores when its detector carries more words than her name (NewWords: the stop words,
-	// SetRide), all of them, her name's first; nil none
-	ride func(scores []float32)
+	// SetRide), all of them, her name's first; nil none. rideWhen: whether ride reads them now (nil: always); while it
+	// does not, the other words' classifiers are not run (their scores would be let go)
+	ride     func(scores []float32)
+	rideWhen func() bool
+	heads    int // the other words' classifier runs since Begin (Detector.Heads), for oww_peak's
 }
 
-// SetRide: f is given each frame's scores, all of the detector's words (her name's first), as they are made.
-func (s *Stream) SetRide(f func(scores []float32)) {
+// SetRide: f is given each frame's scores, all of the detector's words (her name's first), as they are made, while
+// when says so (nil: always); otherwise the words beyond her name are not scored (SetMore), and f is not called.
+func (s *Stream) SetRide(f func(scores []float32), when func() bool) {
 	s.mu.Lock()
-	s.ride = f
+	s.ride, s.rideWhen = f, when
 	s.mu.Unlock()
 }
 
@@ -100,17 +104,22 @@ func (s *Stream) Swap(d *Detector, label string, th float32) {
 func (s *Stream) run() {
 	for p := range s.in {
 		s.mu.Lock()
-		d, ride := s.d, s.ride
+		d, ride, when := s.d, s.ride, s.rideWhen
 		s.mu.Unlock()
-		t0 := time.Now()
+		// the other words (the stop words) are scored only where their scores are read: ridden, and wanted now (the
+		// car's Pi, 2026-12-27: every model ran all the time, beside the audio)
+		riding := ride != nil && (when == nil || when())
+		d.SetMore(riding)
+		t0, h0 := time.Now(), d.Heads
 		sc, err := d.Feed(p)
-		took := time.Since(t0)
-		if ride != nil && err == nil && len(d.Best) > 1 {
+		took, heads := time.Since(t0), d.Heads-h0
+		if riding && err == nil && len(d.Best) > 1 {
 			ride(d.Best)
 		}
 		s.mu.Lock()
 		s.fed++
 		s.spent += took
+		s.heads += heads
 		if err != nil && !s.err {
 			s.err = true
 			if s.ev != nil {
@@ -163,7 +172,7 @@ func (s *Stream) Named() bool {
 func (s *Stream) Begin() {
 	s.mu.Lock()
 	s.begun, s.peak = time.Now(), 0
-	s.dropped, s.fed, s.spent = 0, 0, 0
+	s.dropped, s.fed, s.spent, s.heads = 0, 0, 0, 0
 	s.mu.Unlock()
 }
 
@@ -174,7 +183,7 @@ func (s *Stream) Feed([]byte) string { return s.take() }
 func (s *Stream) End() string {
 	h := s.take()
 	s.mu.Lock()
-	peak, dropped, fed, spent, behind := s.peak, s.dropped, s.fed, s.spent, len(s.in)
+	peak, dropped, fed, spent, behind, heads := s.peak, s.dropped, s.fed, s.spent, len(s.in), s.heads
 	since := time.Since(s.begun)
 	var keep []byte
 	if s.dump != "" {
@@ -187,13 +196,14 @@ func (s *Stream) End() string {
 		go writeDump(dir, keep, peak, h != "")
 	}
 	if s.ev != nil {
-		// real time: what the detector spent over the audio it took (each frame 20 ms); behind: frames still waiting
+		// real time: what the detector spent over the audio it took (each frame 20 ms); behind: frames still waiting;
+		// heads: the other words' classifier runs (the stop words: while her voice plays)
 		rt := 0.0
 		if fed > 0 {
 			rt = spent.Seconds() / (float64(fed) * 0.02)
 		}
 		s.ev("oww_peak", map[string]any{"peak": peak, "hit": h != "", "dropped": dropped, "fed": fed, "behind": behind,
-			"rtf": math.Round(rt*1000) / 1000, "ms": since.Milliseconds()})
+			"rtf": math.Round(rt*1000) / 1000, "ms": since.Milliseconds(), "heads": heads})
 	}
 	return h
 }

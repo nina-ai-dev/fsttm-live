@@ -1338,11 +1338,16 @@ func (n *Dialogue) wakeDetector(model, word string) (*oww.Detector, bool, error)
 // rideStops: one frame's scores of her wake word's detector (her name's, then the stop words') to the stop set, in its
 // words' order, while her voice plays or is paused.
 func (n *Dialogue) rideStops(scores []float32) {
-	if n.stops == nil || !n.voicing() {
+	if !n.stopsHear() {
 		return
 	}
 	n.stops.Ride(stopOrder(scores, len(n.stopWords), n.stopName))
 }
+
+// stopsHear: the stop set takes scores now: there is one, and her voice plays or is paused (as its own detector hears
+// only then). Her wake word's detector scores the stop words only then (SetRide's when): their classifiers, whose
+// scores were let go while she was silent (asleep or awake), are not run then.
+func (n *Dialogue) stopsHear() bool { return n.stops != nil && n.voicing() }
 
 // stopOrder: a detector's scores (her name's first, then k stop words') in the stop set's order (the stop words', then
 // her name's when it is one of them).
@@ -1470,7 +1475,7 @@ func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) 
 		s := oww.NewStream(d, label, th, ev)
 		s.SetDump(n.dumpDir(n.prefs))
 		if heads {
-			s.SetRide(n.rideStops)
+			s.SetRide(n.rideStops, n.stopsHear)
 		}
 		n.stopsRide.Store(heads)
 		n.wakeMu.Lock()
@@ -1584,9 +1589,9 @@ func (n *Dialogue) SetWakeWord(model, label string, threshold float64) error {
 		return fmt.Errorf("wake word %s: %w", model, err)
 	}
 	if heads {
-		s.SetRide(n.rideStops)
+		s.SetRide(n.rideStops, n.stopsHear)
 	} else {
-		s.SetRide(nil)
+		s.SetRide(nil, nil)
 	}
 	s.Swap(d, label, float32(threshold))
 	n.stopsRide.Store(heads)

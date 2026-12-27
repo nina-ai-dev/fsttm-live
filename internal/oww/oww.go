@@ -131,7 +131,17 @@ type Detector struct {
 	rows     int
 	cachedAt []int
 	Redone   int
+	// moreOff: the other words' classifiers are not run (SetMore), their scores -1; Heads: the times they were run
+	// (measuring)
+	moreOff bool
+	Heads   int
 }
+
+// SetMore: whether the other words' classifiers (NewWords) are run with her name's (on at the start). Off, their
+// scores are -1 and they cost nothing; the mel spectrogram, the embedding and the first word's classifier go on, so
+// the features span the frames and, on again, the next chunk is scored over the whole of its last 1.28 s (the
+// classifiers keep no state of their own): nothing to warm. Call it from the goroutine that feeds.
+func (d *Detector) SetMore(on bool) { d.moreOff = !on }
 
 const gateDB = 8
 
@@ -348,6 +358,10 @@ func (d *Detector) Feed(pcm []byte) (float32, error) {
 		}
 		d.Best[0] = best
 		for i, m := range d.more {
+			if d.moreOff {
+				break
+			}
+			d.Heads++
 			o, _, err := m.run([]int64{1, nFeat, embDim}, x2)
 			if err != nil {
 				return best, err
