@@ -32,6 +32,34 @@ func tone24k(d time.Duration) []byte {
 	return b
 }
 
+// Her voice as a reply comes: 20 ms pieces, faster than they play (her voice is made faster than it is spoken), 2 s
+// of it: once gathered the pipe never runs dry, not once, until her writer ends (the Pi, 27 December: her voice in
+// underflow), and nothing is put between its pieces: 2 s play in about 2 s. CONTROLS: Underruns counts a pipe that
+// ran dry (TestPipeWireHerVoiceRunsDryGathersAgainAndPlaysOut); cycles of the whole buffer, mostly silence, take 8 s.
+func TestPipeWireHerVoiceAsAReplyComesNeverRunsDry(t *testing.T) {
+	sink, _ := pwNodes(t)
+	p, err := pwPlay(sink, 24000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := tone24k(2 * time.Second)
+	t0 := time.Now()
+	for i := 0; i < len(all); i += 960 {
+		if _, err := p.Write(all[i:min(i+960, len(all))]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if n := p.Underruns(); n != 0 {
+		t.Fatalf("2 s of her voice ran dry %d times", n)
+	}
+	if took := time.Since(t0); took < 1800*time.Millisecond || took > 2800*time.Millisecond { // no silence between
+		t.Fatalf("2 s of her voice played in %v", took)
+	}
+}
+
 // Her voice: what is written plays (Close waits for it, about as long as it is), then the stream ends. CONTROL: a cut
 // (Kill) of a longer reply ends it at once, also while Close waits for it to play out.
 func TestPipeWireHerVoicePlaysOutAndACutEndsIt(t *testing.T) {
