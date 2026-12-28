@@ -20,7 +20,7 @@ import (
 
 func main() {
 	model := flag.String("model", os.ExpandEnv("$HOME/models/sherpa-kws/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"), "the model's folder")
-	words := flag.String("keywords", os.ExpandEnv("$HOME/repo/fsttm-live/testdata/kws-keywords.txt"), "the keywords file")
+	words := flag.String("keywords", os.ExpandEnv("$HOME/repo/nina-ai-dev/fsttm-live/testdata/kws-keywords.txt"), "the keywords file")
 	th := flag.Float64("threshold", 0.25, "lower hears more")
 	whole := flag.Bool("whole", false, "one stream for the whole file")
 	ep := flag.Bool("ep", false, "cut by the dialog's own endpointer (vad_mode 3, hang 700 ms, pre-roll 300 ms), fed as the engine feeds it")
