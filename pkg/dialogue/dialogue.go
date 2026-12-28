@@ -166,6 +166,9 @@ type Dialogue struct {
 	wantWord  wakeWord    // the word a persona set (SetWakeWord), for a listener made after it (under wakeMu)
 	wakeHear  atomic.Bool // wake hears the frames: its mode is in use
 	awakeNow  func() bool // whether she is awake, in place of her engine's status (tests; nil: the engine's)
+	// OnPrefs: told her preferences after each change of them is made (SetPrefs: her panel, her voice's "louder"); set
+	// before she runs. An application that plays her voice itself, or sets its gain, follows the sound bubble by it.
+	OnPrefs   func(config.Prefs)
 	switching bool        // a setWake runs (under wakeMu)
 	wakeOn    atomic.Bool // her wake word is the person's choice, and it loaded (wake.pref): at the start, or switched since
 	// wakeBase: the start's own wake (the config's mode, awake_for, start_asleep), before the person's choice
@@ -413,8 +416,17 @@ func (n *Dialogue) Run(ctx context.Context) error {
 
 func (n *Dialogue) Prefs() config.Prefs { n.mu.Lock(); defer n.mu.Unlock(); return n.prefs }
 
-// SetPrefs applies a change (checked first) and writes it to the config.
+// SetPrefs applies a change (checked first) and writes it to the config. OnPrefs is told the preferences it made,
+// after it, outside her lock.
 func (n *Dialogue) SetPrefs(f func(*config.Prefs)) (config.Prefs, error) {
+	p, err := n.setPrefs(f)
+	if h := n.OnPrefs; err == nil && h != nil {
+		h(p)
+	}
+	return p, err
+}
+
+func (n *Dialogue) setPrefs(f func(*config.Prefs)) (config.Prefs, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	old, p := n.prefs, n.prefs

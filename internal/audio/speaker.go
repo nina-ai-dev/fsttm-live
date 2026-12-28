@@ -230,7 +230,50 @@ func scale(pcm []byte, g float64) []byte {
 	return out
 }
 
+// loudness keeps a reply's gain between its pieces: it moves within one and never jumps (a click), it goes up again
+// slowly, and above 1 it goes no higher than the piece's peak allows, so that louder than recorded is not clipped (an
+// application that sets the gain from the sound bubble, past where she is as recorded). At 1, or the same gain at or
+// under 1 all along, the piece is as scale made it.
+type loudness struct{ now float64 }
+
+func (l *loudness) apply(pcm []byte, g float64) []byte {
+	peak := 1.0
+	for i := 0; i+1 < len(pcm); i += 2 {
+		peak = math.Max(peak, math.Abs(float64(int16(binary.LittleEndian.Uint16(pcm[i:])))))
+	}
+	to := g
+	if to > 1 {
+		to = math.Max(1, math.Min(to, 32000/peak))
+	}
+	from := l.now
+	if from == 0 {
+		from = to
+	}
+	if from > 1 {
+		from = math.Min(from, math.Max(1, 32000/peak)) // the piece's peak may be its first sample
+	}
+	if to > from*1.1 {
+		to = from * 1.1 // up again slowly, or a loud syllable would pump the next
+	}
+	l.now = to
+	if from == 1 && to == 1 {
+		return pcm
+	}
+	if from == to {
+		return scale(pcm, to)
+	}
+	out := make([]byte, len(pcm)&^1)
+	n := len(out) / 2
+	for i := range n {
+		gi := from + (to-from)*float64(i)/float64(n)
+		v := float64(int16(binary.LittleEndian.Uint16(pcm[2*i:]))) * gi
+		binary.LittleEndian.PutUint16(out[2*i:], uint16(int16(math.Max(-32768, math.Min(32767, v)))))
+	}
+	return out
+}
+
 type reply struct {
+	loud    loudness // its gain between its pieces
 	cmd     *exec.Cmd
 	sink    func([]byte) // a remote listener's (no cmd)
 	q       chan []byte
@@ -660,9 +703,7 @@ func (s *Speaker) Write(pcm []byte) {
 	if s.Level != 0 && s.cur.sink == nil {
 		g *= s.level(pcm)
 	}
-	if g != 1 {
-		pcm = scale(pcm, g)
-	}
+	pcm = s.cur.loud.apply(pcm, g)
 	select {
 	case s.cur.q <- pcm:
 	default: // longer than the queue: drop rather than block the dialog
