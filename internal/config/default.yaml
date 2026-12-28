@@ -2,7 +2,7 @@
 # Relative paths are relative to this file; ~/ is the home directory.
 
 key: ~/.config/fsttm/gemini.key          # the AI Studio key's file (chmod 600); never the key here
-charter: ~/repo/fsttm-live/testdata/charter-v2.txt
+charter: ~/repo/nina-ai-dev/fsttm-live/testdata/charter-v2.txt
 
 models:
   ears: gemini-3.5-transcribe-live       # text only, under our endpointing
@@ -32,7 +32,7 @@ dialog:
   wake:                                  # who hears her name
     mode: shadow                         # cloud: the transcriber; shadow: and the local spotter, logged; local: asleep, only what the spotter woke goes to the cloud
     model: ~/models/sherpa-kws/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
-    keywords: ~/repo/fsttm-live/testdata/kws-keywords.txt
+    keywords: ~/repo/nina-ai-dev/fsttm-live/testdata/kws-keywords.txt
     threshold: 0.25                      # lower hears more
 
 # Changed at run time by the plugins (the web panel, the buttons) and written back here.
