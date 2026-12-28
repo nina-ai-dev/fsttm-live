@@ -165,6 +165,7 @@ type Dialogue struct {
 	stopsRide atomic.Bool // her wake word's detector carries the stop words: it gives them its scores (rideStops)
 	wantWord  wakeWord    // the word a persona set (SetWakeWord), for a listener made after it (under wakeMu)
 	wakeHear  atomic.Bool // wake hears the frames: its mode is in use
+	awakeNow  func() bool // whether she is awake, in place of her engine's status (tests; nil: the engine's)
 	switching bool        // a setWake runs (under wakeMu)
 	wakeOn    atomic.Bool // her wake word is the person's choice, and it loaded (wake.pref): at the start, or switched since
 	// wakeBase: the start's own wake (the config's mode, awake_for, start_asleep), before the person's choice
@@ -389,15 +390,7 @@ func (n *Dialogue) Run(ctx context.Context) error {
 		epIn = make(chan audio.Frame, 64)
 		go func(out chan<- audio.Frame) {
 			for f := range frames {
-				hearing := !n.deaf()
-				if s := n.stream(); s != nil && n.wakeHear.Load() && hearing {
-					s.Hear(f.PCM)
-				}
-				// the stop words: her wake word's detector's scores while it hears (rideStops), else their own
-				// detector's, while her voice plays or is paused (one detector at a time)
-				if n.stops != nil && hearing && n.voicing() && !(n.wakeHear.Load() && n.stopsRide.Load() && n.stream() != nil) {
-					n.stops.Hear(f.PCM)
-				}
+				n.tapFrame(f.PCM)
 				out <- f
 			}
 			close(out)
@@ -1362,6 +1355,32 @@ func stopOrder(scores []float32, k int, name bool) []float32 {
 	return out
 }
 
+// tapFrame: one frame of her microphone to her wake word's stream and her stop words, as each wants it now.
+func (n *Dialogue) tapFrame(pcm []byte) {
+	hearing := !n.deaf()
+	if s := n.stream(); s != nil && n.wakeHear.Load() && hearing && n.wakeWanted() {
+		s.Hear(pcm)
+	}
+	// the stop words: her wake word's detector's scores while it hears (rideStops), else their own detector's, while
+	// her voice plays or is paused (one detector at a time)
+	if n.stops != nil && hearing && n.voicing() && !(n.wakeHear.Load() && n.stopsRide.Load() && n.stream() != nil) {
+		n.stops.Hear(pcm)
+	}
+}
+
+// asleep: she is not awake (her engine's word). Her wake word's own classifier runs only then (the owner, 2026-12-28:
+// "wake word stays off while she's awake"; the user, 2026-12-27: "when she is awake, we don't need wake up word").
+func (n *Dialogue) asleep() bool {
+	if n.awakeNow != nil { // a test's
+		return !n.awakeNow()
+	}
+	return n.Engine == nil || !n.Engine.Status().Awake
+}
+
+// wakeWanted: her wake word's stream is fed now: she is asleep (her name), or her voice plays and the stop words ride
+// on its detector (stopsHear). Awake and silent, nothing of it runs: no mel spectrogram, no embedding, no classifier.
+func (n *Dialogue) wakeWanted() bool { return n.asleep() || n.stopsRide.Load() && n.stopsHear() }
+
 // voicing: her voice is playing or paused (a reply is under way on the speaker).
 func (n *Dialogue) voicing() bool {
 	_, written := n.spk.Position()
@@ -1474,6 +1493,7 @@ func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) 
 		}
 		s := oww.NewStream(d, label, th, ev)
 		s.SetDump(n.dumpDir(n.prefs))
+		s.SetWord(n.asleep)
 		if heads {
 			s.SetRide(n.rideStops, n.stopsHear)
 		}

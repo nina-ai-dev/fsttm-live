@@ -135,6 +135,9 @@ type Detector struct {
 	// (measuring)
 	moreOff bool
 	Heads   int
+	// wordOff: her name's own classifier is not run (SetWord), its score -1; Words: the times it was run (measuring)
+	wordOff bool
+	Words   int
 }
 
 // SetMore: whether the other words' classifiers (NewWords) are run with her name's (on at the start). Off, their
@@ -142,6 +145,11 @@ type Detector struct {
 // the features span the frames and, on again, the next chunk is scored over the whole of its last 1.28 s (the
 // classifiers keep no state of their own): nothing to warm. Call it from the goroutine that feeds.
 func (d *Detector) SetMore(on bool) { d.moreOff = !on }
+
+// SetWord: whether her name's own classifier is run (on at the start). Off (she is awake: the owner, 2026-12-28, "wake
+// word stays off while she's awake"), its score is -1 and Feed returns -1; the features and the other words go on as
+// SetMore says. Call it from the goroutine that feeds.
+func (d *Detector) SetWord(on bool) { d.wordOff = !on }
 
 const gateDB = 8
 
@@ -349,14 +357,17 @@ func (d *Detector) Feed(pcm []byte) (float32, error) {
 			x2 = append(x2, f...)
 		}
 		t0 = time.Now()
-		out, _, err := d.ww.run([]int64{1, nFeat, embDim}, x2)
-		if err != nil {
-			return best, err
+		if !d.wordOff {
+			d.Words++
+			out, _, err := d.ww.run([]int64{1, nFeat, embDim}, x2)
+			if err != nil {
+				return best, err
+			}
+			if out[0] > best {
+				best = out[0]
+			}
+			d.Best[0] = best
 		}
-		if out[0] > best {
-			best = out[0]
-		}
-		d.Best[0] = best
 		for i, m := range d.more {
 			if d.moreOff {
 				break

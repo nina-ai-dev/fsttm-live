@@ -40,7 +40,22 @@ type Stream struct {
 	// does not, the other words' classifiers are not run (their scores would be let go)
 	ride     func(scores []float32)
 	rideWhen func() bool
+	// wordWhen: whether her name's own classifier runs now (nil: always; SetWord). at: when a frame was last fed: after
+	// a gap (the stream is not fed while she is awake and silent) the detector starts anew (Reset), as Stops does, so no
+	// window joins sound from before the gap to sound after it.
+	wordWhen func() bool
+	at       time.Time
 	heads    int // the other words' classifier runs since Begin (Detector.Heads), for oww_peak's
+	words    int // her name's own classifier runs since Begin (Detector.Words), for oww_peak's
+	resets   int // the detector's fresh starts after a gap since Begin, for oww_peak's
+}
+
+// SetWord: her name's own classifier runs while when says so (nil: always); otherwise its score is -1 and nothing is
+// detected (Detector.SetWord).
+func (s *Stream) SetWord(when func() bool) {
+	s.mu.Lock()
+	s.wordWhen = when
+	s.mu.Unlock()
 }
 
 // SetRide: f is given each frame's scores, all of the detector's words (her name's first), as they are made, while
@@ -50,6 +65,9 @@ func (s *Stream) SetRide(f func(scores []float32), when func() bool) {
 	s.ride, s.rideWhen = f, when
 	s.mu.Unlock()
 }
+
+// gapReset: a pause in the frames longer than this starts the detector anew (Stops' stopsGap)
+const gapReset = stopsGap
 
 // what a dump keeps: the utterance and dumpBefore before it, at most ringBytes; the last dumpKeep files
 const (
@@ -104,15 +122,24 @@ func (s *Stream) Swap(d *Detector, label string, th float32) {
 func (s *Stream) run() {
 	for p := range s.in {
 		s.mu.Lock()
-		d, ride, when := s.d, s.ride, s.rideWhen
+		d, ride, when, word := s.d, s.ride, s.rideWhen, s.wordWhen
+		gap := !s.at.IsZero() && time.Since(s.at) > gapReset
+		s.at = time.Now()
 		s.mu.Unlock()
+		if gap {
+			_ = d.Reset()
+			s.mu.Lock()
+			s.resets++
+			s.mu.Unlock()
+		}
+		d.SetWord(word == nil || word())
 		// the other words (the stop words) are scored only where their scores are read: ridden, and wanted now (the
 		// car's Pi, 2026-12-27: every model ran all the time, beside the audio)
 		riding := ride != nil && (when == nil || when())
 		d.SetMore(riding)
-		t0, h0 := time.Now(), d.Heads
+		t0, h0, w0 := time.Now(), d.Heads, d.Words
 		sc, err := d.Feed(p)
-		took, heads := time.Since(t0), d.Heads-h0
+		took, heads, words := time.Since(t0), d.Heads-h0, d.Words-w0
 		if riding && err == nil && len(d.Best) > 1 {
 			ride(d.Best)
 		}
@@ -120,6 +147,7 @@ func (s *Stream) run() {
 		s.fed++
 		s.spent += took
 		s.heads += heads
+		s.words += words
 		if err != nil && !s.err {
 			s.err = true
 			if s.ev != nil {
@@ -172,7 +200,7 @@ func (s *Stream) Named() bool {
 func (s *Stream) Begin() {
 	s.mu.Lock()
 	s.begun, s.peak = time.Now(), 0
-	s.dropped, s.fed, s.spent, s.heads = 0, 0, 0, 0
+	s.dropped, s.fed, s.spent, s.heads, s.words, s.resets = 0, 0, 0, 0, 0, 0
 	s.mu.Unlock()
 }
 
@@ -183,7 +211,7 @@ func (s *Stream) Feed([]byte) string { return s.take() }
 func (s *Stream) End() string {
 	h := s.take()
 	s.mu.Lock()
-	peak, dropped, fed, spent, behind, heads := s.peak, s.dropped, s.fed, s.spent, len(s.in), s.heads
+	peak, dropped, fed, spent, behind, heads, words, resets := s.peak, s.dropped, s.fed, s.spent, len(s.in), s.heads, s.words, s.resets
 	since := time.Since(s.begun)
 	var keep []byte
 	if s.dump != "" {
@@ -197,13 +225,15 @@ func (s *Stream) End() string {
 	}
 	if s.ev != nil {
 		// real time: what the detector spent over the audio it took (each frame 20 ms); behind: frames still waiting;
-		// heads: the other words' classifier runs (the stop words: while her voice plays)
+		// heads: the other words' classifier runs (the stop words: while her voice plays); words: her name's (while she
+		// is asleep); resets: fresh starts after a gap (she was awake and silent: nothing was fed)
 		rt := 0.0
 		if fed > 0 {
 			rt = spent.Seconds() / (float64(fed) * 0.02)
 		}
 		s.ev("oww_peak", map[string]any{"peak": peak, "hit": h != "", "dropped": dropped, "fed": fed, "behind": behind,
-			"rtf": math.Round(rt*1000) / 1000, "ms": since.Milliseconds(), "heads": heads})
+			"rtf": math.Round(rt*1000) / 1000, "ms": since.Milliseconds(), "heads": heads,
+			"words": words, "resets": resets})
 	}
 	return h
 }
