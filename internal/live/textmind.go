@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -234,6 +236,23 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 		msgs := append([]map[string]any{{"role": "system", "content": m.System}}, m.history...)
 		m.mu.Unlock()
 		reply, err := m.chat(ctx, msgs)
+		for asked := 1; err == nil && asked <= EnumAsks; asked++ {
+			// a call with a value outside its declared enum goes neither to the tool nor into the history (the model
+			// copies what it sees there): the same place is asked again with one line for this round only; still
+			// wrong after EnumAsks, it goes on as before, and the tool's own rules judge it
+			slips := m.enumSlips(reply)
+			if len(slips) == 0 {
+				break
+			}
+			var lines []string
+			for _, sl := range slips {
+				lines = append(lines, sl.line())
+				if m.Log != nil {
+					m.Log("mind_enum_slip", map[string]any{"tool": sl.tool, "field": sl.field, "asked_again": asked})
+				}
+			}
+			reply, err = m.chat(ctx, append(msgs[:len(msgs):len(msgs)], map[string]any{"role": "system", "content": strings.Join(lines, "\n")}))
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -321,7 +340,14 @@ func (m *TextMind) chat(ctx context.Context, msgs []map[string]any) (map[string]
 		if i < len(m.Fallbacks) {
 			wait = TryWait // a next one is there: a model that hangs (Gemini at high demand) must not eat her turn
 		}
-		if out, busy, err = m.chatWith(ctx, model, msgs, wait); err == nil || !busy || ctx.Err() != nil {
+		out, busy, err = m.chatWith(ctx, model, msgs, wait)
+		if errors.Is(err, errBrokenCall) && ctx.Err() == nil { // once more: the model wrote a call its server could not read
+			if m.Log != nil {
+				m.Log("mind_retry", map[string]any{"model": model, "err": err.Error()})
+			}
+			out, busy, err = m.chatWith(ctx, model, msgs, wait)
+		}
+		if err == nil || !busy || ctx.Err() != nil {
 			return out, err
 		}
 		if m.Log != nil && i < len(m.Fallbacks) {
@@ -329,6 +355,86 @@ func (m *TextMind) chat(ctx context.Context, msgs []map[string]any) (map[string]
 		}
 	}
 	return nil, err
+}
+
+// EnumAsks: how often a round is asked again for a call whose value is outside its declared enum.
+var EnumAsks = 2
+
+// enumSlip: one argument of one call outside the values its declaration allows.
+type enumSlip struct {
+	tool, field string
+	allowed     []string
+}
+
+func (sl enumSlip) line() string {
+	return fmt.Sprintf("In your call of %s, %s must be exactly one of: %s.", sl.tool, sl.field, strings.Join(sl.allowed, ", "))
+}
+
+// enumSlips: the reply's calls checked against their tools' declared parameters: each top-level argument whose
+// declaration has an enum and whose value is none of it. A tool not declared, or arguments that do not parse, are
+// not judged here.
+func (m *TextMind) enumSlips(reply map[string]any) []enumSlip {
+	calls, _ := reply["tool_calls"].([]any)
+	if len(calls) == 0 {
+		return nil
+	}
+	params := map[string]any{}
+	for _, t := range m.tools() {
+		f, _ := t["function"].(map[string]any)
+		if name, _ := f["name"].(string); name != "" {
+			params[name] = f["parameters"]
+		}
+	}
+	var out []enumSlip
+	for _, c := range calls {
+		call, _ := c.(map[string]any)
+		fn, _ := call["function"].(map[string]any)
+		name, _ := fn["name"].(string)
+		var args map[string]any
+		if s, ok := fn["arguments"].(string); !ok || json.Unmarshal([]byte(s), &args) != nil {
+			continue
+		}
+		var decl struct {
+			Properties map[string]struct {
+				Enum []any `json:"enum"`
+			} `json:"properties"`
+		}
+		b, _ := json.Marshal(params[name])
+		if json.Unmarshal(b, &decl) != nil {
+			continue
+		}
+		fields := make([]string, 0, len(decl.Properties))
+		for field := range decl.Properties {
+			fields = append(fields, field)
+		}
+		sort.Strings(fields)
+		for _, field := range fields {
+			enum := decl.Properties[field].Enum
+			v, given := args[field]
+			if len(enum) == 0 || !given {
+				continue
+			}
+			allowed, ok := make([]string, len(enum)), false
+			for i, e := range enum {
+				allowed[i] = fmt.Sprint(e)
+				ok = ok || fmt.Sprint(e) == fmt.Sprint(v)
+			}
+			if !ok {
+				out = append(out, enumSlip{tool: name, field: field, allowed: allowed})
+			}
+		}
+	}
+	return out
+}
+
+// errBrokenCall: the server could not read the tool call its model wrote (ollama: 500 "error parsing tool call", a
+// local gpt-oss writing `"also":[]"`). Not her fault and not the server's being busy: the same model is asked once
+// more, and a second broken one ends the turn as before.
+var errBrokenCall = errors.New("the model's tool call came broken")
+
+// brokenCall: the answer says so.
+func brokenCall(code int, msg string) bool {
+	return code == http.StatusInternalServerError && strings.Contains(msg, "error parsing tool call")
 }
 
 // TryWait: how long a model is given while a fallback is behind it (her turn is ~10 s; Flash answers in 1-3).
@@ -385,6 +491,9 @@ func (m *TextMind) chatWith(ctx context.Context, model string, msgs []map[string
 		return nil, busyStatus(resp.StatusCode), fmt.Errorf("text mind: %s: %s: %w", model, resp.Status, err)
 	}
 	if r.Error != nil {
+		if brokenCall(resp.StatusCode, r.Error.Message) {
+			return nil, busyStatus(resp.StatusCode), fmt.Errorf("%w: text mind: %s: %s", errBrokenCall, model, r.Error.Message)
+		}
 		return nil, busyStatus(resp.StatusCode), fmt.Errorf("text mind: %s: %s", model, r.Error.Message)
 	}
 	if len(r.Choices) == 0 {

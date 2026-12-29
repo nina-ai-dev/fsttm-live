@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"google.golang.org/genai"
 )
 
 // The model busy (429, Gemini's "high demand"): the turn goes to the next model, and the answer is said.
@@ -210,5 +213,130 @@ func TestTheTextMindSendsItsEffortOnlyWhenSet(t *testing.T) {
 	defer mu.Unlock()
 	if _, has := sent[0]["reasoning_effort"]; has || sent[1]["reasoning_effort"] != "low" {
 		t.Fatalf("sent %v", sent)
+	}
+}
+
+// enumMind: a text mind with one tool, "move", whose "kind" is declared as one of up or down, and a server that answers
+// each request with answers[i] (the last one again after), and records each request's messages.
+func enumMind(t *testing.T, answers ...string) (*TextMind, *[]string, *[]map[string]any, *[]string, chan MindEvent) {
+	t.Helper()
+	var mu sync.Mutex
+	requests, called, logged := &[]string{}, &[]map[string]any{}, &[]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ Messages []map[string]any }
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		all, _ := json.Marshal(b.Messages)
+		mu.Lock()
+		*requests = append(*requests, string(all))
+		i := len(*requests) - 1
+		mu.Unlock()
+		if i >= len(answers) {
+			i = len(answers) - 1
+		}
+		if strings.HasPrefix(answers[i], "500 ") {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(strings.TrimPrefix(answers[i], "500 ")))
+			return
+		}
+		_, _ = w.Write([]byte(answers[i]))
+	}))
+	t.Cleanup(srv.Close)
+	out := make(chan MindEvent, 16)
+	decl := &genai.FunctionDeclaration{Name: "move", ParametersJsonSchema: map[string]any{"type": "object",
+		"properties": map[string]any{"kind": map[string]any{"type": "string", "enum": []any{"up", "down"}}, "how": map[string]any{"type": "string"}}}}
+	m := &TextMind{URL: srv.URL, Model: "test", connected: true, Out: out, cancelled: map[int]bool{},
+		Tools: []*genai.Tool{{FunctionDeclarations: []*genai.FunctionDeclaration{decl}}},
+		Funcs: map[string]ToolFunc{"move": func(_ context.Context, args map[string]any) map[string]any {
+			mu.Lock()
+			*called = append(*called, args)
+			mu.Unlock()
+			return map[string]any{"status": "done"}
+		}},
+		Log: func(k string, f map[string]any) {
+			mu.Lock()
+			*logged = append(*logged, fmt.Sprintf("%v %v %v", k, f["field"], f["asked_again"]))
+			mu.Unlock()
+		}}
+	return m, requests, called, logged, out
+}
+
+func callOf(kind string) string {
+	return `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"c","type":"function","function":{"name":"move","arguments":"{\"kind\":\"` + kind + `\",\"how\":\"slowly\"}"}}]}}]}`
+}
+
+const saidOK = `{"choices":[{"message":{"role":"assistant","content":"moved"}}]}`
+
+func waitDone(t *testing.T, out chan MindEvent) (said string) {
+	t.Helper()
+	for {
+		select {
+		case e := <-out:
+			if e.Kind == MindSaid {
+				said = e.Text
+			}
+			if e.Kind == MindDone {
+				return said
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("the turn did not end")
+		}
+	}
+}
+
+// A call with a value outside its declared enum goes neither to the tool nor into the history: the same place is asked
+// again with one line naming the allowed values, for that round only, and the call put right is the one made.
+func TestTheTextMindAsksAgainForAValueOutsideItsEnum(t *testing.T) {
+	m, requests, called, logged, out := enumMind(t, callOf("lift"), callOf("up"), saidOK)
+	if _, err := m.Turn(context.Background(), "raise it"); err != nil {
+		t.Fatal(err)
+	}
+	if said := waitDone(t, out); said != "moved" {
+		t.Fatalf("said %q", said)
+	}
+	if len(*called) != 1 || (*called)[0]["kind"] != "up" {
+		t.Fatalf("the tool got %v", *called)
+	}
+	line := "In your call of move, kind must be exactly one of: up, down."
+	if len(*requests) != 3 || !strings.Contains((*requests)[1], line) || strings.Contains((*requests)[2], line) ||
+		strings.Contains((*requests)[2], `lift`) {
+		t.Fatalf("requests %q", *requests)
+	}
+	if !strings.Contains(strings.Join(*logged, ";"), "mind_enum_slip kind 1") {
+		t.Fatalf("logged %v", *logged)
+	}
+}
+
+// Still outside it after EnumAsks: the call goes on as before, and the tool (its rules) judges it.
+func TestTheTextMindLetsAStillWrongValueThroughAfterTwoAsks(t *testing.T) {
+	m, requests, called, logged, out := enumMind(t, callOf("lift"), callOf("lift"), callOf("lift"), saidOK)
+	if _, err := m.Turn(context.Background(), "raise it"); err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, out)
+	if len(*called) != 1 || (*called)[0]["kind"] != "lift" || len(*requests) != 4 {
+		t.Fatalf("the tool got %v after %d requests", *called, len(*requests))
+	}
+	if j := strings.Join(*logged, ";"); !strings.Contains(j, "mind_enum_slip kind 2") || strings.Contains(j, "mind_enum_slip kind 3") {
+		t.Fatalf("logged %v", *logged)
+	}
+}
+
+// The server could not read the call its model wrote (ollama's 500): the same model is asked once more; broken again,
+// the turn ends as before.
+func TestTheTextMindAsksOnceMoreAfterABrokenToolCall(t *testing.T) {
+	broken := `500 {"error":{"message":"error parsing tool call: raw='{\"kind\":\"up\",\"how\":[]\"}', err=invalid character","type":"api_error"}}`
+	m, requests, _, _, out := enumMind(t, broken, saidOK)
+	if _, err := m.Turn(context.Background(), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if said := waitDone(t, out); said != "moved" || len(*requests) != 2 {
+		t.Fatalf("said %q after %d requests", said, len(*requests))
+	}
+	m, requests, _, _, out = enumMind(t, broken, broken, saidOK)
+	if _, err := m.Turn(context.Background(), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if said := waitDone(t, out); said != "Sorry, I can't think right now." || len(*requests) != 2 {
+		t.Fatalf("broken twice: said %q after %d requests", said, len(*requests))
 	}
 }
