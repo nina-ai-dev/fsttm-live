@@ -321,6 +321,31 @@ func TestTheTextMindLetsAStillWrongValueThroughAfterTwoAsks(t *testing.T) {
 	}
 }
 
+// Asked again, the model dropped the call and only spoke as if it were done ("I've set a reminder…" with nothing set,
+// SITL 2026-12-29): that answer is not taken; the call goes on as it was and the tool's own rules judge it. CONTROL:
+// a call put right on the ask is the one carried.
+func TestTheTextMindKeepsTheCallWhenAskedAgainItOnlySpeaks(t *testing.T) {
+	const claims = `{"choices":[{"message":{"role":"assistant","content":"I've done it."}}]}`
+	m, requests, called, logged, out := enumMind(t, callOf("lift"), claims, saidOK)
+	if _, err := m.Turn(context.Background(), "raise it"); err != nil {
+		t.Fatal(err)
+	}
+	if said := waitDone(t, out); said != "moved" || len(*called) != 1 || (*called)[0]["kind"] != "lift" || len(*requests) != 3 {
+		t.Fatalf("said %q; the tool got %v after %d requests", said, *called, len(*requests))
+	}
+	if j := strings.Join(*logged, ";"); !strings.Contains(j, "mind_enum_dropped") {
+		t.Fatalf("logged %v", *logged)
+	}
+	m, _, called, _, out = enumMind(t, callOf("lift"), callOf("up"), saidOK)
+	if _, err := m.Turn(context.Background(), "raise it"); err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, out)
+	if len(*called) != 1 || (*called)[0]["kind"] != "up" {
+		t.Fatalf("CONTROL: the call put right: the tool got %v", *called)
+	}
+}
+
 // The server could not read the call its model wrote (ollama's 500): the same model is asked once more; broken again,
 // the turn ends as before.
 func TestTheTextMindAsksOnceMoreAfterABrokenToolCall(t *testing.T) {

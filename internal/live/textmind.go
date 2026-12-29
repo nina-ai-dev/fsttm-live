@@ -251,7 +251,18 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 					m.Log("mind_enum_slip", map[string]any{"tool": sl.tool, "field": sl.field, "asked_again": asked})
 				}
 			}
-			reply, err = m.chat(ctx, append(msgs[:len(msgs):len(msgs)], map[string]any{"role": "system", "content": strings.Join(lines, "\n")}))
+			again, aerr := m.chat(ctx, append(msgs[:len(msgs):len(msgs)], map[string]any{"role": "system", "content": strings.Join(lines, "\n")}))
+			if aerr == nil {
+				if calls, _ := again["tool_calls"].([]any); len(calls) == 0 {
+					// asked again, it dropped the call and only spoke ("I've set a reminder…" with nothing set, SITL
+					// 2026-12-29): the call goes on as it was, and the tool's own rules judge it
+					if m.Log != nil {
+						m.Log("mind_enum_dropped", map[string]any{"asked_again": asked})
+					}
+					break
+				}
+			}
+			reply, err = again, aerr
 		}
 		if err != nil {
 			if ctx.Err() != nil {
