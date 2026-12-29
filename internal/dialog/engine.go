@@ -1346,7 +1346,11 @@ func (e *Engine) send(text string) {
 		return
 	}
 	e.narrFloor = false // her explanation's floor, if it held it, is the reply's now (cut below, not released)
-	note := e.cutNote   // for her, not the person's words: the log's "context", not its "text" (her screens draw the text)
+	// a follow-up of the engine's own (ToolSilent, silent_reply) goes on with the turn before it: no person spoke, so
+	// her dialogue gate keeps judging its calls on that turn's words ("continues"). Never by empty words alone: a note
+	// with nothing heard (woken, unclear) is no follow-up and continues nothing.
+	follows, continues := e.turnID, e.nudgeNext && text == ""
+	note := e.cutNote // for her, not the person's words: the log's "context", not its "text" (her screens draw the text)
 	turn := note + text
 	e.cutNote = ""
 	e.cutNarration("reply") // her main session has the floor first: her explanation's reading stops
@@ -1371,6 +1375,9 @@ func (e *Engine) send(text string) {
 	}
 	if note != "" {
 		d["context"] = strings.TrimSpace(note)
+	}
+	if continues {
+		d["continues"] = follows
 	}
 	e.Log("turn", d)
 }

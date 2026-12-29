@@ -3,6 +3,7 @@ package dialog
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +107,8 @@ type rig struct {
 	told []bool // each "attention" to asleep: whether she was told
 	// each "turn" event's text (what her screens draw)
 	turnTexts []string
+	turnIDs   []string // each "turn" event's turn, and what it continues ("" none)
+	continues []string
 	dones     []string // each reply_done's said
 	chunks    []string // each said event's text (her screens' live bubble)
 	ignored   []any    // each asleep_ignored's seq
@@ -117,6 +120,11 @@ func newRig(t *testing.T, cfg Config) *rig {
 		r.evs = append(r.evs, k)
 		if k == "turn" {
 			r.turnTexts = append(r.turnTexts, f["text"].(string))
+			c := ""
+			if f["continues"] != nil {
+				c = fmt.Sprint(f["continues"])
+			}
+			r.turnIDs, r.continues = append(r.turnIDs, fmt.Sprint(f["turn"])), append(r.continues, c)
 		}
 		if k == "reply_done" {
 			r.dones = append(r.dones, f["said"].(string))
@@ -717,6 +725,30 @@ func TestUnclear(t *testing.T) {
 	r.e.onHeard(live.Heard{Seq: r.e.seq, Final: true}) // nothing said
 	if len(r.mind.turns) != 2 {
 		t.Fatalf("nothing said, a turn: %q", r.mind.turns)
+	}
+}
+
+// the follow-up after a silent tool round continues the person's turn (its "turn" event names it): her gate judges the
+// calls it makes on the person's words; a turn the person spoke, and a note with nothing heard, continue nothing
+func TestSilentAfterToolContinuesThePersonsTurn(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second})
+	r.utter("Nina, open the window, play some jazz and make it warmer")
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindTool, Text: "cabin_open"})
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindTool, Text: "radio_play"})
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindDone})
+	if len(r.turnIDs) != 2 || !r.has("silent_after_tool") {
+		t.Fatalf("no follow-up: %q %q", r.turnIDs, r.mind.turns)
+	}
+	if r.continues[0] != "" {
+		t.Fatalf("the person's turn continues %q", r.continues[0])
+	}
+	if r.continues[1] != r.turnIDs[0] || r.turnIDs[1] == r.turnIDs[0] {
+		t.Fatalf("the follow-up continues %q, not the person's turn %q (its own %q)", r.continues[1], r.turnIDs[0], r.turnIDs[1])
+	}
+	r.reply("The window is opening and the jazz is on; and warmer, done.")
+	r.utter("Nina, thanks")
+	if c := r.continues[len(r.continues)-1]; c != "" {
+		t.Fatalf("a turn the person spoke continues %q", c)
 	}
 }
 
