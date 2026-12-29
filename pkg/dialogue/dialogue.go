@@ -82,6 +82,11 @@ type Tools struct {
 	// Offer: whether a tool is declared to the session opened now (nil: all; live.Voice Offer): one that is there only
 	// while a plugin provides it
 	Offer func(name string) bool
+	// Closing: for a mind that can still be asked before its answer is said (the text mind; her Live voice has said
+	// it by then, and is never asked): a round of a turn that has had no call ended in words. → the host's line to ask
+	// the model again with, in place of saying that answer, once in the turn; "": the answer is said. The person's
+	// words are in ctx (ToolTurnWords). nil: the host asks nothing (live.TextMind Closing).
+	Closing func(ctx context.Context, said string) string
 }
 
 // MindSession is her mind as the dialogue holds it: Gemini Live's voice (live.Voice), or a text mind
@@ -202,7 +207,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	var text *live.TextMind
 	if url, key, models, ok := textMind(cfg); ok { // a mind without a voice (headless: the SITL)
 		text = &live.TextMind{URL: url, Model: models[0], Fallbacks: models[1:], KeyFile: cfg.Expand(key), Effort: cfg.Models.MindEffort,
-			System: string(sys), Tools: tools.Decls, Funcs: tools.Funcs, Offer: tools.Offer, Reported: cfg.Dialog.Words.Reported, Log: log.Ev}
+			System: string(sys), Tools: tools.Decls, Funcs: tools.Funcs, Offer: tools.Offer, Closing: tools.Closing, Reported: cfg.Dialog.Words.Reported, Log: log.Ev}
 		n.Mind = text
 	} else {
 		voice = &live.Voice{Open: open, Model: cfg.Models.Mind, VoiceName: cfg.Prefs.VoiceName, System: string(sys),

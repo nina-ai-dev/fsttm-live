@@ -36,8 +36,13 @@ type TextMind struct {
 	Funcs     map[string]ToolFunc
 	Offer     func(name string) bool // as Voice's: asked at each call (a text mind has no session to wait for)
 	Reported  string                 // as Voice's
-	Out       chan<- MindEvent
-	Log       func(string, map[string]any)
+	// Closing: asked where a round ends in words and no call, in a turn that has had no call: the host's line for the
+	// model ("": none, and the answer is said). With a line the answer is neither said nor kept, and the same place
+	// is asked again with that line for that round only, once in a turn (words_alone.go). ctx carries the person's
+	// words (ToolTurnWords; none: a note's turn). nil: the host asks nothing.
+	Closing func(ctx context.Context, said string) string
+	Out     chan<- MindEvent
+	Log     func(string, map[string]any)
 
 	mu        sync.Mutex
 	fmu       sync.RWMutex // Tools and Funcs, as AddTools replaces them while she runs (taken after mu, never before it)
@@ -227,6 +232,7 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 		delete(m.cancelled, id)
 		m.mu.Unlock()
 	}()
+	called := false // the turn has had a call
 	for round := 0; round < 6; round++ {
 		m.mu.Lock()
 		if m.cancelled[id] {
@@ -235,34 +241,22 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 		}
 		msgs := append([]map[string]any{{"role": "system", "content": m.System}}, m.history...)
 		m.mu.Unlock()
-		reply, err := m.chat(ctx, msgs)
-		for asked := 1; err == nil && asked <= EnumAsks; asked++ {
-			// a call with a value outside its declared enum goes neither to the tool nor into the history (the model
-			// copies what it sees there): the same place is asked again with one line for this round only; still
-			// wrong after EnumAsks, it goes on as before, and the tool's own rules judge it
-			slips := m.enumSlips(reply)
-			if len(slips) == 0 {
-				break
-			}
-			var lines []string
-			for _, sl := range slips {
-				lines = append(lines, sl.line())
-				if m.Log != nil {
-					m.Log("mind_enum_slip", map[string]any{"tool": sl.tool, "field": sl.field, "asked_again": asked})
-				}
-			}
-			again, aerr := m.chat(ctx, append(msgs[:len(msgs):len(msgs)], map[string]any{"role": "system", "content": strings.Join(lines, "\n")}))
-			if aerr == nil {
-				if calls, _ := again["tool_calls"].([]any); len(calls) == 0 {
-					// asked again, it dropped the call and only spoke ("I've set a reminder…" with nothing set, SITL
-					// 2026-12-29): the call goes on as it was, and the tool's own rules judge it
+		reply, err := m.asked(ctx, msgs)
+		if err == nil && !called {
+			// words and no call, in a turn that has had none: held while the host is asked, and its own check made
+			// (words_alone.go); with a line it is neither said nor kept, and the same place is asked again. Once in a
+			// turn: what comes then is said and ends the turn, or is a call, and the turn has had one
+			if line := m.wordsAlone(ctx, id, reply); line != "" {
+				reply, err = m.asked(ctx, append(msgs[:len(msgs):len(msgs)], map[string]any{"role": "system", "content": line}))
+				if err == nil && m.callWritten(reply) {
+					// asked, it wrote a call as text again: that is never said, and the model is not asked a third time
 					if m.Log != nil {
-						m.Log("mind_enum_dropped", map[string]any{"asked_again": asked})
+						m.Log("mind_call_written", map[string]any{"turn": id, "dropped": true})
 					}
-					break
+					m.deliver(MindEvent{Turn: id, Kind: MindSaid, Text: CannotThink})
+					return
 				}
 			}
-			reply, err = again, aerr
 		}
 		if err != nil {
 			if ctx.Err() != nil {
@@ -271,7 +265,7 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 			if m.Log != nil {
 				m.Log("mind_error", map[string]any{"err": err.Error(), "text_mind": true})
 			}
-			m.deliver(MindEvent{Turn: id, Kind: MindSaid, Text: "Sorry, I can't think right now."})
+			m.deliver(MindEvent{Turn: id, Kind: MindSaid, Text: CannotThink})
 			return
 		}
 		m.mu.Lock()
@@ -291,6 +285,7 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 			}
 			return
 		}
+		called = true
 		for _, c := range calls {
 			call, _ := c.(map[string]any)
 			fn, _ := call["function"].(map[string]any)
@@ -339,6 +334,43 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 			m.mu.Unlock()
 		}
 	}
+}
+
+// CannotThink: her words when her model gave nothing that can be said.
+const CannotThink = "Sorry, I can't think right now."
+
+// asked: the model's answer to msgs, asked again while a call of it has a value outside its declared enum.
+func (m *TextMind) asked(ctx context.Context, msgs []map[string]any) (map[string]any, error) {
+	reply, err := m.chat(ctx, msgs)
+	for asked := 1; err == nil && asked <= EnumAsks; asked++ {
+		// a call with a value outside its declared enum goes neither to the tool nor into the history (the model
+		// copies what it sees there): the same place is asked again with one line for this round only; still
+		// wrong after EnumAsks, it goes on as before, and the tool's own rules judge it
+		slips := m.enumSlips(reply)
+		if len(slips) == 0 {
+			break
+		}
+		var lines []string
+		for _, sl := range slips {
+			lines = append(lines, sl.line())
+			if m.Log != nil {
+				m.Log("mind_enum_slip", map[string]any{"tool": sl.tool, "field": sl.field, "asked_again": asked})
+			}
+		}
+		again, aerr := m.chat(ctx, append(msgs[:len(msgs):len(msgs)], map[string]any{"role": "system", "content": strings.Join(lines, "\n")}))
+		if aerr == nil {
+			if calls, _ := again["tool_calls"].([]any); len(calls) == 0 {
+				// asked again, it dropped the call and only spoke ("I've set a reminder…" with nothing set, SITL
+				// 2026-12-29): the call goes on as it was, and the tool's own rules judge it
+				if m.Log != nil {
+					m.Log("mind_enum_dropped", map[string]any{"asked_again": asked})
+				}
+				break
+			}
+		}
+		reply, err = again, aerr
+	}
+	return reply, err
 }
 
 // chat asks the model, then each fallback while the one before is busy (429, 5xx) or unreachable.
