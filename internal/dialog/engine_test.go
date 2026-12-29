@@ -1019,6 +1019,43 @@ func TestProgramAudioWhileAwakeSleepsNow(t *testing.T) {
 	}
 }
 
+// The radio playing, a wake by hand (the mic tapped) is the person turning to her: the next words are hers without
+// her name, as Wake says, while its window lasts; after it a lyric is the song's again (the car, 2026-12-29: the mic
+// tapped over the music, "Stop music please." was put aside as the song's, and the music played on).
+func TestProgramAudioWakeByHandOpensItsWindow(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	r.e.Program(true)
+	r.e.Wake()
+	r.utter("Stop music please.")
+	if len(r.mind.turns) != 1 || r.mind.turns[0] != "Stop music please." || r.has("program_aside") {
+		t.Fatalf("the words after the tap were not hers: turns %q", r.mind.turns)
+	}
+	r.reply("Stopped.")
+	r.e.Wake()
+	r.e.addressed = time.Now().Add(-time.Second) // the tap's window is over
+	r.utter("dancing all night long")
+	if len(r.mind.turns) != 1 || !r.has("program_aside") {
+		t.Fatalf("a lyric after the window reached her: turns %q", r.mind.turns)
+	}
+}
+
+// The radio playing and she awake, a stop for it said to her is hers without her name (stopCall's own rule: awake,
+// it needs none); other words without her name stay the song's.
+func TestProgramAudioStopWhileAwakeNeedsNoName(t *testing.T) {
+	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	r.e.Program(true)
+	r.e.Wake()
+	r.e.addressed = time.Now().Add(-time.Second) // awake, outside any window
+	r.utter("baby I love you so")
+	if len(r.mind.turns) != 0 || !r.has("program_aside") {
+		t.Fatalf("a lyric reached her: turns %q", r.mind.turns)
+	}
+	r.utter("stop the music")
+	if len(r.mind.turns) != 1 || r.mind.turns[0] != "stop the music" {
+		t.Fatalf("the stop said to her awake was put aside: turns %q", r.mind.turns)
+	}
+}
+
 // While program audio plays, words over her reply cut it only with her name in them.
 func TestProgramAudioBargesOnlyWithHerName(t *testing.T) {
 	r := newRig(t, Config{FollowUp: 10 * time.Second})

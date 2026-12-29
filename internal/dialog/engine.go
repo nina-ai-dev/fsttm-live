@@ -1274,8 +1274,14 @@ func (e *Engine) dispatch(text string, typed bool) {
 		e.listening = false
 		e.listenGen++
 	}
-	followUp := listened || e.program && e.wakeAsk || !e.program && (e.cfg.FollowUp == 0 || (!e.lastSpoke.IsZero() && time.Since(e.lastSpoke) < e.cfg.FollowUp) ||
-		time.Now().Before(e.addressed) || e.asking())
+	// A wake by hand (Wake: the mic tapped, a line typed) is the person turning to her: its window counts while a
+	// program plays too, and so does a stop for the program audio said to her awake (stopCall), which the interim
+	// words already took for one (the car, 2026-12-29: the mic tapped over the music, "Stop music please." was put
+	// aside as the song's and the music played on).
+	addressed := time.Now().Before(e.addressed)
+	followUp := listened || e.program && (e.wakeAsk || addressed || e.stopCall(text)) ||
+		!e.program && (e.cfg.FollowUp == 0 || (!e.lastSpoke.IsZero() && time.Since(e.lastSpoke) < e.cfg.FollowUp) ||
+			addressed || e.asking())
 	if !named && !followUp && !typed {
 		if e.program {
 			e.Log("program_aside", map[string]any{"text": text})
