@@ -32,6 +32,9 @@ type Config struct {
 		// MindURL: the text mind's chat completions endpoint, when it is not its provider's own: any OpenAI-compatible
 		// server (a local model; a test's fake). "" the provider's (openrouter, google)
 		MindURL string `yaml:"mind_url"`
+		// MindEffort: the text mind's reasoning_effort (low, medium, high), sent only when set: a reasoning model of the
+		// stand (gpt-oss) thinks less; "" sends none, as before
+		MindEffort string `yaml:"mind_effort"`
 		// Vocab: no longer sent (the maintainer, 2026-12-10: the transcriber's hint was the bug: a phone woke to "Hey
 		// Teodor", written "Nina", its one hint word). Read only to say at her start that it is not used
 		Vocab []string `yaml:"vocab"`
@@ -83,7 +86,10 @@ type Config struct {
 		// HushedAwakeFor: while a sound is hushed for her exchange, asleep after this long without a turn (default 30s)
 		HushedAwakeFor time.Duration `yaml:"hushed_awake_for"`
 		StartAsleep    bool          `yaml:"start_asleep"`
-		NoteGap        time.Duration `yaml:"note_gap"`
+		// ReplyTimeout: her turn is given up (the floor released, "no reply") when nothing of her reply came this long
+		// after it was sent (0: 10s). A local model of the SITL stand needs longer than a cloud one
+		ReplyTimeout time.Duration `yaml:"reply_timeout"`
+		NoteGap      time.Duration `yaml:"note_gap"`
 		// DictationSilence: dictation (the action "dictate") goes off by itself after this long with nothing heard (0: 8s)
 		DictationSilence time.Duration `yaml:"dictation_silence"`
 		// ReplySilence: a reply whose sound began and whose mind then sends nothing more is ended as cut after this long

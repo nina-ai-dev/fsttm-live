@@ -7,6 +7,7 @@ charter: ~/repo/nina-ai-dev/fsttm-live/testdata/charter-v2.txt
 models:
   ears: gemini-3.5-transcribe-live       # text only, under our endpointing
   mind: gemini-3.1-flash-live-preview    # the voice+mind: text turns in, audio out
+  # mind_effort: low                     # a text mind's reasoning_effort, sent only when set
   vocab: [Nina, Prana, lab, bedroom, living room, ventilation, night mode, boost]
 
 audio:
@@ -26,6 +27,7 @@ dialog:
   awake_for: 90s                         # asleep (and her session closed) after this long without a turn
   start_asleep: true
   note_gap: 2s                           # a NOTE waits for the floor to be free this long
+  # reply_timeout: 10s                   # her turn is given up when nothing of her reply came this long (a local model: longer)
   # names: [Ada]                        # the names that wake the voice (each, and hey/hi/hello before it); the first is its name
   # words:                               # the lines the engine tells the model (internal/config/words.go); empty: its defaults
   #   stop_tail: ", stop the music."

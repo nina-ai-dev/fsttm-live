@@ -28,6 +28,7 @@ type TextMind struct {
 	// (2026-11-28, the user: the acceptance on Gemini Flash with fallbacks on other Gemini models)
 	Fallbacks []string
 	KeyFile   string // the key's file: a bare key, or KEY=… lines (OPENROUTER_API_KEY)
+	Effort    string // reasoning_effort, sent only when set (models.mind_effort)
 	System    string
 	Tools     []*genai.Tool
 	Funcs     map[string]ToolFunc
@@ -338,6 +339,9 @@ func busyStatus(code int) bool { return code == http.StatusTooManyRequests || co
 
 func (m *TextMind) chatWith(ctx context.Context, model string, msgs []map[string]any, wait time.Duration) (map[string]any, bool, error) {
 	body := map[string]any{"model": model, "messages": msgs}
+	if m.Effort != "" {
+		body["reasoning_effort"] = m.Effort
+	}
 	if ts := m.tools(); len(ts) > 0 {
 		body["tools"] = ts
 	}

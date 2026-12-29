@@ -201,7 +201,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	var voice *live.Voice
 	var text *live.TextMind
 	if url, key, models, ok := textMind(cfg); ok { // a mind without a voice (headless: the SITL)
-		text = &live.TextMind{URL: url, Model: models[0], Fallbacks: models[1:], KeyFile: cfg.Expand(key),
+		text = &live.TextMind{URL: url, Model: models[0], Fallbacks: models[1:], KeyFile: cfg.Expand(key), Effort: cfg.Models.MindEffort,
 			System: string(sys), Tools: tools.Decls, Funcs: tools.Funcs, Offer: tools.Offer, Reported: cfg.Dialog.Words.Reported, Log: log.Ev}
 		n.Mind = text
 	} else {
@@ -240,7 +240,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	sp := n.prefWake(cfg, log.Ev)
 	n.earsLocal.Store(sp != nil && cfg.Dialog.Wake.Mode == "local")
 	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor, HushedAwakeFor: cfg.Dialog.HushedAwakeFor,
-		ReplyTimeout: 10 * time.Second, Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap, DictationSilence: cfg.Dialog.DictationSilence, ReplySilence: cfg.Dialog.ReplySilence,
+		ReplyTimeout: replyTimeout(cfg.Dialog.ReplyTimeout), Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap, DictationSilence: cfg.Dialog.DictationSilence, ReplySilence: cfg.Dialog.ReplySilence,
 		Silent: !cfg.Prefs.Voice, Spoken: voice != nil, StartAsleep: cfg.Dialog.StartAsleep,
 		Asking:  func() bool { f := n.Asking; return f != nil && f() },
 		Outlast: cfg.Audio.Hang + 600*time.Millisecond, Unreachable: func(err error) string {
@@ -1686,6 +1686,14 @@ func textMind(cfg *config.Config) (url, key string, models []string, ok bool) {
 		}
 	}
 	return url, key, models, len(models) > 0
+}
+
+// replyTimeout: dialog.reply_timeout, else 10 s, as it was before it could be set.
+func replyTimeout(d time.Duration) time.Duration {
+	if d > 0 {
+		return d
+	}
+	return 10 * time.Second
 }
 
 // defaultName: the name hinted to the transcriber when the config names none (fsttm-live-generic phase A: the

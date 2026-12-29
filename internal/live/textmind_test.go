@@ -184,3 +184,31 @@ func TestATextMindWithoutAKeySendsNone(t *testing.T) {
 		t.Fatalf("Authorization %q sent without a key", a)
 	}
 }
+
+// reasoning_effort goes to the model only when it is set (models.mind_effort): a server that does not know it is
+// asked as before.
+func TestTheTextMindSendsItsEffortOnlyWhenSet(t *testing.T) {
+	var mu sync.Mutex
+	var sent []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		mu.Lock()
+		sent = append(sent, b)
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"hi"}}]}`))
+	}))
+	defer srv.Close()
+	for _, effort := range []string{"", "low"} {
+		m := &TextMind{URL: srv.URL, Model: "m", Effort: effort}
+		_ = m.Connect(context.Background())
+		if _, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if _, has := sent[0]["reasoning_effort"]; has || sent[1]["reasoning_effort"] != "low" {
+		t.Fatalf("sent %v", sent)
+	}
+}
