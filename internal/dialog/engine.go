@@ -2240,7 +2240,8 @@ func (e *Engine) narrFallback(text string) {
 var (
 	stopWords = map[string]bool{"stop": true, "quiet": true, "pause": true, "silence": true, "enough": true, "mute": true, "shush": true}
 	stopRest  = map[string]bool{"the": true, "radio": true, "music": true, "it": true, "this": true, "that": true, "please": true,
-		"now": true, "playing": true, "off": true, "song": true}
+		"now": true, "playing": true, "off": true, "song": true, "video": true, "film": true, "movie": true, "sound": true,
+		"player": true, "podcast": true} // the car, 2026-12-29: "stop video" over a film
 )
 
 // stopCall: the words are a stop for the program audio meant for her: "stop", "stop the radio", "quiet" with her name

@@ -1054,6 +1054,13 @@ func TestProgramAudioStopWhileAwakeNeedsNoName(t *testing.T) {
 	if len(r.mind.turns) != 1 || r.mind.turns[0] != "stop the music" {
 		t.Fatalf("the stop said to her awake was put aside: turns %q", r.mind.turns)
 	}
+	r.reply("Stopped.")
+	r.e.Wake()
+	r.e.addressed = time.Now().Add(-time.Second)
+	r.utter("stop the video") // a film plays (the car, 2026-12-29)
+	if len(r.mind.turns) != 2 || r.mind.turns[1] != "stop the video" {
+		t.Fatalf("a stop for the film said to her awake was put aside: turns %q", r.mind.turns)
+	}
 }
 
 // While program audio plays, words over her reply cut it only with her name in them.
