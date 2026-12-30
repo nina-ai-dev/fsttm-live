@@ -309,6 +309,9 @@ func (e *Ears) loop(ctx context.Context) {
 		raw        []rawText
 		began      time.Time
 		carried    string // what the person said before a pause this utterance continues (begun again before its final)
+		wrote      bool   // the transcriber wrote since this utterance began (its own words: not the last one's late text)
+		whole      bool   // this utterance had its transcript (InputTranscription, not only interim ones)
+		owed       bool   // the utterance before had none: its late one may still come, after this one's Begin
 	)
 	logRaw := func(kind string) { // the utterance's transcripts as the model sent them, once
 		if len(raw) > 0 {
@@ -324,6 +327,11 @@ func (e *Ears) loop(ctx context.Context) {
 			var fresh bool
 			if s, fresh = Cut(full, base); fresh {
 				freshMode = true // anew: anew for the rest of this utterance (base kept: the next one cuts at full)
+			} else if s == "" && wrote && full == base {
+				// written in this utterance, and all of it the session's text before it: a transcriber beginning anew
+				// wrote the last words again, said again (the car's Pi, 2026-12-30: "Stop." three times, the last two
+				// heard as nothing). An accumulating one that goes on past base is cut as ever.
+				s = strings.TrimSpace(full)
 			}
 		}
 		refused = Refusal(s)
@@ -401,7 +409,8 @@ func (e *Ears) loop(ctx context.Context) {
 				if !open && !finalSent && seq >= 0 && sess != nil && time.Since(born) < e.MaxAge {
 					carried = seg()
 					e.Log("ears_continued", map[string]any{"from": seq, "seq": c.seq, "carried": carried})
-					seq, open, lastSeg, base, refused, freshMode = c.seq, true, "", full, false, false
+					seq, open, lastSeg, base, refused, freshMode, wrote = c.seq, true, "", full, false, false, false
+					owed, whole = !whole, false
 					ended, changed = time.Time{}, time.Now()
 					sess.SendRealtimeInput(genai.LiveRealtimeInput{ActivityStart: &genai.ActivityStart{}})
 					continue
@@ -418,7 +427,8 @@ func (e *Ears) loop(ctx context.Context) {
 				// transcriber's later utterances each carried all the session's text before them (the
 				// Fire 7, 2026-11-28: "Practically nothing… | Practically nothing… Maybe tomorrow…")
 				logRaw("ears_raw_late") // the last utterance's transcripts after its final
-				seq, open, finalSent, lastSeg, base, refused, freshMode = c.seq, true, false, "", full, false, false
+				seq, open, finalSent, lastSeg, base, refused, freshMode, wrote = c.seq, true, false, "", full, false, false, false
+				owed, whole = !whole, false
 				began, carried = time.Now(), ""
 				ended, changed = time.Time{}, time.Now()
 				sess.SendRealtimeInput(genai.LiveRealtimeInput{ActivityStart: &genai.ActivityStart{}})
@@ -456,7 +466,15 @@ func (e *Ears) loop(ctx context.Context) {
 				continue
 			}
 			raw = append(raw, rawText{Ms: time.Since(began).Milliseconds(), I: t.interim, T: t.text})
-			full = t.text
+			if owed && t.text == base {
+				// the last utterance's own transcript, late (ears_raw_late, the car's Pi: 22 of 102 came after their
+				// final, none yet after the next Begin): its words, not this one's
+				owed = false
+				continue
+			}
+			owed = owed && t.interim // its late transcript comes once, as InputTranscription
+			full, wrote = t.text, true
+			whole = whole || !t.interim
 			s := seg()
 			if s == lastSeg {
 				continue
