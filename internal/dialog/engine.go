@@ -190,7 +190,14 @@ type Spotter interface {
 
 // Spotters: several spotters, the first one's keyword (openWakeWord hears a bare name warm, sherpa's
 // spotter her name before a sentence: 2026-11-26, pero, "Nina, what time is it?" 0.02 to the first).
+// A fuller one heard in the same frame wins (fuller).
 type Spotters []Spotter
+
+// fuller: a keyword that says more of the call than another: its label has more words ("HEY_NAME" over "NAME"; the
+// first spotter knows only the name, the second the greeting before it too).
+func fuller(h, than string) bool {
+	return h != "" && (than == "" || strings.Count(h, "_") > strings.Count(than, "_"))
+}
 
 func (s Spotters) Begin() {
 	for _, k := range s {
@@ -201,7 +208,7 @@ func (s Spotters) Begin() {
 func (s Spotters) Feed(pcm []byte) string {
 	hit := ""
 	for _, k := range s {
-		if h := k.Feed(pcm); hit == "" {
+		if h := k.Feed(pcm); fuller(h, hit) {
 			hit = h
 		}
 	}
@@ -211,7 +218,7 @@ func (s Spotters) Feed(pcm []byte) string {
 func (s Spotters) End() string {
 	hit := ""
 	for _, k := range s {
-		if h := k.End(); hit == "" {
+		if h := k.End(); fuller(h, hit) {
 			hit = h
 		}
 	}
@@ -293,6 +300,7 @@ type Engine struct {
 	after       string         // words that came with a bare name while she answered it: her next turn
 	bare        map[int]bool   // seq → her name alone, woken to at its end (its transcript adds only the rest)
 	lone        map[int]bool   // seq → her name alone, by its sound, while she was awake (for a transcript with no words)
+	called      map[int]string // seq → what she was called, by the spotter's keyword (calledBy), when it was her name alone
 	echoOf      map[int]string // seq → what the voice was saying when its barge-in was confirmed
 	interim     string
 	// interimAt: when the open (or last) utterance's words last came as an interim not yet final (interimSeq): her
@@ -415,7 +423,7 @@ func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string
 		Ctl:     make(chan func(*Engine), 16),
 		NarrEv:  make(chan NarrEvent, 1024),
 		tent:    map[int]bool{}, dict: map[int]int{}, missed: map[int]bool{},
-		bare: map[int]bool{}, lone: map[int]bool{}, follows: map[int]bool{},
+		bare: map[int]bool{}, lone: map[int]bool{}, called: map[int]string{}, follows: map[int]bool{},
 		echoOf:  map[int]string{},
 		outlast: map[int]bool{},
 		voiced:  map[int]time.Duration{},
@@ -628,14 +636,16 @@ func (e *Engine) onVad(ev audio.Event) {
 			time.AfterFunc(pauseAfterEnd, func() { e.Ctl <- func(e *Engine) { e.unduck(seq, "timeout") } })
 		}
 		if k := e.cfg.Spotter; k != nil && e.dict[e.seq] == 0 {
-			if hit := k.End(); e.kwsHit == "" {
-				e.spotted(hit)
-			}
+			e.spotted(k.End()) // the first hit wakes; a fuller one later only says more of what was said
 		}
 		named := e.kwsHit != "" && e.cfg.Wake == "local" && !e.tent[e.seq] && !e.follows[e.seq] &&
 			ev.Voiced <= maxBareName && (ev.Voiced >= minNameVoiced && ev.Pitched >= minNamePitched || ev.Confirmed)
 		// (the neural detector's "a voice" needs no length of counted voice: a quiet call on a phone's plain mic had
 		// 0.06-0.22 s of it with her wake word at 0.9, and woke her three times of eight: the Pixel, 2026-12-07)
+		if named {
+			e.called[e.seq] = e.calledBy(e.kwsHit)
+		}
+		delete(e.called, e.seq-20)
 		if named && e.Attn.Awake() {
 			e.lone[e.seq] = true // awake, the transcript decides; if it has no words, this does (onHeard)
 		} else if named {
@@ -685,7 +695,7 @@ func (e *Engine) onVad(ev audio.Event) {
 			// what it means, for her: after a "go to sleep" a bare "Nina" was taken for more of the
 			// goodbye ("Okay, call me when you need me" again; pero, 2026-11-26)
 			e.cutNote = e.cfg.Words.Woken
-			e.dispatch(e.nameWord(), false) // the floor is free now: her turn
+			e.dispatch(e.calledAs(e.seq), false) // the floor is free now: her turn
 		}
 	}
 }
@@ -871,7 +881,7 @@ func (e *Engine) onHeard(h live.Heard) {
 			// user, 2026-12-01). By its sound as when she is asleep, and only with no words at all
 			e.Log("name_unwritten", map[string]any{"seq": h.Seq})
 			e.cutNote = e.cfg.Words.Named
-			e.dispatch(e.nameWord(), false)
+			e.dispatch(e.calledAs(h.Seq), false)
 		}
 		return
 	}
@@ -939,7 +949,14 @@ func (e *Engine) phantomName(seq int, text string) bool {
 
 // spotted logs the spotter's keyword in the open utterance (the first).
 func (e *Engine) spotted(hit string) {
-	if hit == "" || e.kwsHit != "" {
+	if hit == "" {
+		return
+	}
+	if e.kwsHit != "" {
+		if fuller(hit, e.kwsHit) { // the same call, heard whole by the second spotter: only what she was called changes
+			e.kwsHit = hit
+			e.Log("kws_fuller", map[string]any{"seq": e.seq, "keyword": hit})
+		}
 		return
 	}
 	e.kwsHit = hit
@@ -1860,7 +1877,7 @@ func (e *Engine) lateHit() {
 		e.nameShape = false
 		e.Log("name_late", map[string]any{"seq": e.seq, "keyword": hit, "peak": peak, "after_end_ms": since.Milliseconds(), "program": e.program})
 		e.cutNote = e.cfg.Words.Woken
-		e.dispatch(e.nameWord(), false)
+		e.dispatch(e.calledBy(hit), false)
 	}
 }
 
@@ -2510,6 +2527,34 @@ func (e *Engine) bargeIn(novel []string) bool {
 		}
 	}
 	return BargeIn(rest)
+}
+
+// calledBy: what a keyword says she was called, with her name as nameWord writes it: a keyword of more words that ends
+// in one of her names keeps the words before it ("HEY_NAME": "Hey" and her name; the car, 2026-12-30: called with "Hey"
+// before her name, the chat showed the name alone); any other is her name alone.
+func (e *Engine) calledBy(hit string) string {
+	ws := strings.Split(hit, "_")
+	if len(ws) < 2 {
+		return e.nameWord()
+	}
+	if ok, _ := e.Attn.MatchWake(strings.ToLower(ws[len(ws)-1])); !ok {
+		return e.nameWord()
+	}
+	var out []string
+	for _, w := range ws[:len(ws)-1] {
+		if w = strings.ToLower(w); w != "" {
+			out = append(out, strings.ToUpper(w[:1])+w[1:])
+		}
+	}
+	return strings.Join(append(out, e.nameWord()), " ")
+}
+
+// calledAs: what she was called in utterance seq, her name alone (calledBy), or nameWord when none was kept.
+func (e *Engine) calledAs(seq int) string {
+	if c := e.called[seq]; c != "" {
+		return c
+	}
+	return e.nameWord()
 }
 
 // nameWord: her name as a bare name stands for it (the turn sent when only her name was heard, the wake as if said):
