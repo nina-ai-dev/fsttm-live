@@ -287,6 +287,12 @@ func typedEvent(e map[string]any) *panelv1.Event {
 		if read(body, x) == nil {
 			return &panelv1.Event{Kind: &panelv1.Event_Turn{Turn: x}}
 		}
+	case "stop_done":
+		// a bare stop that cut her voice, done (dialog.Config.StopDone): no turn to her mind, but the person's line as a
+		// turn's is (a view draws it and closes the bubble, and waits for no reply: none follows one that has no
+		// thinking of hers; the next words are a line of their own)
+		text, _ := body["text"].(string)
+		return &panelv1.Event{Kind: &panelv1.Event_Turn{Turn: &panelv1.Turn{Text: text}}}
 	case "said":
 		x := &panelv1.Said{}
 		if read(body, x) == nil {

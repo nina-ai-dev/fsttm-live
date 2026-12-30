@@ -1065,3 +1065,26 @@ func TestDictationIsTyped(t *testing.T) {
 		t.Errorf("a status with nothing said of it carries the key: %s", b)
 	}
 }
+
+// A bare stop done (dialog.Config.StopDone: no turn to her mind) is the person's line as a turn's is: typed as Turn with
+// its words, not a note, on the stream and in the conversation a view starting takes; no reply of hers follows it.
+// CONTROL: its why and seq are not the line.
+func TestAStopDoneIsThePersonsLine(t *testing.T) {
+	ev := typedEvent(map[string]any{"ev": "stop_done", "seq": 3, "text": "Stop.", "why": "it cut her voice"})
+	if tn := ev.GetTurn(); tn == nil || tn.GetText() != "Stop." || tn.GetNote() || tn.GetContext() != "" {
+		t.Fatalf("stop_done typed: %v", ev)
+	}
+	h, _, c := both(t, &Web{})
+	h.emit(map[string]any{"ev": "turn", "turn": 1, "text": "Nina, what is the weather tomorrow?"})
+	h.emit(map[string]any{"ev": "stop_done", "seq": 3, "text": "Stop.", "why": "it cut her voice"})
+	var conv *panelv1.Events
+	for i := 0; i < 100; i++ {
+		if conv, _ = c.GetConversation(context.Background()); len(conv.GetEvents()) == 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if e := conv.GetEvents(); len(e) != 2 || e[1].GetTurn().GetText() != "Stop." {
+		t.Fatalf("the conversation: %v", conv)
+	}
+}

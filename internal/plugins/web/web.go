@@ -146,7 +146,7 @@ var recentKinds = map[string]bool{"tool": true, "persona": true, "presence": tru
 
 // convoKinds are the conversation's events a screen starting shows again (nina-live docs/design/screens-presenter.md):
 // the turns (the person's words, typed or said, and the notes) and her replies; 120 kept.
-var convoKinds = map[string]bool{"turn": true, "reply_done": true, "explanation": true}
+var convoKinds = map[string]bool{"turn": true, "stop_done": true, "reply_done": true, "explanation": true} // stop_done: the person's line (dialog.Config.StopDone)
 
 // keep records an event for /api/conversation when it is one of the conversation's.
 func (w *Web) keep(k string, e map[string]any) {
@@ -311,7 +311,7 @@ func init() {
 }
 
 // shown are the events the panel draws (the rest stay in the log file).
-var shown = map[string]bool{"heard": true, "interim": true, "turn": true, "reply_done": true, "barge_in": true,
+var shown = map[string]bool{"heard": true, "interim": true, "turn": true, "stop_done": true, "reply_done": true, "barge_in": true,
 	"cut": true, "echo": true, "aside": true, "asleep_ignored": true, "attention": true, "note_queued": true,
 	"note_filtered": true, "tool": true, "prefs": true, "wake": true, "beckon": true, "beckon_busy": true, "sleep": true, "stop": true, "typed": true,
 	"mind_error": true, "no_reply": true, "first_audio": true, "said": true, "plugin": true, "plugin_error": true,
