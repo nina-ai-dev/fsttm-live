@@ -37,6 +37,9 @@ type Words struct {
 	// her voice reads them, and an engine's own name for it was taken for something heard (a host, 2026-12-14: her
 	// voice recorded "barge_in, surprises waiting" as what she heard).
 	CutWhy map[string]string `yaml:"cut_why"`
+	// StopCut: the person's words cut her voice (a stop word, a barge-in) and go on as a turn (dialog.stop_done on):
+	// her voice is already stopped, and words that ask only for that leave nothing to do.
+	StopCut string `yaml:"stop_cut"`
 	// Reported: the heading over what the place's systems reported since the model's last turn, told with its next
 	// turn. The default names a home; a host elsewhere (a car) says its own place's word here.
 	Reported string `yaml:"reported"`
@@ -65,6 +68,9 @@ var DefaultWords = Words{
 	CutWhy: map[string]string{"barge_in": "the person spoke over it", "reply": "your own reply came first",
 		"sleep": "you went to sleep", "stop": "the person stopped it", "newer": "a newer explanation came",
 		"error": "it could not be read aloud"},
+	// the car, 2026-12-30: "Okay, stop." went on as a turn, and her mind called a tool to stop a sound
+	StopCut: "(Your voice is already stopped: the person's words cut you off. If they ask only for that, nothing is " +
+		"left to do: use no tool, and say at most \"Okay.\")\n",
 	Reported: "HOME (reported by the home's systems since your last turn; for you, not to announce):",
 }
 
@@ -83,6 +89,7 @@ func (w Words) Or(d Words) Words {
 		StopTail: pick(w.StopTail, d.StopTail), ReadAloud: pick(w.ReadAloud, d.ReadAloud),
 		ReadCut: pick(w.ReadCut, d.ReadCut), ReadShown: pick(w.ReadShown, d.ReadShown),
 		ReadShownSay: pick(w.ReadShownSay, d.ReadShownSay), CutWhy: w.CutWhy, Reported: pick(w.Reported, d.Reported),
+		StopCut: pick(w.StopCut, d.StopCut),
 	}
 }
 

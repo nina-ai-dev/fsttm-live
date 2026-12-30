@@ -65,7 +65,7 @@ func TestABareStopThatCutHerIsDone(t *testing.T) {
 	over(r, "Stop.")
 	turned(t, "off", r, "stop")
 	// CONTROL: more words: a turn
-	for _, w := range []string{"Stop, what about the news?", "Stop the radio.", "Wait, I meant Friday.", "Hold it.", "Okay stop."} {
+	for _, w := range []string{"Stop, what about the news?", "Stop the radio.", "Wait, I meant Friday.", "Hold it."} {
 		r := overHerWith(t, stopDoneOn)
 		over(r, w)
 		turned(t, w, r, strings.Fields(strings.Trim(w, ".?"))[0][:3])
@@ -188,5 +188,93 @@ func TestAfterAStopHerNextTurnKnowsWhatWasHeard(t *testing.T) {
 	r.utter("Go on.")
 	if len(r.mind.turns) != 1 || !r.has("continue") {
 		t.Fatalf("CONTROL, \"go on\" with a program hushed: %q", r.mind.turns)
+	}
+}
+
+// THE WAYS PEOPLE SAY IT (the car, 2026-12-30: "Okay, stop." over her went on as a turn, and her mind called a tool to
+// stop a sound): a stop word with her name and the small words around it, and what only her voice does, are done as
+// "Stop." is. Each with its CONTROL: the same words and one more, outside the set, are a turn. And CONTROLs that stay
+// turns: a stop for something else, a wait with what was meant, "Okay" or "Right" with no stop word.
+func TestEverydayFormsOfAStopAreDone(t *testing.T) {
+	for _, w := range []string{"Okay, stop.", "Okay stop.", "OK, stop.", "Alright, stop.", "All right, stop.", "Stop it.",
+		"That's enough, thanks.", "That’s enough.", "Be quiet.", "No, wait.", "Oh, hold on.", "Just stop, thank you.",
+		"Well, stop now.", "Yes, okay, stop.", "Stop talking.", "Stop reading, please.", "Nina, stop speaking.", "Shut up.",
+		"Hey, quiet please.", "Right, so, stop."} {
+		r := overHerWith(t, stopDoneOn)
+		over(r, w)
+		done(t, w, r)
+		r = overHerWith(t, stopDoneOn) // CONTROL: one word more, outside the set
+		over(r, w+" Later.")
+		turned(t, "CONTROL "+w+" Later.", r, "later")
+	}
+	for _, w := range []string{"Okay.", "Right."} { // a backchannel over her, as before: no stop, no turn
+		r := overHerWith(t, stopDoneOn)
+		over(r, w)
+		if r.has("stop_done") || len(r.mind.turns) != 1 {
+			t.Errorf("CONTROL %s: stop_done %v, turns %q", w, r.has("stop_done"), r.mind.turns)
+		}
+	}
+	for _, w := range []string{"Stop the radio.", "Stop the timer.", "Stop there and tell me the rest.", "Wait, I meant Friday.",
+		"Okay, thanks.", "Stop talking about the weather.", "Shut the window.", "Is it raining?"} {
+		r := overHerWith(t, stopDoneOn)
+		over(r, w)
+		turned(t, "CONTROL "+w, r, strings.Fields(strings.Trim(w, ".?"))[0][:2])
+	}
+}
+
+// A NET FOR THE FORMS THE SET DOES NOT KNOW (other languages too): words that cut her and go on as a turn, StopDone on,
+// tell her mind her voice is already stopped and, if they ask only for that, nothing is left to do (Words.StopCut,
+// the host's to say otherwise). By the barge-in's way and the device's word. CONTROLs: off; a bare stop (done, no turn
+// at all); a program playing (the stop may be for it); she was not speaking (nothing was cut); a host's own line.
+func TestAStopThatGoesOnAsATurnTellsHerHerVoiceIsStopped(t *testing.T) {
+	stopped := func(turn string) bool { return strings.Contains(turn, "Your voice is already stopped") }
+	r := overHerWith(t, stopDoneOn)
+	over(r, "Halt, bitte.")
+	if len(r.mind.turns) != 2 || !stopped(r.mind.turns[1]) || !strings.HasPrefix(r.mind.turns[1], "(You were interrupted") ||
+		!strings.HasSuffix(r.mind.turns[1], "Halt, bitte.") {
+		t.Fatalf("words that cut her, a turn: %q", r.mind.turns)
+	}
+	r.reply("Okay.")
+	r.utter("Play some jazz.") // once: the next turn is a turn as any
+	if len(r.mind.turns) != 3 || stopped(r.mind.turns[2]) {
+		t.Fatalf("the note again on the next turn: %q", r.mind.turns)
+	}
+	r = overHerWith(t, stopDoneOn) // the device's word, the transcript more
+	r.e.onVad(audio.Event{Kind: audio.Start})
+	seq := r.e.seq
+	r.e.StopWord("Stop.")
+	r.e.onVad(audio.Event{Kind: audio.End, Voiced: 1200 * time.Millisecond, Pitched: time.Second})
+	r.e.onHeard(live.Heard{Seq: seq, Text: "Stop, what about the news?", Final: true})
+	if len(r.mind.turns) != 2 || !stopped(r.mind.turns[1]) {
+		t.Fatalf("the device's word, more words: %q", r.mind.turns)
+	}
+	// CONTROL: off, as before
+	r = overHerWith(t, Config{})
+	over(r, "Halt, bitte.")
+	if len(r.mind.turns) != 2 || stopped(r.mind.turns[1]) || !strings.HasPrefix(r.mind.turns[1], "(You were interrupted") {
+		t.Fatalf("CONTROL, off: %q", r.mind.turns)
+	}
+	// CONTROL: a program plays: the stop may be for it, no such note
+	r = overHerWith(t, stopDoneOn)
+	r.e.Program(true)
+	over(r, "Nina, stop the music.")
+	if len(r.mind.turns) != 2 || stopped(r.mind.turns[1]) {
+		t.Fatalf("CONTROL, a program playing: %q", r.mind.turns)
+	}
+	// CONTROL: she was not speaking: nothing was cut
+	r = newRig(t, stopDoneOn)
+	r.utter("Nina, what is the weather tomorrow?")
+	r.reply("Sunny.")
+	r.utter("Halt, bitte.")
+	if len(r.mind.turns) != 2 || stopped(r.mind.turns[1]) {
+		t.Fatalf("CONTROL, not speaking: %q", r.mind.turns)
+	}
+	// a host's own line
+	cfg := stopDoneOn
+	cfg.Words.StopCut = "(Stopped by the person.)\n"
+	r = overHerWith(t, cfg)
+	over(r, "Halt, bitte.")
+	if len(r.mind.turns) != 2 || stopped(r.mind.turns[1]) || !strings.Contains(r.mind.turns[1], "(Stopped by the person.)") {
+		t.Fatalf("the host's line: %q", r.mind.turns)
 	}
 }

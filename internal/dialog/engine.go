@@ -1293,19 +1293,30 @@ func (e *Engine) goOnHer() bool {
 // stopGoOn: how long after she was stopped "go on" means her reply
 const stopGoOn = 30 * time.Second
 
-// bareStop: the words are a stop or a wait and nothing else: stopWords, "wait" or "hold on", with
-// her name, "please" or "now" at most ("Stop.", "Stop now.", "Wait, please.", "Hold on."). "Stop the radio", "stop,
-// what about the news?": more.
+// bareStop: the words are a stop or a wait and nothing else: a stop (stopWords, "wait", "hold on", "shut up", or a
+// stop word with what only her voice does: "stop talking"), and around it no word but her name and bareAround's
+// ("Stop.", "Stop now.", "Wait, please.", "Hold on.", "Okay, stop.", "Stop it.", "That's enough, thanks.", "Be
+// quiet.", "No, wait."). "Stop the radio", "stop, what about the news?", "wait, I meant Friday": more. "Okay" alone
+// has no stop. The car, 2026-12-30: "Okay, stop." went on as a turn, and her mind called a tool to stop a sound.
 func (e *Engine) bareStop(text string) bool {
-	ws, stop := words(text), false
-	for i, w := range ws {
+	ws, stop := words(strings.ReplaceAll(text, "’", "'")), false
+	for i := 0; i < len(ws); i++ {
+		w, next := ws[i], ""
+		if i+1 < len(ws) {
+			next = ws[i+1]
+		}
 		switch {
+		case (w == "hold" && next == "on") || (w == "shut" && next == "up"):
+			stop = true
+			i++
 		case stopWords[w] || w == "wait":
 			stop = true
-		case w == "hold" && i+1 < len(ws) && ws[i+1] == "on":
-			stop = true
-		case w == "on" && i > 0 && ws[i-1] == "hold":
-		case w == "please" || w == "now":
+			if stopWords[w] && herDoing[next] { // "stop talking": only her voice does that
+				i++
+			}
+		case (w == "all" && next == "right") || (w == "thank" && next == "you"):
+			i++
+		case bareAround[w]:
 		default:
 			if ok, _ := e.Attn.MatchWake(w); !ok {
 				return false
@@ -1315,11 +1326,25 @@ func (e *Engine) bareStop(text string) bool {
 	return stop
 }
 
+// bareAround: the words a bare stop may have around it (bareStop): "all right" and "thank you" are taken as pairs.
+// herDoing: what a stop word stops that only her voice does.
+var (
+	bareAround = map[string]bool{"okay": true, "ok": true, "alright": true, "right": true, "so": true, "well": true,
+		"now": true, "no": true, "yes": true, "oh": true, "ah": true, "hey": true, "please": true, "just": true,
+		"thanks": true, "that's": true, "is": true, "be": true, "it": true, "that": true}
+	herDoing = map[string]bool{"talking": true, "reading": true, "speaking": true}
+)
+
 // stopDone: StopDone's case, seq's words (seq 0: the device's word alone) a bare stop that cut her voice, nothing
 // playing or hushed for the talk: done (stop_done). No turn, no tool, no word of hers: the floor free, she awake and
 // listening; the cut's note (how far she was heard) stays for her next turn. Else false: the words go on as a turn.
 func (e *Engine) stopDone(seq int, text string, cut bool) bool {
-	if !e.cfg.StopDone || !cut || e.program || e.hushProgram || !e.bareStop(text) {
+	if !e.cfg.StopDone || !cut || e.program || e.hushProgram {
+		return false
+	}
+	if !e.bareStop(text) { // a turn: her mind is told her voice is already stopped (StopCut), for forms bareStop lacks
+		delete(e.cutBy, seq)
+		e.cutNote += e.cfg.Words.StopCut
 		return false
 	}
 	delete(e.cutBy, seq)
