@@ -17,3 +17,14 @@ func New(dir, keywords string, threshold float32) (*Spotter, error) {
 func (k *Spotter) Begin()             {}
 func (k *Spotter) Feed([]byte) string { return "" }
 func (k *Spotter) End() string        { return "" }
+
+// Stops: none in this build (its host is told so by NewStops and keeps the stop words it has).
+type Stops struct {
+	Peak func(frames, dropped, heard int)
+}
+
+func NewStops(k *Spotter, file string, on func(label string)) (*Stops, error) {
+	return nil, errors.New("kws: no spotter in this build")
+}
+
+func (s *Stops) Hear([]byte) {}

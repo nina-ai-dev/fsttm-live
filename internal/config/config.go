@@ -130,6 +130,13 @@ type Config struct {
 				} `yaml:"words"`
 				Name      bool    `yaml:"name"`      // her wake word too (wake.word): the turn her name
 				Threshold float32 `yaml:"threshold"` // 0: 0.5
+				// Keywords: words heard by sherpa's spotter (wake.kws, the one her name is heard with: a stream of its
+				// own on its model), every frame while her voice plays or is paused: a file of the model's tokens, one
+				// keyword a line with its @LABEL (#threshold of its own allowed; else kws_threshold's). Say: the turn a
+				// label means ("HOLD": "Hold on, please."); one not in it, its words ("STOP": "Stop."). Empty: none, as
+				// before.
+				Keywords string            `yaml:"keywords"`
+				Say      map[string]string `yaml:"say"`
 			} `yaml:"stops"`
 		} `yaml:"wake"`
 	} `yaml:"dialog"`

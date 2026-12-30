@@ -10,14 +10,23 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 
 	sherpa "github.com/k2-fsa/sherpa-onnx-go/sherpa_onnx"
 )
 
 type Spotter struct {
+	// mu: every call into the spotter, from any of its streams (the utterances' here, a Stops' of its own). sherpa-onnx
+	// 1.13.6 says nothing of two streams of one spotter decoded at once (c-api.h: SherpaOnnxDecodeKeywordStream, and
+	// the batch decoders it has only for recognizers, SherpaOnnxDecodeMultipleOnlineStreams), so none is.
+	mu sync.Mutex
 	sp *sherpa.KeywordSpotter
 	s  *sherpa.OnlineStream
 	f  []float32
+	// in, overlaps: decodes under way, and those begun while another was (none, under mu). Go's race detector does not
+	// see this: under -race a cgo call is a synchronization point, so these count what it cannot.
+	in, overlaps atomic.Int32
 }
 
 // New loads the model in dir (encoder/decoder/joiner *.int8.onnx, tokens.txt) with the
@@ -56,6 +65,12 @@ func New(dir, keywords string, threshold float32) (*Spotter, error) {
 
 // Begin starts an utterance.
 func (k *Spotter) Begin() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.begin()
+}
+
+func (k *Spotter) begin() {
 	if k.s != nil {
 		sherpa.DeleteOnlineStream(k.s)
 	}
@@ -64,37 +79,52 @@ func (k *Spotter) Begin() {
 
 // Feed takes 16 kHz 16-bit PCM and returns a keyword's label heard in it ("" for none).
 func (k *Spotter) Feed(pcm []byte) string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	if k.s == nil {
-		k.Begin()
+		k.begin()
 	}
-	k.f = k.f[:0]
-	for i := 0; i+1 < len(pcm); i += 2 {
-		k.f = append(k.f, float32(int16(uint16(pcm[i])|uint16(pcm[i+1])<<8))/32768)
-	}
+	k.f = samples(k.f, pcm)
 	k.s.AcceptWaveform(16000, k.f)
-	return k.decode()
+	return k.decode(k.s)
+}
+
+// samples: 16-bit PCM as the spotter takes it, in f's room.
+func samples(f []float32, pcm []byte) []float32 {
+	f = f[:0]
+	for i := 0; i+1 < len(pcm); i += 2 {
+		f = append(f, float32(int16(uint16(pcm[i])|uint16(pcm[i+1])<<8))/32768)
+	}
+	return f
 }
 
 // End flushes the utterance's last frames (the model looks a little ahead) and tells a keyword
 // heard there.
 func (k *Spotter) End() string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	if k.s == nil {
 		return ""
 	}
 	k.s.AcceptWaveform(16000, make([]float32, 8000)) // 0.5 s of silence
-	hit := k.decode()
+	hit := k.decode(k.s)
 	sherpa.DeleteOnlineStream(k.s)
 	k.s = nil
 	return hit
 }
 
-func (k *Spotter) decode() string {
+// decode: what s holds, decoded; the first keyword heard (and s Reset after it, as sherpa wants). k.mu held.
+func (k *Spotter) decode(s *sherpa.OnlineStream) string {
 	hit := ""
-	for k.sp.IsReady(k.s) {
-		k.sp.Decode(k.s)
-		if r := k.sp.GetResult(k.s); r.Keyword != "" && hit == "" {
+	if k.in.Add(1) > 1 {
+		k.overlaps.Add(1)
+	}
+	defer k.in.Add(-1)
+	for k.sp.IsReady(s) {
+		k.sp.Decode(s)
+		if r := k.sp.GetResult(s); r.Keyword != "" && hit == "" {
 			hit = r.Keyword
-			k.sp.Reset(k.s)
+			k.sp.Reset(s)
 		}
 	}
 	return hit

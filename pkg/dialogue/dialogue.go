@@ -167,6 +167,9 @@ type Dialogue struct {
 	wantWord  wakeWord    // the word a persona set (SetWakeWord), for a listener made after it (under wakeMu)
 	wakeHear  atomic.Bool // wake hears the frames: its mode is in use
 	awakeNow  func() bool // whether she is awake, in place of her engine's status (tests; nil: the engine's)
+
+	kwsStops *kws.Stops   // the stop words heard by sherpa's spotter (dialog.wake.stops.keywords; nil: none)
+	sherpa   *kws.Spotter // the spotter her name is heard with (wake.kws), whose model kwsStops shares; nil: none loaded
 	// OnPrefs: told her preferences after each change of them is made (SetPrefs: her panel, her voice's "louder"); set
 	// before she runs. An application that plays her voice itself, or sets its gain, follows the sound bubble by it.
 	OnPrefs   func(config.Prefs)
@@ -239,6 +242,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	// reaches the engine only once a word is heard
 	n.stops = n.loadStops(cfg, log.Ev)
 	sp := n.prefWake(cfg, log.Ev)
+	n.kwsStops = n.loadKWSStops(cfg, log.Ev) // after her wake word: on its spotter's model
 	n.earsLocal.Store(sp != nil && cfg.Dialog.Wake.Mode == "local")
 	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor, HushedAwakeFor: cfg.Dialog.HushedAwakeFor,
 		ReplyTimeout: replyTimeout(cfg.Dialog.ReplyTimeout), Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap, DictationSilence: cfg.Dialog.DictationSilence, ReplySilence: cfg.Dialog.ReplySilence,
@@ -399,7 +403,7 @@ func (n *Dialogue) Run(ctx context.Context) error {
 	epIn := frames
 	// the wake word hears every frame, utterance or not (not while the mic is off); where the person may switch it on,
 	// the tap is there from the start, and hears while it is on (setWake)
-	tap := n.stream() != nil || n.wakeAvailable() || n.stops != nil
+	tap := n.stream() != nil || n.wakeAvailable() || n.stops != nil || n.kwsStops != nil
 	if tap {
 		epIn = make(chan audio.Frame, 64)
 		go func(out chan<- audio.Frame) {
@@ -1402,6 +1406,49 @@ func (n *Dialogue) tapFrame(pcm []byte) {
 	if n.stops != nil && hearing && n.voicing() && !(n.wakeHear.Load() && n.stopsRide.Load() && n.stream() != nil) {
 		n.stops.Hear(pcm)
 	}
+	// the spotter's stop words: every frame while her voice plays or is paused (it never waits: a frame it is behind
+	// for is dropped, counted in stops_peak)
+	if n.kwsStops != nil && hearing && n.voicing() {
+		n.kwsStops.Hear(pcm)
+	}
+}
+
+// loadKWSStops: the stop words heard by sherpa's spotter (dialog.wake.stops.keywords), on the model her name is heard
+// with; nil when none is asked for (as before), or there is no spotter, or they do not load (said: the stop words she
+// has otherwise stay hers).
+func (n *Dialogue) loadKWSStops(cfg *config.Config, ev func(string, map[string]any)) *kws.Stops {
+	st := cfg.Dialog.Wake.Stops
+	if st.Keywords == "" {
+		return nil
+	}
+	file := cfg.Expand(st.Keywords)
+	s, err := kws.NewStops(n.sherpa, file, func(label string) {
+		ev("stop_heard", map[string]any{"word": label, "engine": "kws"})
+		say := labelSay(label, st.Say)
+		n.Engine.Ctl <- func(e *dialog.Engine) { e.StopWord(say) }
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "stops: the spotter's did not load (%v): a stop over her voice is the level's and the transcript's\n", err)
+		ev("stops_error", map[string]any{"err": err.Error(), "engine": "kws"})
+		return nil
+	}
+	s.Peak = func(frames, dropped, heard int) {
+		ev("stops_peak", map[string]any{"engine": "kws", "frames": frames, "dropped": dropped, "heard": heard})
+	}
+	ev("stops_ready", map[string]any{"engine": "kws", "keywords": filepath.Base(file)})
+	return s
+}
+
+// labelSay: the turn a spotter's stop label means: the config's, else its words ("HOLD_ON": "Hold on.").
+func labelSay(label string, say map[string]string) string {
+	if s, ok := say[label]; ok {
+		return s
+	}
+	w := strings.ToLower(strings.ReplaceAll(label, "_", " "))
+	if w == "" {
+		return ""
+	}
+	return strings.ToUpper(w[:1]) + w[1:] + "."
 }
 
 // asleep: she is not awake (her engine's word). Her wake word's own classifier runs only then (the owner, 2026-12-28:
@@ -1548,6 +1595,7 @@ func (n *Dialogue) spotter(cfg *config.Config, ev func(string, map[string]any)) 
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "wake: sherpa's spotter did not load (%v): openWakeWord alone\n", err)
 			} else {
+				n.sherpa = k
 				fmt.Fprintf(os.Stderr, "wake: openWakeWord, %s (%s), threshold %.2f, listening continuously; and sherpa's spotter per utterance (threshold %.2f)\n", word, label, th, kt)
 				return dialog.Spotters{s, k}
 			}

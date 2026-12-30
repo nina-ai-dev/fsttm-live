@@ -2182,12 +2182,17 @@ func TestAStopWordOnTheDeviceEndsHerVoice(t *testing.T) {
 	if n := len(r.mind.turns); n != 2 || !strings.Contains(r.mind.turns[1], "time") {
 		t.Fatalf("the person's words lost: %q", r.mind.turns)
 	}
-	// no utterance under way (the voice detector did not open): the word at once
+	// no utterance under way (the voice detector did not open): her voice at once, the word the turn once no utterance
+	// opens to join it (stopJoin)
 	r = start()
 	r.spk.pos = [2]time.Duration{time.Second, 4 * time.Second}
 	r.e.StopWord("Stop.")
-	if r.spk.cuts != 1 || len(r.mind.turns) != 2 || !strings.HasSuffix(r.mind.turns[1], "\nStop.") {
-		t.Fatalf("no utterance: cuts %d, turns %q", r.spk.cuts, r.mind.turns)
+	if r.spk.cuts != 1 || len(r.mind.turns) != 1 {
+		t.Fatalf("no utterance: cuts %d, turns %q before the hold's end", r.spk.cuts, r.mind.turns)
+	}
+	(<-r.e.Ctl)(r.e)
+	if len(r.mind.turns) != 2 || !strings.HasSuffix(r.mind.turns[1], "\nStop.") {
+		t.Fatalf("no utterance: turns %q", r.mind.turns)
 	}
 	// CONTROL: her own "wait", just heard (late in her reply)
 	r = start()

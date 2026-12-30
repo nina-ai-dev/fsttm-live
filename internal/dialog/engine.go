@@ -306,6 +306,10 @@ type Engine struct {
 	// so even when its transcript lost the words
 	stopHeard map[int]bool
 	stopSaid  map[int]string // seq → the stop word heard on the device over her voice in that utterance (StopWord)
+	// stopHold: a stop word heard with no utterance open, its turn held for stopJoin (an utterance that opens then is
+	// the same sentence: it joins it); its echo (her words then), and the hold's generation (a timer's own)
+	stopHold, stopHoldEcho string
+	stopHoldGen            int
 
 	// the reply
 	replying bool // a turn is out to the mind and its reply not yet played
@@ -557,6 +561,7 @@ func (e *Engine) onVad(ev audio.Event) {
 			e.Log("name_before", map[string]any{"seq": e.seq, "ended_ms": time.Since(e.uttEnd).Milliseconds()})
 		}
 		e.nameShape = false
+		e.joinStop(e.seq)
 		if e.cfg.Wake == "local" && e.cfg.Spotter != nil && !e.Attn.Awake() && e.kwsHit == "" {
 			e.holding, e.held = true, [][]byte{ev.PCM}
 		} else {
@@ -609,6 +614,11 @@ func (e *Engine) onVad(ev audio.Event) {
 	case audio.Noise: // opened by WebRTC's detector, never heard as a voice (Confirm): nothing went out
 		e.Log("vad_noise", map[string]any{"dur_s": ev.Dur.Seconds(), "voiced_s": ev.Voiced.Seconds(), "pitched_s": ev.Pitched.Seconds(),
 			"forced": ev.Forced})
+		if say, ok := e.stopSaid[e.seq]; ok { // a stop word heard in it: no words will come, the word is the turn
+			delete(e.stopSaid, e.seq)
+			delete(e.echoOf, e.seq)
+			e.dispatch(say, false)
+		}
 	case audio.End:
 		if !e.open {
 			return
@@ -815,6 +825,7 @@ func (e *Engine) onHeard(h live.Heard) {
 			return
 		}
 	}
+	lead := "" // a stop word the transcript's new words lack: theirs too, before them (one turn, all its words)
 	if say, ok := e.stopSaid[h.Seq]; ok {
 		// a stop word heard over her on the device (StopWord): the transcript's words if they are new, else the word
 		delete(e.stopSaid, h.Seq)
@@ -822,6 +833,8 @@ func (e *Engine) onHeard(h live.Heard) {
 			delete(e.echoOf, h.Seq)
 			e.Log("stop_word_turn", map[string]any{"seq": h.Seq, "heard": text, "say": say})
 			text = say
+		} else {
+			lead = say
 		}
 	}
 	if said, ok := e.echoOf[h.Seq]; ok {
@@ -837,6 +850,10 @@ func (e *Engine) onHeard(h live.Heard) {
 		}
 		text = StripEcho(text, said)
 		e.Log("echo_stripped", map[string]any{"seq": h.Seq, "heard": h.Text, "kept": text})
+	}
+	if lead != "" && !hasAll(words(text), words(lead)) {
+		text = lead + " " + text
+		e.Log("stop_word_lead", map[string]any{"seq": h.Seq, "say": lead})
 	}
 	if strings.TrimSpace(text) == "" {
 		// the transcriber refused what was said to her (awake, or her name in it): she asks for it
@@ -982,6 +999,11 @@ const (
 
 // bargeGrace: no pause this long after her reply's first audio (her echo while the canceller adapts)
 const bargeGrace = 700 * time.Millisecond
+
+// stopJoin: how long a stop word heard with no utterance open waits for one to open (StopWord): the device's spotter
+// hears "Wait" from her microphone's stream, and the endpointer may open only on the words after it, once her voice is
+// cut ("Wait, what about the news?": one turn, not "Wait." and a second one)
+const stopJoin = time.Second
 
 const maxBareName = 800 * time.Millisecond // names alone: 0.34-0.56 s; "Nina, what time is it?" from Paradee 1.0 s
 
@@ -1182,13 +1204,41 @@ func (e *Engine) StopWord(say string) {
 		e.spk.Cut()
 	}
 	switch {
-	case !pending:
-		e.dispatch(say, false)
+	case !pending: // cut now; the turn once it is clear no utterance of the same sentence opens (joinStop)
+		e.stopHoldGen++
+		e.stopHold, e.stopHoldEcho = say, e.said.String()+" "+e.prevSaid
+		gen := e.stopHoldGen
+		time.AfterFunc(stopJoin, func() { e.Ctl <- func(e *Engine) { e.stopUnheld(gen) } })
 	case e.open:
 		_ = e.Turn.UserAction('G')
 	default:
 		_ = e.Turn.UserAction('R')
 	}
+}
+
+// joinStop: an utterance seq opened while a stop word's turn is held (StopWord): the word is that utterance's, as if
+// heard in it; its final makes the one turn.
+func (e *Engine) joinStop(seq int) {
+	if e.stopHold == "" {
+		return
+	}
+	if e.stopSaid == nil {
+		e.stopSaid = map[int]string{}
+	}
+	e.stopSaid[seq], e.echoOf[seq] = e.stopHold, e.stopHoldEcho
+	delete(e.tent, seq)
+	e.Log("stop_word_joins", map[string]any{"seq": seq, "say": e.stopHold})
+	e.stopHold, e.stopHoldEcho = "", ""
+}
+
+// stopUnheld: a held stop word's time is up with no utterance joining it: the word alone is the turn.
+func (e *Engine) stopUnheld(gen int) {
+	if gen != e.stopHoldGen || e.stopHold == "" {
+		return
+	}
+	say := e.stopHold
+	e.stopHold, e.stopHoldEcho = "", ""
+	e.dispatch(say, false)
 }
 
 // hasAll: every word of want is in have.
