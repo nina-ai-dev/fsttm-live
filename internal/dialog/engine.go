@@ -174,6 +174,12 @@ type Config struct {
 	// needs no new one: a session's setup took 0.5 s, now and then 5.4 s); 0: closed at once.
 	// Only text turns go over it: nothing of the room.
 	MindLinger time.Duration
+	// StopDone: a bare stop ("Stop.", "Wait.", "Hold on", with her name, "please" or "now" at most) that cut her voice,
+	// a reply or a narration, with nothing playing or hushed for the talk, has done what it was for: it is the panel's
+	// stop button by voice (Stop): no turn to her mind, no tool, no word from her; she stays awake and listens. The
+	// next turn tells her mind how far she was heard, after the button too. Off: the word is her turn, as before
+	// (a persona whose charter answers a stop with "Okay.").
+	StopDone bool
 	// Names: the names that wake her, the first the bare name's (SetNames at the start). Empty: attention's defaults
 	// and bareName, as before.
 	Names []string
@@ -318,6 +324,9 @@ type Engine struct {
 	// the same sentence: it joins it); its echo (her words then), and the hold's generation (a timer's own)
 	stopHold, stopHoldEcho string
 	stopHoldGen            int
+	cutBy                  map[int]bool // seq → its voice cut hers (a barge-in, a stop word, her narration's cut): StopDone
+	hushProgram            bool         // program audio played when this talk hushed (StopDone: then the stop is for it)
+	stoppedAt              time.Time    // StopDone: her voice stopped by the person (a bare stop, the button)
 
 	// the reply
 	replying bool // a turn is out to the mind and its reply not yet played
@@ -423,7 +432,7 @@ func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string
 		Ctl:     make(chan func(*Engine), 16),
 		NarrEv:  make(chan NarrEvent, 1024),
 		tent:    map[int]bool{}, dict: map[int]int{}, missed: map[int]bool{},
-		bare: map[int]bool{}, lone: map[int]bool{}, called: map[int]string{}, follows: map[int]bool{},
+		bare: map[int]bool{}, lone: map[int]bool{}, cutBy: map[int]bool{}, called: map[int]string{}, follows: map[int]bool{},
 		echoOf:  map[int]string{},
 		outlast: map[int]bool{},
 		voiced:  map[int]time.Duration{},
@@ -538,6 +547,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		if e.narrStop != nil { // the person speaks: her explanation's reading stops at once (what it heard of her: an echo)
 			e.echoOf[e.seq] = e.narrText
 			e.cutNarration("barge_in")
+			e.cutBy[e.seq] = true
 		}
 		e.open, e.uttT, e.interim = true, time.Now(), ""
 		if e.replying {
@@ -625,7 +635,9 @@ func (e *Engine) onVad(ev audio.Event) {
 		if say, ok := e.stopSaid[e.seq]; ok { // a stop word heard in it: no words will come, the word is the turn
 			delete(e.stopSaid, e.seq)
 			delete(e.echoOf, e.seq)
-			e.dispatch(say, false)
+			if !e.stopDone(e.seq, say, e.cutBy[e.seq]) {
+				e.dispatch(say, false)
+			}
 		}
 	case audio.End:
 		if !e.open {
@@ -682,6 +694,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		delete(e.spotV, e.seq-20)
 		delete(e.lone, e.seq-20)
 		delete(e.follows, e.seq-20)
+		delete(e.cutBy, e.seq-20)
 		if e.tent[e.seq] && !e.replying && e.cfg.Outlast > 0 && e.lastSpoke.After(e.uttT) &&
 			time.Since(e.lastSpoke) >= e.cfg.Outlast {
 			e.outlast[e.seq] = true
@@ -749,7 +762,9 @@ func (e *Engine) onHeard(h live.Heard) {
 			if e.duckSeq == 0 {
 				if rest := StripEcho(h.Text, said); rest != "" {
 					e.Log("late_barge", map[string]any{"seq": h.Seq, "heard": h.Text, "kept": rest})
-					e.dispatch(rest, false)
+					if !e.stopDone(h.Seq, rest, e.cutBy[h.Seq]) {
+						e.dispatch(rest, false)
+					}
 				}
 			}
 		}
@@ -899,6 +914,9 @@ func (e *Engine) onHeard(h live.Heard) {
 		e.Attn.OnUtterance(strings.ToLower(e.nameWord()) + " " + text)
 		e.awakeChanged()
 		e.sendWords(text, true)
+		return
+	}
+	if e.stopDone(h.Seq, text, e.cutBy[h.Seq]) {
 		return
 	}
 	e.heardSeq = h.Seq // the utterance's number for what dispatch logs (her screens drop its bubble when ignored)
@@ -1126,6 +1144,9 @@ func (e *Engine) takeBarge(seq int, text string, novel []string) {
 	delete(e.tent, seq)
 	e.echoOf[seq] = e.said.String() + " " + e.prevSaid
 	e.Log("barge_in", map[string]any{"seq": seq, "heard": text, "novel": novel, "replying": e.replying})
+	if e.replying || e.duckSeq != 0 {
+		e.cutBy[seq] = true
+	}
 	if e.replying {
 		e.cut()
 	} else if e.duckSeq != 0 { // her reply's turn over, its voice still paused here: the person's words, not it, go on
@@ -1213,6 +1234,7 @@ func (e *Engine) StopWord(say string) {
 			e.stopSaid = map[int]string{}
 		}
 		e.stopSaid[seq] = say
+		e.cutBy[seq] = true
 	}
 	if e.replying {
 		e.cut()
@@ -1243,6 +1265,7 @@ func (e *Engine) joinStop(seq int) {
 		e.stopSaid = map[int]string{}
 	}
 	e.stopSaid[seq], e.echoOf[seq] = e.stopHold, e.stopHoldEcho
+	e.cutBy[seq] = true // the held word cut her (StopWord)
 	delete(e.tent, seq)
 	e.Log("stop_word_joins", map[string]any{"seq": seq, "say": e.stopHold})
 	e.stopHold, e.stopHoldEcho = "", ""
@@ -1255,7 +1278,59 @@ func (e *Engine) stopUnheld(gen int) {
 	}
 	say := e.stopHold
 	e.stopHold, e.stopHoldEcho = "", ""
+	if e.stopDone(0, say, true) { // the word cut her (StopWord): no utterance, the device's word alone
+		return
+	}
 	e.dispatch(say, false)
+}
+
+// goOnHer: StopDone, her voice stopped by the person just now (stopGoOn) with no program audio playing or hushed: "go
+// on" is for her reply, a turn, not for what was playing (there was none: continueCall would put her to sleep).
+func (e *Engine) goOnHer() bool {
+	return e.cfg.StopDone && !e.stoppedAt.IsZero() && time.Since(e.stoppedAt) < stopGoOn && !e.program && !e.hushProgram
+}
+
+// stopGoOn: how long after she was stopped "go on" means her reply
+const stopGoOn = 30 * time.Second
+
+// bareStop: the words are a stop or a wait and nothing else: stopWords, "wait" or "hold on", with
+// her name, "please" or "now" at most ("Stop.", "Stop now.", "Wait, please.", "Hold on."). "Stop the radio", "stop,
+// what about the news?": more.
+func (e *Engine) bareStop(text string) bool {
+	ws, stop := words(text), false
+	for i, w := range ws {
+		switch {
+		case stopWords[w] || w == "wait":
+			stop = true
+		case w == "hold" && i+1 < len(ws) && ws[i+1] == "on":
+			stop = true
+		case w == "on" && i > 0 && ws[i-1] == "hold":
+		case w == "please" || w == "now":
+		default:
+			if ok, _ := e.Attn.MatchWake(w); !ok {
+				return false
+			}
+		}
+	}
+	return stop
+}
+
+// stopDone: StopDone's case, seq's words (seq 0: the device's word alone) a bare stop that cut her voice, nothing
+// playing or hushed for the talk: done (stop_done). No turn, no tool, no word of hers: the floor free, she awake and
+// listening; the cut's note (how far she was heard) stays for her next turn. Else false: the words go on as a turn.
+func (e *Engine) stopDone(seq int, text string, cut bool) bool {
+	if !e.cfg.StopDone || !cut || e.program || e.hushProgram || !e.bareStop(text) {
+		return false
+	}
+	delete(e.cutBy, seq)
+	e.stoppedAt = time.Now()
+	e.Log("stop_done", map[string]any{"seq": seq, "text": text, "why": "it cut her voice: the stop button by voice"})
+	if (!e.open || seq == e.seq) && (e.Turn.State == fsm.User || e.Turn.State == fsm.BothS) { // no other utterance open
+		_ = e.Turn.UserAction('R')
+	}
+	e.Attn.Touch()
+	e.awakeChanged()
+	return true
 }
 
 // hasAll: every word of want is in have.
@@ -1364,7 +1439,7 @@ func (e *Engine) dispatch(text string, typed bool) {
 	} else {
 		e.Attn.OnUtterance(text)
 	}
-	if !typed && e.continueCall(text) { // "continue playing": she goes to sleep and what was playing goes on (it plays only
+	if !typed && e.continueCall(text) && !e.goOnHer() { // "continue playing": she goes to sleep and what was playing goes on (it plays only
 		// while she sleeps: awake, she would take its words for the person's), no turn for it
 		e.mind.Context(e.cfg.Words.Continued)
 		if !e.replying {
@@ -2106,7 +2181,11 @@ func (e *Engine) Stop() {
 		return
 	}
 	e.cut()
-	e.cutNote = "" // stopped on purpose: nothing to explain to her
+	if !e.cfg.StopDone {
+		e.cutNote = "" // stopped on purpose: nothing to explain to her
+	} else { // her next turn tells her how far she was heard ("Go on." makes sense)
+		e.stoppedAt = time.Now()
+	}
 	_ = e.Turn.UserAction('R')
 	e.Log("stop", nil)
 }
@@ -2354,7 +2433,7 @@ func (e *Engine) Hush(why string) {
 	if e.hushed {
 		return
 	}
-	e.hushed, e.hushT, e.hushAwake = true, time.Now(), e.Attn.Peek()
+	e.hushed, e.hushT, e.hushAwake, e.hushProgram = true, time.Now(), e.Attn.Peek(), e.program
 	e.Log("hush", map[string]any{"why": why})
 	if e.hush != nil {
 		e.hush(true, why)
@@ -2367,7 +2446,7 @@ func (e *Engine) Continue(why string) {
 	if !e.hushed {
 		return
 	}
-	e.hushed, e.hushAwake = false, false
+	e.hushed, e.hushAwake, e.hushProgram = false, false, false
 	e.Log("continue", map[string]any{"why": why})
 	if e.hush != nil {
 		e.hush(false, why)

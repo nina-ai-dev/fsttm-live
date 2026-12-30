@@ -255,7 +255,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 			return ""
 		},
 		Wake: cfg.Dialog.Wake.Mode, Spotter: sp, MindLinger: linger(cfg.Dialog.MindLinger),
-		Names: cfg.Dialog.Names, Words: cfg.Dialog.Words}, n.Ears, n.Mind, spk, nil, log.Ev)
+		Names: cfg.Dialog.Names, Words: cfg.Dialog.Words, StopDone: cfg.Dialog.StopDone}, n.Ears, n.Mind, spk, nil, log.Ev)
 	if t := localVoice(cfg.Prefs); t != nil {
 		n.Engine.SetLocal(t)
 	}

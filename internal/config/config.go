@@ -96,6 +96,9 @@ type Config struct {
 		// with nothing new and nothing left to hear (0: 8s; negative: never)
 		ReplySilence time.Duration `yaml:"reply_silence"`
 		MindLinger   time.Duration `yaml:"mind_linger"` // asleep, her session stays open this long (0: 10 min; a wake soon after needs no new one)
+		// StopDone: a bare stop word that cut her voice is the stop button by voice: no turn, nothing said
+		// (dialog.Config.StopDone; off: the word is her turn, as a persona that answers "Okay." wants)
+		StopDone bool `yaml:"stop_done"`
 		// Names: the names that wake the voice (each, and with hey, hi, hello before it), the first the one a bare name
 		// is taken to have said, and the transcriber's name hints (models.name_hints). Empty: the defaults of before
 		// (fsttm-live-generic phase A; a host states its own).
