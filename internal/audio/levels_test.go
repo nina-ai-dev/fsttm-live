@@ -120,6 +120,55 @@ func TestLevelsMarginBetweenUtterances(t *testing.T) {
 	}
 }
 
+// One pair: a reader never sees a floor of one Set with the margin of another (under -race, Set in a loop).
+func TestLevelsOnePair(t *testing.T) {
+	lv := NewLevels(-1, 1)
+	stop := make(chan struct{})
+	go func() {
+		for k := 1.0; ; k++ {
+			select {
+			case <-stop:
+				return
+			default:
+				lv.Set(-k, k)
+			}
+		}
+	}()
+	for i := 0; i < 200000; i++ {
+		if f, m := lv.Get(); f != -m {
+			close(stop)
+			t.Fatalf("a mixed pair: floor %v, margin %v", f, m)
+		}
+	}
+	close(stop)
+}
+
+// No reference: a margin set later is not taken, the floor is; barge-in stays by level (BargeLevel).
+func TestLevelsNoReferenceKeepsBargeByLevel(t *testing.T) {
+	lv := NewLevels(-60, 0)
+	lv.NoMargin()
+	lv.Set(-43, 0.5)
+	if f, m := lv.Get(); f != -43 || m != 0 {
+		t.Fatalf("no reference: floor %v, margin %v; want -43, 0", f, m)
+	}
+	ep := &Endpointer{Mode: 0, On: 6, Hang: 700 * time.Millisecond, PreRoll: 500 * time.Millisecond, MaxUtt: 30 * time.Second, MinLevel: -60, BargeLevel: -30, Levels: lv}
+	person := func(i int) Frame { // a loud voice and no reference at all
+		if i >= 250 && i < 325 {
+			return Frame{PCM: buzz(i)}
+		}
+		return Frame{PCM: make([]byte, frameByte)}
+	}
+	var barge int
+	for _, e := range runLevels(t, ep, 450, person, nil) {
+		if e.Kind == Barge {
+			barge++
+		}
+	}
+	if barge != 1 {
+		t.Fatalf("no reference, margin 0.5 set: %d barge-ins by level, want 1", barge)
+	}
+}
+
 // Nobody sets them: the same events as without Levels (Nina Live, every host that never calls SetLevels).
 func TestLevelsUnsetChangeNothing(t *testing.T) {
 	frame := func(i int) Frame { // voices, loud and quiet, some near the reference

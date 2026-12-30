@@ -374,9 +374,10 @@ func (n *Dialogue) Run(ctx context.Context) error {
 	}()
 	defer n.capt.Stop()
 	margin := a.Barge
+	noRef := false
 	switch {
 	case a.Ref < 0 || margin < 0: // no reference: no telling her echo from a voice by level
-		margin = 0
+		margin, noRef = 0, true
 	case margin == 0:
 		margin = 12 // scripts/calib: her echo ~22 dB under the reference, a person ~3 dB
 	}
@@ -389,6 +390,9 @@ func (n *Dialogue) Run(ctx context.Context) error {
 	n.mu.Lock() // the host's, if it set them before the microphone opened; else the config's, for SetLevels to change
 	if n.levels == nil {
 		n.levels = audio.NewLevels(a.MinLevel, margin)
+	}
+	if noRef { // a margin the host sets later is not taken here: barge-in stays by level (barge_level)
+		n.levels.NoMargin()
 	}
 	ep.Levels = n.levels
 	n.mu.Unlock()

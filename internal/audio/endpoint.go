@@ -43,8 +43,14 @@ type Event struct {
 // Levels: the floor (MinLevel) and the barge-in margin (BargeMargin), changed while the endpointer runs (Set), as the
 // host learns how its microphone is set (an array's own gain on or off moves her echo by 12 dB). The
 // endpointer takes them between utterances only: one that is open, and a barge in it, keeps what it opened with.
-// Atomic: Set from any goroutine, read per frame, nothing allocated.
-type Levels struct{ floor, margin atomic.Uint64 }
+// One pair, swapped whole: Set from any goroutine (it allocates), read per frame (it does not), never a new floor with
+// an old margin. NoMargin: where there is no reference, a margin set later is not taken (the floor is).
+type Levels struct {
+	pair     atomic.Pointer[levelPair]
+	noMargin atomic.Bool
+}
+
+type levelPair struct{ floor, margin float64 }
 
 func NewLevels(floor, margin float64) *Levels {
 	l := &Levels{}
@@ -52,13 +58,17 @@ func NewLevels(floor, margin float64) *Levels {
 	return l
 }
 
-func (l *Levels) Set(floor, margin float64) {
-	l.floor.Store(math.Float64bits(floor))
-	l.margin.Store(math.Float64bits(margin))
-}
+func (l *Levels) Set(floor, margin float64) { l.pair.Store(&levelPair{floor, margin}) }
+
+// NoMargin: no reference to tell her echo by (its way off): from now on Get's margin is 0, whatever is Set.
+func (l *Levels) NoMargin() { l.noMargin.Store(true) }
 
 func (l *Levels) Get() (floor, margin float64) {
-	return math.Float64frombits(l.floor.Load()), math.Float64frombits(l.margin.Load())
+	p := l.pair.Load()
+	if l.noMargin.Load() {
+		return p.floor, 0
+	}
+	return p.floor, p.margin
 }
 
 type Endpointer struct {
