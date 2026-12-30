@@ -132,6 +132,7 @@ type Dialogue struct {
 	Mind   MindSession
 	Ears   *live.Ears
 	spk    *audio.Speaker
+	levels *audio.Levels // the floor and barge-in margin, as the host sets them while she runs (SetLevels)
 
 	mu    sync.Mutex
 	prefs config.Prefs
@@ -385,6 +386,12 @@ func (n *Dialogue) Run(ctx context.Context) error {
 	}
 	ep := &audio.Endpointer{Mode: a.VADMode, On: 6, Hang: a.Hang, PreRoll: pre, BargeMargin: margin, MinLevel: a.MinLevel, BargeLevel: a.BargeLevel,
 		MaxUtt: a.MaxUtt, Muted: func() bool { return n.deaf() }}
+	n.mu.Lock() // the host's, if it set them before the microphone opened; else the config's, for SetLevels to change
+	if n.levels == nil {
+		n.levels = audio.NewLevels(a.MinLevel, margin)
+	}
+	ep.Levels = n.levels
+	n.mu.Unlock()
 	epIn := frames
 	// the wake word hears every frame, utterance or not (not while the mic is off); where the person may switch it on,
 	// the tap is there from the start, and hears while it is on (setWake)
@@ -895,6 +902,19 @@ func (n *Dialogue) Context(key, line string) { n.Mind.ContextKey(key, line) }
 
 // SetGain sets her voice's loudness (1: as recorded), e.g. from the person's distance.
 func (n *Dialogue) SetGain(g float64) { n.spk.SetGain(g) }
+
+// SetLevels: the floor (dBFS; 0 off) and the barge-in margin (dB of the reference, where there is one; 0 none) from
+// the next utterance on, as the host knows its microphone now (an array's own processing set or not). Called before Run, they
+// are the first utterance's too; never called, the config's stay, as ever. Safe from any goroutine.
+func (n *Dialogue) SetLevels(floor, margin float64) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.levels == nil {
+		n.levels = audio.NewLevels(floor, margin)
+		return
+	}
+	n.levels.Set(floor, margin)
+}
 
 // SetReach is the person's distance in metres (the radar): with a calibrated level (audio.level)
 // her voice is aimed at them, within the bubble (prefs.bubble).

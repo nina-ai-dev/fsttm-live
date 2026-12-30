@@ -2,6 +2,7 @@ package audio
 
 import (
 	"math"
+	"sync/atomic"
 	"time"
 
 	webrtcvad "github.com/maxhawkins/go-webrtcvad"
@@ -39,6 +40,27 @@ type Event struct {
 	ConfirmAt time.Duration
 }
 
+// Levels: the floor (MinLevel) and the barge-in margin (BargeMargin), changed while the endpointer runs (Set), as the
+// host learns how its microphone is set (an array's own gain on or off moves her echo by 12 dB). The
+// endpointer takes them between utterances only: one that is open, and a barge in it, keeps what it opened with.
+// Atomic: Set from any goroutine, read per frame, nothing allocated.
+type Levels struct{ floor, margin atomic.Uint64 }
+
+func NewLevels(floor, margin float64) *Levels {
+	l := &Levels{}
+	l.Set(floor, margin)
+	return l
+}
+
+func (l *Levels) Set(floor, margin float64) {
+	l.floor.Store(math.Float64bits(floor))
+	l.margin.Store(math.Float64bits(margin))
+}
+
+func (l *Levels) Get() (floor, margin float64) {
+	return math.Float64frombits(l.floor.Load()), math.Float64frombits(l.margin.Load())
+}
+
 type Endpointer struct {
 	Mode    int           // WebRTC aggressiveness 0..3
 	On      int           // voiced frames out of the last 10 that start an utterance
@@ -60,6 +82,9 @@ type Endpointer struct {
 	// her voice -88 dBFS median, -69 at its loudest, after PipeWire's canceller; the person -39).
 	// 0: off. Evidence and events as BargeMargin's (8 of 15 frames).
 	BargeLevel float64
+	// Levels: where MinLevel and BargeMargin may change while it runs (nil: they stay as given). Taken between
+	// utterances only.
+	Levels *Levels
 	// Confirm: a second detector fed every frame (a neural one, internal/vad: Silero or TEN), true while it hears a
 	// voice. An utterance WebRTC's detector opens is held (no Start, nothing sent) until Confirm hears a voice in it,
 	// then started with all its audio from the pre-roll on; one that ends unheard is Noise (the user, 2026-11-30:
@@ -161,6 +186,7 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 	hangF := int(p.Hang / (20 * time.Millisecond))
 	maxF := int(p.MaxUtt / (20 * time.Millisecond))
 	silence := make([]byte, frameByte)
+	minLevel, margin := p.MinLevel, p.BargeMargin
 	end := func(forced bool) {
 		if pending { // never heard as a voice: nothing of it went out
 			out <- Event{Kind: Noise, Dur: time.Duration(frames) * 20 * time.Millisecond,
@@ -191,7 +217,10 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 			pcm = silence
 		}
 		voiced, _ := vad.Process(Rate, pcm)
-		if voiced && p.MinLevel < 0 && dbfs(RMS(pcm)) < p.MinLevel {
+		if p.Levels != nil && !active {
+			minLevel, margin = p.Levels.Get()
+		}
+		if voiced && minLevel < 0 && dbfs(RMS(pcm)) < minLevel {
 			voiced = false
 		}
 		pitched := pitch.Frame(pcm)                 // always: its window spans frames
@@ -200,8 +229,8 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 		if len(hist) > 10 {
 			hist = hist[1:]
 		}
-		over := p.BargeMargin > 0 && bg.frame(p.BargeMargin, voiced, pcm, f.Ref)
-		if p.BargeLevel < 0 && p.BargeMargin <= 0 {
+		over := margin > 0 && bg.frame(margin, voiced, pcm, f.Ref)
+		if p.BargeLevel < 0 && margin <= 0 {
 			over = bg.level(p.BargeLevel, voiced, pcm)
 		}
 		if !active {
