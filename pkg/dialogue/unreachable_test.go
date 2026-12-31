@@ -3,7 +3,9 @@ package dialogue
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"testing"
 	"time"
 
@@ -94,4 +96,72 @@ func TestHerStatusSaysWhyTheHostKeepsHerDeaf(t *testing.T) {
 	if s := n.Status(); s.Deaf != "" {
 		t.Fatalf("taken back, and her status says %q", s.Deaf)
 	}
+}
+
+// WHY, AS A WORD A SCREEN CAN ACT ON (plugin.Status.UnreachableWhy; revisor, 31 December 2026: a car with no internet
+// said "can't answer yet", as before its key is placed): "network" only for the network's failure before a connection
+// stood (a name not found, an address not dialled, a timeout while dialling), typed or in words; a refused key, a
+// quota or a certificate not valid yet (a wrong clock) is "", never "no internet".
+func TestWhyHerMindCannotBeReached(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{&net.DNSError{Err: "no such host", Name: "voice.example"}, "network"},
+		{&net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connect: network is unreachable")}, "network"},
+		{fmt.Errorf("her voice: %w", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("i/o timeout")}), "network"},
+		{errors.New("failed to WebSocket dial: dial tcp: lookup voice.example: Temporary failure in name resolution"), "network"},
+		{errors.New("dial tcp 192.0.2.10:443: i/o timeout"), "network"},
+		{errors.New("dial tcp 192.0.2.10:443: connect: no route to host"), "network"},
+		{errors.New("lookup voice.example on 192.0.2.53:53: server misbehaving"), "network"},
+		// not the network's
+		{errors.New("tls: failed to verify certificate: x509: certificate has expired or is not yet valid"), ""},
+		{errors.New("failed to WebSocket dial: dial tcp 192.0.2.10:443: x509: certificate is not yet valid"), ""},
+		{errors.New("API key not valid. Please pass a valid API key."), ""},
+		{errors.New("429: quota exceeded"), ""},
+		{&net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset by peer")}, ""}, // a connection that stood
+		{nil, ""},
+	} {
+		if got := reachWhy(c.err); got != c.want {
+			t.Errorf("%v: %q, want %q", c.err, got, c.want)
+		}
+	}
+}
+
+// Her status says why with her words, the host's "key" first, and it is over by itself the moment her voice's session
+// is open. A host's word that is not "key" is not taken: the dialogue reads the failure. CONTROL: nothing failed: "".
+func TestHerStatusSaysWhyAndItClearsByItself(t *testing.T) {
+	m := reach{on: make(chan bool)}
+	e := dialog.New(dialog.Config{}, nil, m, nil, nil, func(string, map[string]any) {})
+	n := &Dialogue{Engine: e, spk: audio.NewSpeaker("", 24000)}
+	n.Ev = evlog.New(io.Discard)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go e.Run(ctx)
+	if s := n.Status(); s.UnreachableWhy != "" {
+		t.Fatalf("CONTROL: nothing failed: %q", s.UnreachableWhy)
+	}
+	n.cannotReach(errors.New("dial tcp: lookup voice.example: no such host"))
+	if s := n.Status(); s.UnreachableWhy != "network" || s.Unreachable == "" {
+		t.Fatalf("no network: %q, %q", s.UnreachableWhy, s.Unreachable)
+	}
+	n.UnreachableWhy = func(error) string { return " key " }
+	n.cannotReach(errors.New("dial tcp: lookup voice.example: no such host"))
+	if s := n.Status(); s.UnreachableWhy != "key" {
+		t.Fatalf("the host knows there is no key: %q", s.UnreachableWhy)
+	}
+	n.UnreachableWhy = func(error) string { return "elsewhere" }
+	n.cannotReach(errors.New("x509: certificate is not yet valid"))
+	if s := n.Status(); s.UnreachableWhy != "" {
+		t.Fatalf("a host's word that is not known, and no network failure: %q", s.UnreachableWhy)
+	}
+	n.cannotReach(errors.New("dial tcp 192.0.2.10:443: i/o timeout"))
+	close(m.on) // her voice's session opens
+	for until := time.Now().Add(3 * time.Second); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+		if s := n.Status(); s.UnreachableWhy == "" && s.Unreachable == "" {
+			return
+		}
+	}
+	s := n.Status()
+	t.Fatalf("her session open again, and her status still says %q, %q", s.UnreachableWhy, s.Unreachable)
 }

@@ -40,6 +40,12 @@ type Status struct {
 	// shows her microphone and voice as off whatever the preferences are (a person met "say her name" on a machine
 	// with no key and asked what was broken: 2026-12-24).
 	Unreachable string `json:"unreachable,omitempty"`
+	// UnreachableWhy: why, as a word a screen can act on (say "no internet", not "no key yet"): "key" (none placed
+	// yet, as the host knows), "network" (no answer from the network before a connection stood: its name not found,
+	// its address not dialled, a timeout while dialling); "" for anything else (a key refused, a quota, a certificate
+	// not yet valid on a wrong clock) and while nothing failed. Over with Unreachable. A screen reads a word it does
+	// not know as "".
+	UnreachableWhy string `json:"unreachable_why,omitempty"`
 	// Dictating: what is heard is text for a field of a screen, not a word to her (the action "dictate"; the events
 	// "dictated" and "dictation"). A screen shows its microphone as the field's while it stands.
 	Dictating bool `json:"dictating,omitempty"`

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -110,7 +111,7 @@ func NewEvents(w ...io.Writer) *Events { return evlog.New(w...) }
 type Dialogue struct {
 	kinds       kinds                        // the host's declared event kinds (kinds.go)
 	panel       atomic.Pointer[http.Handler] // the web plugin's routes, once it started (SetPanel, PanelCall)
-	unreachable atomic.Pointer[string]       // her words while her mind cannot be reached (cannotReach); nil: nothing failed
+	unreachable atomic.Pointer[reachFail]    // her words and why while her mind cannot be reached (cannotReach); nil: nothing failed
 	deafWhy     atomic.Pointer[string]       // the host's words for why she does not hear (Deaf); nil: it says nothing
 	// SavePrefs keeps a preferences change (default: written back to the config file)
 	SavePrefs func(Prefs) error
@@ -122,6 +123,9 @@ type Dialogue struct {
 	// Unreachable: her words when her mind cannot be reached, from what the application knows (no key yet, and
 	// where her setup asks for it); nil or "": her default sentence. Shown when there is no voice to say them.
 	Unreachable func(err error) string
+	// UnreachableWhy: why, as the application knows it ("key": none placed yet); nil, "" or another word: the
+	// dialogue's own reading of the failure ("network" or "": reachWhy)
+	UnreachableWhy func(err error) string
 	// Asking: a question of hers is open, from the application's card and hold book (nil: none): awake, she keeps
 	// attending until it is answered or lapses (dialog.Config.Asking).
 	Asking func() bool
@@ -551,15 +555,15 @@ func (n *Dialogue) Status() plugin.Status {
 	case n.wakeOn.Load() || n.earsLocal.Load():
 		ears = "local"
 	}
-	unreachable := ""
+	unreachable, why := "", ""
 	if s.Mind { // her voice's session is open: whatever failed before is over
 		n.unreachable.Store(nil)
-	} else if w := n.unreachable.Load(); w != nil {
-		unreachable = *w
+	} else if f := n.unreachable.Load(); f != nil {
+		unreachable, why = f.words, f.why
 	}
 	return plugin.Status{Floor: s.Floor, Awake: s.Awake, Hearing: s.Hearing, Replying: s.Replying,
 		Speaking: s.Speaking, Mind: s.Mind, Pending: s.Pending, Heeding: s.Heeding, Ears: ears, Aside: n.aside.Load(),
-		Unreachable: unreachable, Dictating: s.Dictating, HeardNone: s.HeardNone, Deaf: n.deafWords()}
+		Unreachable: unreachable, UnreachableWhy: why, Dictating: s.Dictating, HeardNone: s.HeardNone, Deaf: n.deafWords()}
 }
 
 // Deaf: the host says why she does not hear though her microphone is switched on (plugin.Status.Deaf), in its own
@@ -591,7 +595,46 @@ func (n *Dialogue) cannotReach(err error) {
 	if words == "" {
 		words = dialog.UnreachableWords
 	}
-	n.unreachable.Store(&words)
+	why := ""
+	if f := n.UnreachableWhy; f != nil {
+		why = strings.TrimSpace(f(err))
+	}
+	if why != "key" {
+		why = reachWhy(err)
+	}
+	n.unreachable.Store(&reachFail{words: words, why: why})
+}
+
+// reachFail: her words for a failure to reach her mind, and why (plugin.Status.UnreachableWhy)
+type reachFail struct{ words, why string }
+
+// reachWhy: "network" when the failure is the network's before a connection stood: a name not found, an address not
+// dialled, a timeout while dialling; "" for anything else (a key refused, a quota, a certificate not valid yet on a
+// wrong clock: a car with no internet is told "no internet", a car with a wrong clock is not). The error is typed at
+// her start and only words when it comes back in an event (watchReach): both are read.
+func reachWhy(err error) string {
+	if err == nil {
+		return ""
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return "network"
+	}
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return "network"
+	}
+	s := strings.ToLower(err.Error())
+	if strings.Contains(s, "x509:") || strings.Contains(s, "certificate") {
+		return "" // a certificate (a clock not yet set): not the network's
+	}
+	for _, w := range []string{"dial tcp", "dial udp", "no such host", "name resolution", "server misbehaving",
+		"network is unreachable", "no route to host"} {
+		if strings.Contains(s, w) {
+			return "network"
+		}
+	}
+	return ""
 }
 
 // watchReach: each failure to reach her mind while she runs (a session that would not open, a turn that could not be
