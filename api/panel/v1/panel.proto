@@ -54,7 +54,7 @@ message Status {
   // the network before a connection stood: its name not found, its address not dialled, a timeout while dialling);
   // "" for anything else (a key refused, a quota, a certificate not yet valid on a wrong clock) and when nothing
   // failed. Over with unreachable. A view reads a word it does not know as ""
-  string unreachable_why = 15;
+  string unreachable_why = 15 [json_name = "unreachable_why"];
 }
 
 // Prefs: her preferences (/api/state's prefs; POST /api/prefs takes the fields a patch sets, and answers them all).

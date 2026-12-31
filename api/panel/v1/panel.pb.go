@@ -72,7 +72,7 @@ type Status struct {
 	// the network before a connection stood: its name not found, its address not dialled, a timeout while dialling);
 	// "" for anything else (a key refused, a quota, a certificate not yet valid on a wrong clock) and when nothing
 	// failed. Over with unreachable. A view reads a word it does not know as ""
-	UnreachableWhy string `protobuf:"bytes,15,opt,name=unreachable_why,json=unreachableWhy,proto3" json:"unreachable_why,omitempty"`
+	UnreachableWhy string `protobuf:"bytes,15,opt,name=unreachable_why,proto3" json:"unreachable_why,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -5181,7 +5181,7 @@ var File_panel_proto protoreflect.FileDescriptor
 
 const file_panel_proto_rawDesc = "" +
 	"\n" +
-	"\vpanel.proto\x12\x0efsttm.panel.v1\x1a\x1bgoogle/protobuf/empty.proto\"\x94\x03\n" +
+	"\vpanel.proto\x12\x0efsttm.panel.v1\x1a\x1bgoogle/protobuf/empty.proto\"\x95\x03\n" +
 	"\x06Status\x12\x14\n" +
 	"\x05floor\x18\x01 \x01(\tR\x05floor\x12\x14\n" +
 	"\x05awake\x18\x02 \x01(\bR\x05awake\x12\x18\n" +
@@ -5198,8 +5198,8 @@ const file_panel_proto_rawDesc = "" +
 	"\tdictating\x18\f \x01(\bR\tdictating\x12\x1d\n" +
 	"\n" +
 	"heard_none\x18\r \x01(\bR\theardNone\x12\x12\n" +
-	"\x04deaf\x18\x0e \x01(\tR\x04deaf\x12'\n" +
-	"\x0funreachable_why\x18\x0f \x01(\tR\x0eunreachableWhy\"\xc2\x05\n" +
+	"\x04deaf\x18\x0e \x01(\tR\x04deaf\x12(\n" +
+	"\x0funreachable_why\x18\x0f \x01(\tR\x0funreachable_why\"\xc2\x05\n" +
 	"\x05Prefs\x12\x15\n" +
 	"\x03mic\x18\x01 \x01(\bH\x00R\x03mic\x88\x01\x01\x12\x19\n" +
 	"\x05voice\x18\x02 \x01(\bH\x01R\x05voice\x88\x01\x01\x12#\n" +
