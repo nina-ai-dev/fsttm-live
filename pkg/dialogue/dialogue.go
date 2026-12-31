@@ -746,7 +746,7 @@ func (n *Dialogue) Do(action, arg string) error {
 			}
 		})
 		return err
-	case "louder", "quieter": // the one sound knob a step, and her last words again at the new level
+	case "louder", "quieter": // the one sound knob a step, and her last words again at the new level; arg "ask": her question
 		step := 1
 		if action == "quieter" {
 			step = -1
@@ -754,14 +754,12 @@ func (n *Dialogue) Do(action, arg string) error {
 		if err := n.Knob(step); err != nil {
 			return err
 		}
-		n.spk.Sample()
-	case "sample": // her last words again, at the bubble's level; nothing said yet (a restart): a line of hers
-		if n.Engine.Status().Speaking {
+		n.sample(arg)
+	case "sample": // her last words again, at the bubble's level; nothing said yet (a restart), or arg "ask": her question
+		if arg != "ask" && n.Engine.Status().Speaking {
 			return fmt.Errorf("sample: she is speaking")
 		}
-		if !n.spk.Sample() {
-			n.Engine.Do(func(e *dialog.Engine) { e.TypeLine("/say " + sampleLine) })
-		}
+		n.sample(arg)
 	case "bubble_here": // the distance calibration: arg the person's distance in metres
 		d, err := strconv.ParseFloat(strings.TrimSpace(arg), 64)
 		if err != nil {
@@ -1267,6 +1265,15 @@ func (n *Dialogue) Withdraw(key string) {
 
 // sampleLine: what she says for the bubble's replay when she has said nothing yet
 const sampleLine = "This is how loud I am from here. Is it comfortable?"
+
+// sample lets the person hear the bubble's level: her last words again, or with "ask", and when there are none, sampleLine.
+// The line is read to its end (Engine.Read): it is what they are to listen to.
+func (n *Dialogue) sample(arg string) {
+	if arg != "ask" && (n.Engine.Status().Speaking || n.spk.Sample()) {
+		return // what she is saying is heard at the new level itself
+	}
+	n.Engine.Do(func(e *dialog.Engine) { e.Read(sampleLine) })
+}
 
 // linger: how long her session stays open asleep (10 min unless set).
 func linger(d time.Duration) time.Duration {

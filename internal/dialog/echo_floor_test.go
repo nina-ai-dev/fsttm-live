@@ -7,6 +7,7 @@ import (
 
 	"github.com/ibnHatab/fsttm/go/pkg/fsm"
 	"github.com/nina-ai-dev/fsttm-live/internal/audio"
+	"github.com/nina-ai-dev/fsttm-live/internal/live"
 )
 
 // the switch's calls, in order: "on", "off"
@@ -147,5 +148,59 @@ func TestAsleepIgnoredSaysItsUtterance(t *testing.T) {
 	r.utter("turn on the lab ventilation")
 	if len(r.ignored) != 1 || r.ignored[0] != r.e.seq || r.e.seq == 0 {
 		t.Fatalf("asleep_ignored seq %v, the utterance %d", r.ignored, r.e.seq)
+	}
+}
+
+// The owner, 31 December 2026, of the car's sound bubble: "completely unusable". A car has no echo canceller: the first
+// words of the bubble's question, heard by her own microphone, cut it after a second. A line that is read whole goes on
+// over the sound, and what was heard of it is no turn of the person's; their own words over it are. A newer one, sleep and
+// her reply end it. CONTROL: an explanation is cut by the same sound, as before.
+func TestALineReadWholeGoesOnOverItsOwnEcho(t *testing.T) {
+	const line = "This is how loud I am from here. Is it comfortable?"
+	begin := func(read bool) (*rig, *fakeNarrator) {
+		r := newRig(t, Config{FollowUp: 10 * time.Second})
+		n := r.narrRig(t)
+		if read {
+			if !r.e.Read(line) {
+				t.Fatal("not read with the floor free")
+			}
+		} else {
+			r.e.Narrate(line)
+		}
+		n.out(make([]byte, 4800))
+		r.pump()
+		r.e.onVad(audio.Event{Kind: audio.Start})
+		return r, n
+	}
+	if r, n := begin(false); n.stops != 1 || !r.has("narrator_cut") {
+		t.Fatalf("CONTROL: an explanation goes on over a voice: %v", r.evs)
+	}
+	for _, c := range []struct {
+		heard string
+		turns int
+	}{{"how loud.", 0}, {"This is how loud I am from here. Is it comfortable?", 0}, {"Yes, that is perfect for me.", 1}} {
+		r, n := begin(true)
+		if n.stops != 0 || r.spk.cuts != 0 || r.has("narrator_cut") {
+			t.Fatalf("cut by its own echo: %v", r.evs)
+		}
+		r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
+		n.done(nil)
+		r.pump()
+		r.e.onSpkDone(true)
+		if !r.has("narrator_said") {
+			t.Fatalf("not read to its end: %v", r.evs)
+		}
+		r.e.onHeard(live.Heard{Seq: r.e.seq, Text: c.heard, Final: true})
+		if len(r.mind.turns) != c.turns {
+			t.Errorf("heard %q: turns %q, want %d", c.heard, r.mind.turns, c.turns)
+		}
+	}
+	r, n := begin(true)
+	if !r.e.Read(line) || n.stops != 1 || len(n.texts) != 2 {
+		t.Errorf("pressed again: stops %d, read %q", n.stops, n.texts)
+	}
+	r.e.Sleep()
+	if n.stops != 2 {
+		t.Errorf("asleep, still read: stops %d", n.stops)
 	}
 }

@@ -362,6 +362,7 @@ type Engine struct {
 	heardSeq    int  // the utterance whose words dispatch has (0: typed, or her name's own turn)
 	narrAudio   bool // its sound has started
 	narrFinish  bool // all of it given: the speaker plays it out (SpkDone)
+	narrWhole   bool // read to its end over what the microphone hears (Read)
 	swallowDone int  // speaker Done events of cut readings, not a reply's
 	nudged      bool // this reply is the follow-up of a silent tool call: no second one
 	nudgeNext   bool // send() is the follow-up's
@@ -546,8 +547,10 @@ func (e *Engine) onVad(ev audio.Event) {
 		}
 		if e.narrStop != nil { // the person speaks: her explanation's reading stops at once (what it heard of her: an echo)
 			e.echoOf[e.seq] = e.narrText
-			e.cutNarration("barge_in")
-			e.cutBy[e.seq] = true
+			if !e.narrWhole { // a line read whole (Read) goes on: where nothing takes her voice out of the microphone, the sound is hers
+				e.cutNarration("barge_in")
+				e.cutBy[e.seq] = true
+			}
 		}
 		e.open, e.uttT, e.interim = true, time.Now(), ""
 		if e.replying {
@@ -2305,8 +2308,26 @@ func (e *Engine) Narrate(text string) {
 	if e.narrStop != nil {
 		e.cutNarration("newer")
 	}
-	e.narrQ = text
+	e.narrQ, e.narrWhole = text, false
 	e.tryNarrate()
+}
+
+// Read has the narrator read a line to its end now, whatever the microphone hears: the sound bubble's question, asked to
+// be listened to. In a car with no echo canceller her own first words cut it after a second (31 December 2026). Her
+// reply, a stop, sleep and a newer line still end it; it is not for her screens. It waits for no floor: a button asked
+// for it, and the voice that is heard then is often her own, from the press before. False: she is replying herself, or
+// has no narrator, and nothing is read.
+func (e *Engine) Read(line string) bool {
+	if e.narrator == nil || e.replying {
+		return false
+	}
+	if e.narrStop != nil {
+		e.cutNarration("newer")
+	}
+	e.narrQ, e.narrWhole = line, true
+	e.narrFloor = e.isFree() && e.Turn.SystemAction('G') == nil
+	e.beginNarr()
+	return true
 }
 
 // tryNarrate starts the waiting explanation's reading when the floor is free: no reply, no utterance open.
@@ -2318,6 +2339,11 @@ func (e *Engine) tryNarrate() {
 		return
 	}
 	e.narrFloor = true
+	e.beginNarr()
+}
+
+// beginNarr gives the waiting text to the narrator.
+func (e *Engine) beginNarr() {
 	text := e.narrQ
 	e.narrQ = ""
 	e.narrID++
@@ -2386,7 +2412,7 @@ func (e *Engine) cutNarration(why string) {
 }
 
 func (e *Engine) narrClear() {
-	e.narrStop, e.narrText, e.narrAudio, e.narrFinish = nil, "", false, false
+	e.narrStop, e.narrText, e.narrAudio, e.narrFinish, e.narrWhole = nil, "", false, false, false
 	if !e.replying {
 		e.speaking.Store(0)
 	}
