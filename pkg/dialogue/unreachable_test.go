@@ -122,7 +122,7 @@ func TestWhyHerMindCannotBeReached(t *testing.T) {
 		{&net.OpError{Op: "read", Net: "tcp", Err: errors.New("connection reset by peer")}, ""}, // a connection that stood
 		{nil, ""},
 	} {
-		if got := reachWhy(c.err); got != c.want {
+		if got := ReachWhy(c.err); got != c.want {
 			t.Errorf("%v: %q, want %q", c.err, got, c.want)
 		}
 	}

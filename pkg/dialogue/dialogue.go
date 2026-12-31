@@ -124,7 +124,7 @@ type Dialogue struct {
 	// where her setup asks for it); nil or "": her default sentence. Shown when there is no voice to say them.
 	Unreachable func(err error) string
 	// UnreachableWhy: why, as the application knows it ("key": none placed yet); nil, "" or another word: the
-	// dialogue's own reading of the failure ("network" or "": reachWhy)
+	// dialogue's own reading of the failure ("network" or "": ReachWhy)
 	UnreachableWhy func(err error) string
 	// Asking: a question of hers is open, from the application's card and hold book (nil: none): awake, she keeps
 	// attending until it is answered or lapses (dialog.Config.Asking).
@@ -600,7 +600,7 @@ func (n *Dialogue) cannotReach(err error) {
 		why = strings.TrimSpace(f(err))
 	}
 	if why != "key" {
-		why = reachWhy(err)
+		why = ReachWhy(err)
 	}
 	n.unreachable.Store(&reachFail{words: words, why: why})
 }
@@ -608,11 +608,11 @@ func (n *Dialogue) cannotReach(err error) {
 // reachFail: her words for a failure to reach her mind, and why (plugin.Status.UnreachableWhy)
 type reachFail struct{ words, why string }
 
-// reachWhy: "network" when the failure is the network's before a connection stood: a name not found, an address not
+// ReachWhy (exported for a host's own words for it, as a car's "no internet"): "network" when the failure is the network's before a connection stood: a name not found, an address not
 // dialled, a timeout while dialling; "" for anything else (a key refused, a quota, a certificate not valid yet on a
 // wrong clock: a car with no internet is told "no internet", a car with a wrong clock is not). The error is typed at
 // her start and only words when it comes back in an event (watchReach): both are read.
-func reachWhy(err error) string {
+func ReachWhy(err error) string {
 	if err == nil {
 		return ""
 	}
