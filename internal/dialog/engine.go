@@ -124,6 +124,11 @@ type Note struct {
 }
 
 type Config struct {
+	// HeardEcho: an utterance that was her own voice heard back, and how loud: the host's levels learn it
+	// (audio.Levels.HeardEcho). OnlyEcho: nothing louder than her echo was heard just now (audio.Levels.OnlyEcho). nil:
+	// not known (a canceller, a reference).
+	HeardEcho func(audio.Loudest)
+	OnlyEcho  func() bool
 	// FollowUp: while awake, an utterance without Nina's name is meant for her only this long
 	// after she last spoke (a conversation's next turn); 0 takes every utterance while awake.
 	FollowUp time.Duration
@@ -410,13 +415,16 @@ type Engine struct {
 	heededSeq int  // the utterance whose name woke her
 	status    atomic.Value
 
-	idle      atomic.Bool     // for the test driver: the floor free, nothing heard or said
-	speaking  atomic.Int64    // unix ms when the current reply's audio started, 0 if none
-	duckSeq   int             // the utterance her voice is paused for (Barge), 0 none
-	pausedAt  time.Time       // when it was paused
-	pauseTail string          // her words heard last before the pause: all of her that can be in that utterance
-	name      string          // the persona's name now (SetNames; "": bareName)
-	nameWords map[string]bool // its words, lower case: filler in a barge-in (bargeIn)
+	idle      atomic.Bool           // for the test driver: the floor free, nothing heard or said
+	speaking  atomic.Int64          // unix ms when the current reply's audio started, 0 if none
+	duckSeq   int                   // the utterance her voice is paused for (Barge), 0 none
+	pausedAt  time.Time             // when it was paused
+	level     map[int]audio.Loudest // the last utterances' loudest voice (End)
+	weakStop  map[int]string        // a stop word no louder than her echo, heard in this utterance: its words decide
+	wentOn    int                   // the utterance she went on after, its words her own: late ones may still be the person's
+	pauseTail string                // her words heard last before the pause: all of her that can be in that utterance
+	name      string                // the persona's name now (SetNames; "": bareName)
+	nameWords map[string]bool       // its words, lower case: filler in a barge-in (bargeIn)
 }
 
 func New(cfg Config, ears Ears, mind Mind, spk Speaker, tts TTS, log func(string, map[string]any)) *Engine {
@@ -705,6 +713,12 @@ func (e *Engine) onVad(ev audio.Event) {
 		if !e.tent[e.seq] {
 			_ = e.Turn.UserAction('R')
 		}
+		if e.level == nil {
+			e.level = map[int]audio.Loudest{}
+		}
+		e.level[e.seq] = ev.Loudest
+		delete(e.level, e.seq-20)
+		delete(e.weakStop, e.seq-20)
 		e.Log("vad_end", map[string]any{"seq": e.seq, "level_db": ev.Level, "dur_s": ev.Dur.Seconds(), "voiced_s": ev.Voiced.Seconds(), "pitched_s": ev.Pitched.Seconds(),
 			"forced": ev.Forced, "ref": ev.Ref, "aec_ref": ev.Ref > 0, "confirmed": ev.Confirmed, "confirm_ms": ev.ConfirmAt.Milliseconds()})
 		if e.bare[e.seq] {
@@ -758,7 +772,8 @@ func (e *Engine) onHeard(h live.Heard) {
 	e.Log("heard", map[string]any{"seq": h.Seq, "text": h.Text, "late": h.Late, "after_end_ms": since.Milliseconds(),
 		"tentative": e.tent[h.Seq], "interim": h.Interim})
 	if h.Late {
-		if novel := Novel(h.Text, e.echoSaid(h.Seq)); h.Seq == e.duckSeq && e.pausedWords(novel) {
+		if novel := Novel(h.Text, e.echoSaid(h.Seq)); h.Seq == e.duckSeq && e.pausedWords(novel) ||
+			h.Seq == e.wentOn && e.replying && since < pauseAfterEnd && e.bargeIn(novel) {
 			// she is still paused for it (barge_hold) and its words came late: the person's turn
 			said := e.echoSaid(h.Seq)
 			e.takeBarge(h.Seq, h.Text, novel)
@@ -812,6 +827,17 @@ func (e *Engine) onHeard(h live.Heard) {
 				return
 			}
 			e.Log("echo", map[string]any{"seq": h.Seq, "text": h.Text})
+			hers := len(words(h.Text)) >= 2 && len(Novel(h.Text, said)) == 0
+			if db, ok := e.level[h.Seq]; ok && hers && !e.program && e.cfg.HeardEcho != nil {
+				e.cfg.HeardEcho(db)
+			}
+			if h.Seq == e.duckSeq && hers {
+				// all of it her own words: she goes on now (the car, 2026-12-31: 3.4 s of silence in the middle of her
+				// sentence, twice in one reply). An empty transcript still holds her, below
+				e.wentOn = h.Seq
+				e.unduck(h.Seq, "echo")
+				return
+			}
 			if h.Seq == e.duckSeq && !e.uttEnd.IsZero() && time.Since(e.uttEnd) < pauseAfterEnd {
 				// no words of the person's yet: she stays paused till the bound after its end (its timer), for a late
 				// transcript (the Pixel, 2026-12-19: she resumed on the first, empty one, ~1.5 s after the end)
@@ -1118,10 +1144,17 @@ const minNamePitched = 150 * time.Millisecond
 
 var greeting = map[string]bool{"hey": true, "hi": true, "hello": true, "ok": true, "okay": true, "oh": true}
 
+// weakStopped: a stop word no louder than her echo was heard in seq (StopWord), and the utterance's words have it, not
+// hers: it was the person's.
+func (e *Engine) weakStopped(seq int, novel []string) bool {
+	say, ok := e.weakStop[seq]
+	return ok && hasAll(novel, words(say))
+}
+
 // checkBarge: words in a tentative utterance that Nina is not saying are the person's.
 func (e *Engine) checkBarge(seq int, text string) {
 	novel := Novel(text, e.echoSaid(seq))
-	if !e.bargeIn(novel) {
+	if !e.bargeIn(novel) && !e.weakStopped(seq, novel) {
 		return
 	}
 	e.takeBarge(seq, text, novel)
@@ -1229,6 +1262,16 @@ func (e *Engine) StopWord(say string) {
 	}
 	seq := e.seq
 	pending := e.open || e.tent[seq]
+	if pending && e.cfg.OnlyEcho != nil && e.cfg.OnlyEcho() {
+		// no louder than her own echo: the spotter may have it from her words ("part way" was heard as "wait": the car,
+		// 2026-12-31). The utterance's words decide (weakStopped)
+		if e.weakStop == nil {
+			e.weakStop = map[int]string{}
+		}
+		e.weakStop[seq] = say
+		e.Log("stop_word_weak", map[string]any{"say": say, "seq": seq})
+		return
+	}
 	e.Log("stop_word", map[string]any{"say": say, "seq": seq, "pending": pending, "replying": e.replying})
 	if pending {
 		delete(e.tent, seq)

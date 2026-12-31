@@ -612,11 +612,7 @@ func TestBargePause(t *testing.T) {
 	}
 	seq := r.e.seq
 	r.e.onVad(audio.Event{Kind: audio.End})
-	r.e.onHeard(live.Heard{Seq: seq, Text: "its closest point", Final: true})
-	if !r.spk.paused || !r.has("barge_hold") || r.has("barge_resume") {
-		t.Fatal("her own echo's final did not hold her paused till the bound (a late transcript may follow)")
-	}
-	r.e.unduck(seq, "timeout") // the bound after the end (its timer)
+	r.e.onHeard(live.Heard{Seq: seq, Text: "its closest point", Final: true}) // her own words: she goes on at once
 	if r.spk.paused || !r.has("barge_resume") || r.spk.cuts != 0 || len(r.mind.turns) != 1 {
 		t.Fatalf("not resumed after her own echo (cuts %d, turns %v)", r.spk.cuts, r.mind.turns)
 	}

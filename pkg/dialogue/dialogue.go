@@ -247,8 +247,14 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 	n.Engine = dialog.New(dialog.Config{FollowUp: cfg.Dialog.FollowUp, AwakeFor: cfg.Dialog.AwakeFor, HushedAwakeFor: cfg.Dialog.HushedAwakeFor,
 		ReplyTimeout: replyTimeout(cfg.Dialog.ReplyTimeout), Fallback: fallbackVoice(cfg.Prefs), Knob: knob, NoteGap: cfg.Dialog.NoteGap, DictationSilence: cfg.Dialog.DictationSilence, ReplySilence: cfg.Dialog.ReplySilence,
 		Silent: !cfg.Prefs.Voice, Spoken: voice != nil, StartAsleep: cfg.Dialog.StartAsleep,
-		Asking:  func() bool { f := n.Asking; return f != nil && f() },
-		Outlast: cfg.Audio.Hang + 600*time.Millisecond, Unreachable: func(err error) string {
+		Asking: func() bool { f := n.Asking; return f != nil && f() },
+		HeardEcho: func(e audio.Loudest) {
+			if l := n.levelsNow(); l != nil {
+				l.HeardEcho(e)
+			}
+		},
+		OnlyEcho: func() bool { l := n.levelsNow(); return l != nil && l.OnlyEcho(stopHeardIn) },
+		Outlast:  cfg.Audio.Hang + 600*time.Millisecond, Unreachable: func(err error) string {
 			if f := n.Unreachable; f != nil {
 				return f(err)
 			}
@@ -1843,4 +1849,13 @@ func SetClock(now func() time.Time) {
 		now = time.Now
 	}
 	live.Clock = now
+}
+
+// stopHeardIn: a keyword spotter names a stop word at most this long after it was said.
+const stopHeardIn = 1200 * time.Millisecond
+
+func (n *Dialogue) levelsNow() *audio.Levels {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.levels
 }

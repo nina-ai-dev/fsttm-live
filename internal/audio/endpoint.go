@@ -2,6 +2,7 @@ package audio
 
 import (
 	"math"
+	"sort"
 	"sync/atomic"
 	"time"
 
@@ -35,6 +36,7 @@ type Event struct {
 	Pitched time.Duration // End: its voiced part with a voice's pitch (Pitch): a click has none
 	Forced  bool          // End: cut at MaxUtt
 	Level   float64       // End: its voiced frames' loudness, dBFS RMS (0: none voiced): the microphone's level where she runs
+	Loudest Loudest       // End, where barge-in is by level (BargeLevel): its loudest voice
 	// End (Shadow) and Start: the confirming detector heard a voice in it, ConfirmAt after WebRTC opened it
 	Confirmed bool
 	ConfirmAt time.Duration
@@ -48,6 +50,55 @@ type Event struct {
 type Levels struct {
 	pair     atomic.Pointer[levelPair]
 	noMargin atomic.Bool
+	echo     atomic.Pointer[[]Loudest] // her own voice's last levels at this microphone (HeardEcho)
+	louder   atomic.Int64              // when a voice louder than her echo was last heard, in Unix nanoseconds
+}
+
+// Loudest: an utterance's loudest voice, dBFS: the level its voiced frames held for 160 ms (Voice: levelOver of 15
+// frames) and for 80 ms (Word: wordOver). The measures a voice over hers is judged by, so her echo is learned in them.
+type Loudest struct{ Voice, Word float64 }
+
+// echoKept: how many of her last echoes are kept; EchoOver: how far over the loudest of them (dB) a voice is a
+// person's. A desk microphone 1.2 m from her loudspeaker, no canceller (31 December 2026): her echo's mean -30 to -32
+// dBFS, the person's -21 to -26. Her echo was over the fixed barge level (-38), so her replies paused for herself.
+const (
+	echoKept = 4
+	EchoOver = 2.0
+)
+
+// HeardEcho: an utterance that proved to be her own voice was this loud. Where there is no reference, a voice over hers
+// must from now on be louder than her echo, not only than BargeLevel.
+func (l *Levels) HeardEcho(e Loudest) {
+	if e.Voice >= 0 || e.Voice <= -120 { // not measured, or nothing voiced
+		return
+	}
+	var kept []Loudest
+	if p := l.echo.Load(); p != nil {
+		kept = *p
+	}
+	kept = append(append([]Loudest(nil), kept...), e)
+	kept = kept[max(0, len(kept)-echoKept):]
+	l.echo.Store(&kept)
+}
+
+// Echo: the loudest of her last echoes; false when none was heard.
+func (l *Levels) Echo() (Loudest, bool) {
+	p := l.echo.Load()
+	if p == nil {
+		return Loudest{}, false
+	}
+	top := (*p)[0]
+	for _, e := range *p {
+		top.Voice, top.Word = max(top.Voice, e.Voice), max(top.Word, e.Word)
+	}
+	return top, true
+}
+
+// OnlyEcho: her echo's level is known, there is no reference, and nothing louder was heard since: what a keyword
+// spotter heard in it may be her own words.
+func (l *Levels) OnlyEcho(since time.Duration) bool {
+	_, known := l.Echo()
+	return known && l.noMargin.Load() && time.Since(time.Unix(0, l.louder.Load())) > since
 }
 
 type levelPair struct{ floor, margin float64 }
@@ -112,8 +163,13 @@ type Endpointer struct {
 type barge struct {
 	env  float64
 	hist []bool
+	db   []float64 // the last 15 frames' levels, voiced (-120: not)
+	top  Loudest   // the utterance's loudest
 	sent bool
 }
+
+// levelOver, wordOver: of the last 15 frames, how many are a voice over hers (160 ms), and a short word (80 ms).
+const levelOver, wordOver = 8, 4
 
 func dbfs(rms int) float64 {
 	if rms <= 0 {
@@ -130,19 +186,28 @@ func level(sum float64, n int) float64 {
 	return math.Round(100*math.Log10(sum/float64(n))) / 10
 }
 
-// level: the evidence without a reference: a voiced frame at least min dBFS (8 of the last 15).
-func (b *barge) level(min float64, voiced bool, speech []byte) bool {
-	b.hist = append(b.hist, voiced && dbfs(RMS(speech)) >= min)
-	if len(b.hist) > 15 {
-		b.hist = b.hist[1:]
+// level: without a reference, the level the last 15 frames' voice held for 160 ms (8 frames) and for 80 ms (4).
+func (b *barge) level(voiced bool, speech []byte) Loudest {
+	db := -120.0
+	if voiced {
+		db = dbfs(RMS(speech))
 	}
-	n := 0
-	for _, v := range b.hist {
-		if v {
-			n++
+	b.db = append(b.db, db)
+	if len(b.db) > 15 {
+		b.db = b.db[1:]
+	}
+	var by [15]float64
+	n := copy(by[:], b.db)
+	sort.Float64s(by[:n])
+	at := func(k int) float64 {
+		if n < k {
+			return -120
 		}
+		return by[n-k]
 	}
-	return n >= 8
+	now := Loudest{Voice: at(levelOver), Word: at(wordOver)}
+	b.top.Voice, b.top.Word = max(b.top.Voice, now.Voice), max(b.top.Word, now.Word)
+	return now
 }
 
 // frame: true when the evidence of a voice over hers holds now (8 of the last 15 frames, 160 ms).
@@ -217,7 +282,7 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 		out <- Event{Kind: End, Ref: ref, Dur: time.Duration(frames) * 20 * time.Millisecond,
 			Voiced: time.Duration(voicedN) * 20 * time.Millisecond, Level: level(lvlSum, voicedN),
 			Pitched: time.Duration(pitchN) * 20 * time.Millisecond, Forced: forced,
-			Confirmed: heardAt >= 0, ConfirmAt: time.Duration(max(heardAt, 0)) * 20 * time.Millisecond}
+			Confirmed: heardAt >= 0, ConfirmAt: time.Duration(max(heardAt, 0)) * 20 * time.Millisecond, Loudest: bg.top}
 		active, hist = false, nil
 		bg.sent = false
 	}
@@ -241,7 +306,17 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 		}
 		over := margin > 0 && bg.frame(margin, voiced, pcm, f.Ref)
 		if p.BargeLevel < 0 && margin <= 0 {
-			over = bg.level(p.BargeLevel, voiced, pcm)
+			voice, word := p.BargeLevel, p.BargeLevel
+			if p.Levels != nil {
+				if e, ok := p.Levels.Echo(); ok {
+					voice, word = max(voice, e.Voice+EchoOver), max(word, e.Word+EchoOver)
+				}
+			}
+			now := bg.level(voiced, pcm)
+			over = now.Voice >= voice
+			if now.Word >= word && p.Levels != nil {
+				p.Levels.louder.Store(time.Now().UnixNano())
+			}
 		}
 		if !active {
 			pre = append(pre, pcm)
@@ -256,7 +331,7 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 			}
 			if n >= p.On {
 				active, quiet, voicedN, pitchN, frames, refSum = true, 0, 0, 0, len(pre), 0
-				lvlSum = 0
+				lvlSum, bg.top = 0, Loudest{Voice: -120, Word: -120}
 				var b []byte
 				for _, x := range pre {
 					b = append(b, x...)

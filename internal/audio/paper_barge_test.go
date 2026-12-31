@@ -12,14 +12,14 @@ func TestPaperBargeInNeedsHerToHearTheVoice(t *testing.T) {
 	var heard barge
 	got := false
 	for i := 0; i < 15; i++ {
-		got = heard.level(-52, true, person) || got
+		got = heard.level(true, person).Voice >= -52 || got
 	}
 	if !got {
 		t.Fatal("CONTROL: the person over her, heard, is no barge")
 	}
 	var silenced barge
 	for i := 0; i < 100; i++ {
-		if silenced.level(-52, true, shut) {
+		if silenced.level(true, shut).Voice >= -52 {
 			t.Fatal("a silenced microphone gave a barge")
 		}
 	}

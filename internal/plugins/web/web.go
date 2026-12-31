@@ -338,7 +338,7 @@ var shown = map[string]bool{"heard": true, "interim": true, "turn": true, "stop_
 	// and what became of a voice over hers
 	"oww_peak": true, "mic_level": true, "speak_level": true, "vad_noise": true, "barge_onset_ignored": true, "barge_resume": true, "program_barge_onset": true,
 	// the stop set heard over her voice, and a pause held for the person's words
-	"stops_ready": true, "stops_error": true, "stop_heard": true, "stop_word": true, "stop_word_echo": true, "stop_word_idle": true,
+	"stops_ready": true, "stops_error": true, "stop_heard": true, "stop_word": true, "stop_word_weak": true, "stop_word_echo": true, "stop_word_idle": true,
 	"stop_word_turn": true, "barge_hold": true, "late_barge": true, "stops_peak": true}
 
 // root serves the panel's files; "/" leads to Home (any visit) or Remote (a proxied one), and /panel is the panel.

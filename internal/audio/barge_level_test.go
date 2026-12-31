@@ -23,14 +23,14 @@ func TestBargeLevel(t *testing.T) {
 	var b barge
 	echo, person := frameAt(12), frameAt(370) // ≈ -69 and -39 dBFS
 	for i := 0; i < 30; i++ {
-		if b.level(-55, true, echo) {
+		if b.level(true, echo).Voice >= -55 {
 			t.Fatal("her echo taken for the person")
 		}
 	}
 	var b2 barge
 	got := -1
 	for i := 0; i < 15; i++ {
-		if b2.level(-55, true, person) && got < 0 {
+		if b2.level(true, person).Voice >= -55 && got < 0 {
 			got = i + 1
 		}
 	}
@@ -39,7 +39,7 @@ func TestBargeLevel(t *testing.T) {
 	}
 	var b3 barge
 	for i := 0; i < 15; i++ {
-		if b3.level(-55, false, person) {
+		if b3.level(false, person).Voice >= -55 {
 			t.Fatal("an unvoiced sound taken for the person")
 		}
 	}
