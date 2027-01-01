@@ -45,6 +45,10 @@ type TextMind struct {
 	fmu       sync.RWMutex // Tools and Funcs, as AddTools replaces them while she runs (taken after mu, never before it)
 	key       string
 	connected bool
+	// Unreached: the host's words when her server could not be dialled (a car's "I can't reach the internet…"); nil or
+	// "": her own "Sorry, I can't think right now." (2 January 2027: the first turn with the network gone said the
+	// latter, and only the next one the car's words)
+	Unreached func(err error) string
 	unreached bool                                                              // its server was not dialled: not connected until a dial goes through again (Connect, a turn)
 	dial      func(ctx context.Context, network, addr string) (net.Conn, error) // a test's stand-in for the network
 	hc        *http.Client
@@ -347,7 +351,13 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 			if m.Log != nil {
 				m.Log("mind_error", map[string]any{"err": err.Error(), "text_mind": true})
 			}
-			m.deliver(MindEvent{Turn: id, Kind: MindSaid, Text: "Sorry, I can't think right now."})
+			words := "Sorry, I can't think right now."
+			if f := m.Unreached; f != nil && dialFailed(err) {
+				if w := strings.TrimSpace(f(err)); w != "" {
+					words = w
+				}
+			}
+			m.deliver(MindEvent{Turn: id, Kind: MindSaid, Text: words})
 			return
 		}
 		m.mu.Lock()
