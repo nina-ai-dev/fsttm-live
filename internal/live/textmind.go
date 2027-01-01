@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -43,6 +45,9 @@ type TextMind struct {
 	fmu       sync.RWMutex // Tools and Funcs, as AddTools replaces them while she runs (taken after mu, never before it)
 	key       string
 	connected bool
+	unreached bool                                                              // its server was not dialled: not connected until a dial goes through again (Connect, a turn)
+	dial      func(ctx context.Context, network, addr string) (net.Conn, error) // a test's stand-in for the network
+	hc        *http.Client
 	nextID    int
 	history   []map[string]any
 	ctxq      []ctxLine
@@ -57,8 +62,26 @@ type textTurn struct {
 	history []map[string]any
 }
 
-// Connect reads the key (no session to open).
+// DialWait: how long her server is dialled. A server on the network answers a dial at once; with the network lost
+// (a car in a tunnel, a modem with no signal: packets vanish) the dial would wait 30 s, long after her reply ended in
+// silence (2 January 2027, a test guest with its way out dropped: 10 s, no word). So her "I can't think" comes in time,
+// and her status says why. A turn's answer has its own, longer wait.
+var DialWait = 4 * time.Second
+
+// Connect reads the key (no session to open). After a dial that failed it dials her server once: until that goes
+// through she is not connected, so her status keeps saying why (no internet) and whoever tries her again keeps trying.
 func (m *TextMind) Connect(ctx context.Context) error {
+	m.mu.Lock()
+	unreached := m.unreached
+	m.mu.Unlock()
+	if unreached {
+		if err := m.reach(ctx); err != nil {
+			return fmt.Errorf("text mind: %w", err)
+		}
+		m.mu.Lock()
+		m.unreached = false
+		m.mu.Unlock()
+	}
 	var b []byte
 	if m.KeyFile != "" { // "" a server that asks for none (a local model, a test's fake: models.mind_url)
 		var err error
@@ -85,7 +108,60 @@ func (m *TextMind) Connect(ctx context.Context) error {
 	return nil
 }
 
-func (m *TextMind) Connected() bool     { m.mu.Lock(); defer m.mu.Unlock(); return m.connected }
+func (m *TextMind) Connected() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.connected }
+
+// client: her server's, with DialWait for its dial.
+func (m *TextMind) client() *http.Client {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.hc == nil {
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			m.mu.Lock()
+			dial := m.dial
+			m.mu.Unlock()
+			if dial == nil {
+				dial = (&net.Dialer{}).DialContext
+			}
+			ctx, cancel := context.WithTimeout(ctx, DialWait)
+			defer cancel()
+			return dial(ctx, network, addr)
+		}
+		m.hc = &http.Client{Transport: tr}
+	}
+	return m.hc
+}
+
+// reach dials her server's address and closes it again: whether the network lets her through.
+func (m *TextMind) reach(ctx context.Context) error {
+	u, err := url.Parse(m.URL)
+	if err != nil {
+		return err
+	}
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"https": "443"}[u.Scheme]
+		if port == "" {
+			port = "80"
+		}
+	}
+	m.client() // its dial
+	m.mu.Lock()
+	dial := m.hc.Transport.(*http.Transport).DialContext
+	m.mu.Unlock()
+	c, err := dial(ctx, "tcp", net.JoinHostPort(u.Hostname(), port))
+	if err != nil {
+		return err
+	}
+	return c.Close()
+}
+
+// dialFailed: the error is the network's before a connection stood (a name not found, an address not dialled).
+func dialFailed(err error) bool {
+	var dns *net.DNSError
+	var op *net.OpError
+	return errors.As(err, &dns) || errors.As(err, &op) && op.Op == "dial"
+}
 func (m *TextMind) Close()              { m.mu.Lock(); m.connected = false; m.mu.Unlock() }
 func (m *TextMind) SetVoiceName(string) {}
 func (m *TextMind) Context(line string) { m.ContextKey("", line) }
@@ -472,8 +548,13 @@ func (m *TextMind) chatWith(ctx context.Context, model string, msgs []map[string
 		req.Header.Set("Authorization", "Bearer "+m.key)
 	}
 	m.mu.Unlock()
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := m.client().Do(req)
 	if err != nil {
+		if dialFailed(err) { // not connected now: her status says why, and she is tried again (Connect)
+			m.mu.Lock()
+			m.connected, m.unreached = false, true
+			m.mu.Unlock()
+		}
 		return nil, true, err // unreachable: the next model may be elsewhere
 	}
 	defer resp.Body.Close()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -363,5 +364,81 @@ func TestTheTextMindAsksOnceMoreAfterABrokenToolCall(t *testing.T) {
 	}
 	if said := waitDone(t, out); said != "Sorry, I can't think right now." || len(*requests) != 2 {
 		t.Fatalf("broken twice: said %q after %d requests", said, len(*requests))
+	}
+}
+
+// blackHole: a network whose packets vanish (a tunnel, a modem with no signal): a dial waits until it is given up.
+func blackHole(ctx context.Context, network, addr string) (net.Conn, error) {
+	<-ctx.Done()
+	return nil, &net.OpError{Op: "dial", Net: network, Err: ctx.Err()}
+}
+
+// With the network gone her "I can't think" comes within her reply's time, she is not connected (her status says why),
+// and she is tried again until a dial goes through (2 January 2027: a test guest with its way out dropped answered
+// nothing; her bar said "here").
+func TestATextMindWithTheNetworkGoneSaysSoInTimeAndComesBack(t *testing.T) {
+	was := DialWait
+	DialWait = 200 * time.Millisecond
+	defer func() { DialWait = was }()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}]}`))
+	}))
+	defer srv.Close()
+	out := make(chan MindEvent, 16)
+	m := &TextMind{URL: srv.URL, Model: "local", Out: out, dial: blackHole}
+	if err := m.Connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	if _, err := m.Turn(context.Background(), "How warm is it?"); err != nil {
+		t.Fatal(err)
+	}
+	said := ""
+	for said == "" {
+		select {
+		case e := <-out:
+			if e.Kind == MindSaid {
+				said = e.Text
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing said within 5 s with the network gone")
+		}
+	}
+	if took := time.Since(began); took > 2*time.Second {
+		t.Fatalf("said after %v: her reply has ended long before", took)
+	}
+	if m.Connected() {
+		t.Fatal("connected with its server not dialled: her status would say she is here")
+	}
+	if err := m.Connect(context.Background()); err == nil || m.Connected() {
+		t.Fatalf("Connect with the network still gone: %v, connected %v", err, m.Connected())
+	}
+	m.mu.Lock()
+	m.dial = nil // the network is back
+	m.mu.Unlock()
+	if err := m.Connect(context.Background()); err != nil || !m.Connected() {
+		t.Fatalf("Connect with the network back: %v, connected %v", err, m.Connected())
+	}
+	if o, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err != nil || o["content"] != "hello" {
+		t.Fatalf("after: %v %v", o, err)
+	}
+}
+
+// A server that answers with an error is reached: she stays connected (a key refused is not "no internet").
+func TestATextMindWhoseServerRefusesStaysConnected(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"error":{"message":"bad key"}}`, http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	m := &TextMind{URL: srv.URL, Model: "local"}
+	if err := m.Connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err == nil {
+		t.Fatal("a refusal came back as an answer")
+	}
+	if !m.Connected() {
+		t.Fatal("not connected after a refusal: her bar would say no internet")
 	}
 }
