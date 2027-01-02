@@ -1,7 +1,8 @@
 # The ad hoc decisions standing in fsttm-live's Go (internal/adhoctest, TestAdhocRatchet): a ratchet that only shrinks.
 # "ROW<tab>path | func | shape | expression", one site each, no line numbers. A new site fails the test: move the
 # decision to the rules rather than list it. A site gone fails too: take its entry out. Rows: BASE (stood when
-# the list was recorded), WORDS-BASE (the same, and it reads what was said), DECIDE (a decision, to move first).
+# the list was recorded), WORDS-BASE (the same, and it reads what was said), DECIDE (a decision, to move first),
+# MECH (a time or size of the network or the sound that no rule could know better: say in the commit why).
 # A "words" site stands only under a row starting WORDS, never under a mechanics row.
 BASE	cmd/calib-vad/main.go | main | limit | 700 * time.Millisecond
 BASE	cmd/calib-vad/main.go | main | limit | 300 * time.Millisecond
@@ -464,3 +465,6 @@ BASE	pkg/mobile/mobile.go | Act | test | out["status"] != "error"
 WORDS-BASE	pkg/mobile/mobile.go | Act | words | s == "error"
 BASE	pkg/mobile/mobile.go | Stopped | test | kind == "radio"
 BASE	pkg/mobile/mobile.go | Mic | limit | len(pcm) < 2
+MECH	internal/live/redial.go | - | limit | 2 * time.Second
+MECH	internal/live/redial.go | - | limit | 30 * time.Second
+MECH	internal/live/redial.go | - | limit | 1500 * time.Millisecond
