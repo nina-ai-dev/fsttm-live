@@ -10,7 +10,7 @@ import (
 // A turn of a person's that the reply timeout ends with nothing of hers gets the host's words, once, as her "can't
 // reach my voice" words go: spoken with a voice, shown with none, one reply. After a tool call the host is told so
 // (its deed may be done: words that ask again would do it twice). A note's turn keeps its silence; with no words of
-// the host's nothing changes. 2 January 2027: five turns of 46 on a local model ended in silence at 10 s.
+// the host's she has her own. 2 January 2027: five turns of 46 on a local model ended in silence at 10 s.
 // CONTROL: without engine.noReply in the timeout's branch the first fails.
 const (
 	sorry  = "Sorry, I lost that. Say it again, please."
@@ -83,13 +83,13 @@ func TestATimedOutNoteKeepsItsSilence(t *testing.T) {
 	}
 }
 
-func TestWithNoWordsOfTheHostsATimedOutTurnStaysSilent(t *testing.T) {
+func TestWithNoWordsOfTheHostsATimedOutTurnGetsHerOwn(t *testing.T) {
 	for name, words := range map[string]func(bool) string{"nil": nil, "empty": func(bool) string { return " " }} {
 		r := newRig(t, Config{ReplyTimeout: time.Millisecond, NoReply: words})
 		r.e.onTyped("When we drive off, open my window.")
 		time.Sleep(5 * time.Millisecond)
 		r.e.onTick()
-		if !r.has("no_reply") || len(r.dones) != 1 || r.dones[0] != "" {
+		if !r.has("no_reply") || len(r.dones) != 1 || r.dones[0] != NoReplyWords {
 			t.Fatalf("%s: %q", name, r.dones)
 		}
 	}

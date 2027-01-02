@@ -154,11 +154,13 @@ type Config struct {
 	// a note or a reminder) and nothing of hers came: said once, as her "can't reach my voice" words are (say), in
 	// place of her silence (2 January 2027: a local model's long reasoning, 5 turns of 46 with no word). called: a tool
 	// was called in this turn, and its deed may be done: words that ask for it again would do it twice. Also where her
-	// mind ended such a turn and had nothing that can be said (live.MindWordless). nil or "":
-	// nothing is said, as before.
+	// mind ended such a turn and had nothing that can be said (live.MindWordless). nil or "": her own sentence.
 	NoReply func(called bool) string
-	Knob    Level         // the lowest NOTE level spoken while awake (urgent also asleep; Off: none)
-	NoteGap time.Duration // a NOTE waits until the floor has been free this long
+	// NoAnswer: the host's words by the reason no answer came (noAnswer); asked false: it has none of its own, and
+	// Unreachable or NoReply is asked as before.
+	NoAnswer func(why live.NoAnswer, called bool, err error) (words string, asked bool)
+	Knob     Level         // the lowest NOTE level spoken while awake (urgent also asleep; Off: none)
+	NoteGap  time.Duration // a NOTE waits until the floor has been free this long
 	// DictationSilence: dictation goes off by itself after this long with nothing final heard (0: 8 s; dictation.go)
 	DictationSilence time.Duration
 	// Spoken: the mind answers in sound (a Live model; not a text one, whose replies have none). A whole reply of its
@@ -1591,17 +1593,52 @@ func (e *Engine) sendWords(text string, named bool) {
 }
 
 // send gives the floor to SYSTEM and the turn to the mind.
-// UnreachableWords: her words when her mind cannot be reached and the host has none of its own (Config.Unreachable).
-const UnreachableWords = "Sorry, I can't reach my voice right now."
+// Her own sentences when no answer came and the host has none: the last resort. UnreachableWords: her mind cannot be
+// reached or would not answer; NoReplyWords: nothing that can be said came of a turn; UnsureWords: the same, after a
+// tool was called (its deed may be done: words that ask for it again would do it twice).
+const (
+	UnreachableWords = "Sorry, I can't reach my voice right now."
+	NoReplyWords     = "Sorry, I have no answer to that just now."
+	UnsureWords      = "Sorry, I can't tell you how that went."
+)
 
-// unreachableWords: what is said of a mind that failed, whether the turn could not be sent or nothing came of it.
-func (e *Engine) unreachableWords(err error) string {
-	if f := e.cfg.Unreachable; f != nil {
-		if w := strings.TrimSpace(f(err)); w != "" {
-			return w
+// noAnswer is the one owner of what is said when a person's turn has no answer, whatever the mind: the reason by its
+// type, the host asked once for the words, her own sentence where it gives none. False: nothing is said (a turn no person
+// started, a reply that began).
+func (e *Engine) noAnswer(why live.NoAnswer, err error) bool {
+	if !e.byPerson || strings.TrimSpace(e.said.String()) != "" {
+		return false
+	}
+	called := e.toolCalls > 0
+	words, asked := "", false
+	if f := e.cfg.NoAnswer; f != nil {
+		words, asked = f(why, called, err)
+	}
+	if !asked {
+		switch why {
+		case live.NoAnswerTimeout, live.NoAnswerWordless:
+			if f := e.cfg.NoReply; f != nil {
+				words = f(called)
+			}
+		default:
+			if f := e.cfg.Unreachable; f != nil {
+				words = f(err)
+			}
 		}
 	}
-	return UnreachableWords
+	if words = strings.TrimSpace(words); words == "" {
+		switch {
+		case called:
+			words = UnsureWords
+		case why == live.NoAnswerTimeout || why == live.NoAnswerWordless:
+			words = NoReplyWords
+		default:
+			words = UnreachableWords
+		}
+	}
+	e.Log("no_reply_words", map[string]any{"why": string(why), "called": called})
+	e.say(words)
+	return true
 }
 
 func (e *Engine) send(text string, byPerson bool) {
@@ -1627,9 +1664,7 @@ func (e *Engine) send(text string, byPerson bool) {
 	id, err := e.mind.Turn(ctx, turn)
 	if err != nil {
 		e.Log("mind_error", map[string]any{"err": err.Error(), "by_person": byPerson})
-		if byPerson {
-			e.say(e.unreachableWords(err))
-		} else {
+		if !e.noAnswer(live.WhyNoAnswer(err), err) {
 			e.finishReply()
 		}
 		return
@@ -1754,6 +1789,9 @@ func (e *Engine) onMind(m live.MindEvent) {
 	case live.MindDone, live.MindClosed:
 		if m.Kind == live.MindClosed {
 			e.Log("mind_closed", map[string]any{"err": m.Text})
+			if m.Err != nil && !e.audioOut && strings.TrimSpace(e.said.String()) == "" {
+				e.failed = m.Err // the session broke with nothing of hers: as a text mind's failure
+			}
 		}
 		if e.cfg.LocalVoice {
 			e.speakLocal(true)
@@ -1762,15 +1800,13 @@ func (e *Engine) onMind(m live.MindEvent) {
 		e.whole = m.Kind == live.MindDone && !e.cutShort
 		if err := e.failed; err != nil {
 			e.failed, e.whole, e.toolUsed = nil, false, false // nothing of hers came: no delivery, and no follow-up to wait for
-			// as with a reply that never came (noReply): a note's turn keeps its silence and is retried
-			if e.byPerson && strings.TrimSpace(e.said.String()) == "" {
-				e.say(e.unreachableWords(err))
+			if e.noAnswer(live.WhyNoAnswer(err), err) {
 				return
 			}
 		}
 		if e.wordless {
 			e.wordless = false
-			if e.noReply(e.toolCalls > 0) {
+			if e.noAnswer(live.NoAnswerWordless, nil) {
 				return
 			}
 		}
@@ -1815,23 +1851,6 @@ func (e *Engine) onSpkDone(played bool) {
 	}
 	e.notePlayed = played
 	e.finishReply()
-}
-
-// noReply: a turn of a person's that the reply timeout ended with nothing of hers said, or her mind with nothing that can be
-// said (live.MindWordless), gets the host's words (Config.NoReply), once, by say: spoken with her local voice, shown with
-// none, and the reply ended by it (true). A note's turn (a reminder, her own telling) keeps its silence, and is retried as
-// before (false: nothing said).
-func (e *Engine) noReply(called bool) bool {
-	if e.cfg.NoReply == nil || !e.byPerson || strings.TrimSpace(e.said.String()) != "" {
-		return false
-	}
-	words := strings.TrimSpace(e.cfg.NoReply(called))
-	if words == "" {
-		return false
-	}
-	e.Log("no_reply_words", map[string]any{"called": called})
-	e.say(words)
-	return true
 }
 
 // finishReply: the reply has been played; SYSTEM releases the floor.
@@ -2155,9 +2174,8 @@ func (e *Engine) onTick() {
 			if e.audioOut {
 				e.spk.Cut()
 			}
-			called := e.toolCalls > 0
 			e.toolUsed = false // no answer at all, not a silent one: no follow-up to wait for as well
-			if !e.noReply(called) {
+			if !e.noAnswer(live.NoAnswerTimeout, nil) {
 				e.finishReply()
 			}
 		}

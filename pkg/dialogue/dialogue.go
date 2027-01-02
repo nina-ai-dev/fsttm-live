@@ -68,6 +68,18 @@ func TraceTool(ctx context.Context) { live.TraceTool(ctx) }
 
 type ToolVerdict = live.ToolVerdict
 
+// NoAnswer: why a person's turn got no answer (Dialogue.NoAnswer).
+type NoAnswer = live.NoAnswer
+
+const (
+	NoAnswerDial     = live.NoAnswerDial
+	NoAnswerRefused  = live.NoAnswerRefused
+	NoAnswerBusy     = live.NoAnswerBusy
+	NoAnswerTimeout  = live.NoAnswerTimeout
+	NoAnswerWordless = live.NoAnswerWordless
+	NoAnswerFailed   = live.NoAnswerFailed
+)
+
 func RecordToolVerdict(ctx context.Context, verdict ToolVerdict) {
 	live.RecordToolVerdict(ctx, verdict)
 }
@@ -127,9 +139,13 @@ type Dialogue struct {
 	// dialogue's own reading of the failure ("network" or "": ReachWhy)
 	UnreachableWhy func(err error) string
 	// NoReply: the application's words, in the person's language, when her reply timeout ends a person's turn and
-	// nothing of hers came; called: a tool was called in that turn (dialog.Config.NoReply). nil or "": nothing is
-	// said, as before.
+	// nothing of hers came; called: a tool was called in that turn (dialog.Config.NoReply). nil or "": her own
+	// sentence.
 	NoReply func(called bool) string
+	// NoAnswer: the application's words by the reason no answer came, for every reason and both minds; given, it is
+	// asked in place of Unreachable and NoReply for what is said of a person's turn ("": her own sentence). err: the
+	// failure, where there was one.
+	NoAnswer func(why NoAnswer, called bool, err error) string
 	// Asking: a question of hers is open, from the application's card and hold book (nil: none): awake, she keeps
 	// attending until it is answered or lapses (dialog.Config.Asking).
 	Asking func() bool
@@ -267,6 +283,12 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 			}
 		},
 		OnlyEcho: func() bool { l := n.levelsNow(); return l != nil && l.OnlyEcho(stopHeardIn) },
+		NoAnswer: func(why NoAnswer, called bool, err error) (string, bool) {
+			if f := n.NoAnswer; f != nil {
+				return f(why, called, err), true
+			}
+			return "", false
+		},
 		NoReply: func(called bool) string {
 			if f := n.NoReply; f != nil {
 				return f(called)

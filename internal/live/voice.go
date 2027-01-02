@@ -474,7 +474,7 @@ func (v *Voice) receive(ctx context.Context, s voiceSession, gen int) {
 			for _, t := range v.open {
 				t.stopWork()
 				if !t.cancelled {
-					evs = append(evs, MindEvent{Turn: t.id, Kind: MindClosed, Text: err.Error()})
+					evs = append(evs, MindEvent{Turn: t.id, Kind: MindClosed, Text: err.Error(), Err: err})
 				}
 			}
 			v.open = nil
