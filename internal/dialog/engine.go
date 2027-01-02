@@ -335,6 +335,9 @@ type Engine struct {
 	// stopHeard: utterances whose interim words were a stop for the program audio, her name said or awaited: the
 	// last interim words taken so, by utterance. A final that lost the stop gives way to them.
 	stopHeard map[int]string
+	// namedHeard: utterances whose interim words called her by name and said more, while program audio played: the last
+	// such words, by utterance. A final that is her name alone gives way to them.
+	namedHeard map[int]string
 	stopSaid  map[int]string // seq → the stop word heard on the device over her voice in that utterance (StopWord)
 	// stopHold: a stop word heard with no utterance open, its turn held for stopJoin (an utterance that opens then is
 	// the same sentence: it joins it); its echo (her words then), and the hold's generation (a timer's own)
@@ -769,6 +772,12 @@ func (e *Engine) onHeard(h live.Heard) {
 			}
 			e.stopHeard[h.Seq] = h.Text
 		}
+		if e.program && !readBack(h.Text) && e.addressesHer(h.Text) && !e.nameOnly(h.Text) {
+			if e.namedHeard == nil {
+				e.namedHeard = map[int]string{}
+			}
+			e.namedHeard[h.Seq] = h.Text
+		}
 		if !e.tent[h.Seq] {
 			e.Log("interim", map[string]any{"seq": h.Seq, "text": h.Text})
 		}
@@ -820,6 +829,15 @@ func (e *Engine) onHeard(h live.Heard) {
 		if e.program && !e.stopCall(h.Text) {
 			e.Log("program_stop", map[string]any{"seq": h.Seq, "heard": h.Text, "interim": stop})
 			h.Text = e.withName(stop)
+		}
+	}
+	if said, ok := e.namedHeard[h.Seq]; ok {
+		// the words after her name lost by the final, whatever they meant, in whatever language: only that the final is
+		// the name alone and an interim of the same sound was not
+		delete(e.namedHeard, h.Seq)
+		if e.program && e.nameOnly(h.Text) {
+			e.Log("name_alone_final", map[string]any{"seq": h.Seq, "heard": h.Text, "interim": said})
+			h.Text = said
 		}
 	}
 	if h.Seq == e.lastInterimSeq && !e.Attn.Awake() && !readBack(e.lastInterim) && e.lostName(e.lastInterim, h.Text) {
