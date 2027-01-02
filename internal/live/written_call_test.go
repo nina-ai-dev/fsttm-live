@@ -110,6 +110,7 @@ func TestACallWrittenAsTextIsTheCall(t *testing.T) {
 		"a sentence, then two in fences":  {"Turning it off and to 22 degrees.  \n\n```json\n" + named("name", "air_switch", on) + "\n```\n```json\n" + named("name", "air_adjust", warm) + "\n```", []string{"air_switch " + on, "air_adjust " + warm}},
 		"a sentence, then a list fenced":  {"It is now set.\n\n```json\n[" + named("name", "air_adjust", warm) + "," + named("name", "air_switch", on) + "]\n```", []string{"air_adjust " + warm, "air_switch " + on}},
 		"under calls, fenced":             {"```json\n{\"calls\": [" + named("name", "air_switch", on) + "]}\n```", []string{"air_switch " + on}},
+		"under function_calls":            {"{\"function_calls\": [" + named("name", "air_switch", on) + "]}", []string{"air_switch " + on}},
 		"CONTROL: the call as it must be": {"call air_switch " + on, []string{"air_switch " + on}},
 	} {
 		m, out, requests, called, logged := writingMind(t, c.text, "Done.")

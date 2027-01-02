@@ -17,7 +17,7 @@ import (
 // (MindWordless).
 //
 // Only the forms that were seen are known here: a whole reply that is JSON, or JSON in ``` after a sentence, and in it
-// {"name" or "tool": a tool, "arguments": {…}}, several in a list or under "calls"; and a whole reply that is the arguments
+// {"name" or "tool": a tool, "arguments": {…}}, several in a list or under "calls", "function_calls" or "tool_calls"; and a whole reply that is the arguments
 // alone. What a sentence before it says ("The fan is off.") was not so when it was written: it goes with it. This is the
 // text mind's alone: Gemini's Live voice speaks itself, and there is no text to look at before it is heard.
 
@@ -142,7 +142,7 @@ func (m *TextMind) written(reply map[string]any) *writtenCall {
 			continue
 		}
 		if one, ok := v.(map[string]any); ok {
-			if all, several := one["calls"].([]any); several {
+			if all, several := severalIn(one); several {
 				v = all
 			} else if _, _, named := namedCall(one); !named {
 				if t, is := argumentsAlone(tools, one); whole && is {
@@ -177,6 +177,16 @@ func namedCall(x any) (name string, args map[string]any, ok bool) {
 	}
 	args, _ = a.(map[string]any)
 	return name, args, ok && has && name != ""
+}
+
+// severalIn: the calls that an object holds as a list.
+func severalIn(one map[string]any) ([]any, bool) {
+	for _, k := range []string{"calls", "function_calls", "tool_calls"} {
+		if all, is := one[k].([]any); is {
+			return all, true
+		}
+	}
+	return nil, false
 }
 
 // argumentsAlone: an object that has the arguments of a tool of hers, two at least, and nothing else. tool: that one's name,
