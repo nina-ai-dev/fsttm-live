@@ -129,6 +129,8 @@ func main() {
 				switch e.Kind {
 				case live.MindSaid:
 					said.WriteString(e.Text)
+				case live.MindFailed:
+					said.WriteString(" [failed: " + e.Err.Error() + "]")
 				case live.MindDone, live.MindClosed:
 					break wait
 				}

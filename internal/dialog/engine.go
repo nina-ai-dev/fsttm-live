@@ -353,7 +353,8 @@ type Engine struct {
 	// toolCalls, toolQuiet: this reply's tool calls, and those whose result owed the person nothing (live.Quiet): a
 	// silent reply whose every call was quiet is silent by right, and has no follow-up
 	toolCalls, toolQuiet int
-	wordless             bool // this reply's mind had nothing that can be said (live.MindWordless)
+	wordless             bool  // this reply's mind had nothing that can be said (live.MindWordless)
+	failed               error // why this reply's mind failed (live.MindFailed); nil: it did not
 
 	// hush: every other sound stops while the person and she talk (the maintainer, 2026-12-05, build 61: ducking did not
 	// work; "when her name is detected, ALL sound output from any source STOPS"), and continues after the exchange
@@ -1572,6 +1573,16 @@ func (e *Engine) sendWords(text string, named bool) {
 // UnreachableWords: her words when her mind cannot be reached and the host has none of its own (Config.Unreachable).
 const UnreachableWords = "Sorry, I can't reach my voice right now."
 
+// unreachableWords: what is said of a mind that failed, whether the turn could not be sent or nothing came of it.
+func (e *Engine) unreachableWords(err error) string {
+	if f := e.cfg.Unreachable; f != nil {
+		if w := strings.TrimSpace(f(err)); w != "" {
+			return w
+		}
+	}
+	return UnreachableWords
+}
+
 func (e *Engine) send(text string) {
 	if e.replying {
 		e.Log("busy", map[string]any{"text": text})
@@ -1590,13 +1601,7 @@ func (e *Engine) send(text string) {
 	id, err := e.mind.Turn(live.WithToolTurnWords(e.ctx, text), turn)
 	if err != nil {
 		e.Log("mind_error", map[string]any{"err": err.Error()})
-		words := UnreachableWords
-		if f := e.cfg.Unreachable; f != nil {
-			if w := strings.TrimSpace(f(err)); w != "" {
-				words = w
-			}
-		}
-		e.say(words)
+		e.say(e.unreachableWords(err))
 		return
 	}
 	e.turnID = id
@@ -1626,7 +1631,7 @@ func (e *Engine) beginReply() {
 	e.newsT, e.heardT = time.Now(), time.Time{}
 	e.notePlayed = false
 	e.toolUsed, e.nudged, e.nudgeNext = false, e.nudgeNext, false
-	e.toolCalls, e.toolQuiet, e.wordless = 0, 0, false
+	e.toolCalls, e.toolQuiet, e.wordless, e.failed = 0, 0, false, nil
 	e.sentT, e.firstT = time.Now(), time.Time{}
 	if s := strings.TrimSpace(e.said.String()); s != "" {
 		e.prevSaid = s
@@ -1714,6 +1719,8 @@ func (e *Engine) onMind(m live.MindEvent) {
 		e.Log("mind_interrupted", nil)
 	case live.MindWordless:
 		e.wordless = true
+	case live.MindFailed:
+		e.failed = m.Err
 	case live.MindDone, live.MindClosed:
 		if m.Kind == live.MindClosed {
 			e.Log("mind_closed", map[string]any{"err": m.Text})
@@ -1723,6 +1730,14 @@ func (e *Engine) onMind(m live.MindEvent) {
 		}
 		e.mindDone = true
 		e.whole = m.Kind == live.MindDone && !e.cutShort
+		if err := e.failed; err != nil {
+			e.failed, e.whole, e.toolUsed = nil, false, false // nothing of hers came: no delivery, and no follow-up to wait for
+			// as with a reply that never came (noReply): a note's turn keeps its silence and is retried
+			if len(e.notesInTurn) == 0 && strings.TrimSpace(e.said.String()) == "" {
+				e.say(e.unreachableWords(err))
+				return
+			}
+		}
 		if e.wordless {
 			e.wordless = false
 			if e.noReply(e.toolCalls > 0) {

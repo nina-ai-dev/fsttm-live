@@ -22,6 +22,7 @@ const (
 	MindToolQuiet                   // Text: a tool whose result owes the person nothing (Quiet), sent before its result
 	MindClosed                      // the session ended (it resumes on the next turn)
 	MindWordless                    // what came of the turn is nothing to say (a call written as text, twice): the host's words for a silent mind; MindDone follows
+	MindFailed                      // Err: nothing of hers came of the turn, the mind failed: what is said of it, and what becomes of the turn, are the engine's; MindDone follows
 )
 
 type MindEvent struct {
@@ -29,6 +30,7 @@ type MindEvent struct {
 	Kind MindKind
 	PCM  []byte
 	Text string
+	Err  error // MindFailed: why
 }
 
 // ToolFunc answers one function call (synchronous tools: 3.1 Flash Live waits for them). Its result is the model's to

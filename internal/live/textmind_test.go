@@ -362,8 +362,27 @@ func TestTheTextMindAsksOnceMoreAfterABrokenToolCall(t *testing.T) {
 	if _, err := m.Turn(context.Background(), "hello"); err != nil {
 		t.Fatal(err)
 	}
-	if said := waitDone(t, out); said != "Sorry, I can't think right now." || len(*requests) != 2 {
+	if said := waitDone(t, out); said != "" || len(*requests) != 2 { // a failure is no reply of hers
 		t.Fatalf("broken twice: said %q after %d requests", said, len(*requests))
+	}
+}
+
+// failure: the turn's MindFailed, with nothing said before it.
+func failure(t *testing.T, out chan MindEvent) error {
+	for {
+		select {
+		case e := <-out:
+			switch e.Kind {
+			case MindFailed:
+				return e.Err
+			case MindSaid:
+				t.Fatalf("a failure said as a reply of hers: %q", e.Text)
+			case MindDone:
+				t.Fatal("the turn ended with no failure told")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no failure within 5 s")
+		}
 	}
 }
 
@@ -373,7 +392,7 @@ func blackHole(ctx context.Context, network, addr string) (net.Conn, error) {
 	return nil, &net.OpError{Op: "dial", Net: network, Err: ctx.Err()}
 }
 
-// With the network gone her "I can't think" comes within her reply's time, she is not connected (her status says why),
+// With the network gone her turn fails within her reply's time, she is not connected (her status says why),
 // and she is tried again until a dial goes through (2 January 2027: a test guest with its way out dropped answered
 // nothing; her bar said "here").
 func TestATextMindWithTheNetworkGoneSaysSoInTimeAndComesBack(t *testing.T) {
@@ -394,22 +413,11 @@ func TestATextMindWithTheNetworkGoneSaysSoInTimeAndComesBack(t *testing.T) {
 	if _, err := m.Turn(context.Background(), "How warm is it?"); err != nil {
 		t.Fatal(err)
 	}
-	said := ""
-	for said == "" {
-		select {
-		case e := <-out:
-			if e.Kind == MindSaid {
-				said = e.Text
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("nothing said within 5 s with the network gone")
-		}
+	if err := failure(t, out); !dialFailed(err) { // the engine's and the host's words are chosen by it
+		t.Fatalf("failed with %v, not a dial", err)
 	}
 	if took := time.Since(began); took > 2*time.Second {
-		t.Fatalf("said after %v: her reply has ended long before", took)
-	}
-	if said != "Sorry, I can't think right now." { // no words of the host's: her own
-		t.Fatalf("said %q", said)
+		t.Fatalf("failed after %v: her reply has ended long before", took)
 	}
 	if m.Connected() {
 		t.Fatal("connected with its server not dialled: her status would say she is here")
@@ -443,44 +451,5 @@ func TestATextMindWhoseServerRefusesStaysConnected(t *testing.T) {
 	}
 	if !m.Connected() {
 		t.Fatal("not connected after a refusal: her bar would say no internet")
-	}
-}
-
-// The host's words for it, in the first turn too: the car's "I can't reach the internet…" (2 January 2027: the first
-// turn with the network gone said "Sorry, I can't think right now."). CONTROL: a server that refuses is reached: her own.
-func TestATextMindSaysTheHostsWordsWhenItsServerIsNotDialled(t *testing.T) {
-	was := DialWait
-	DialWait = 200 * time.Millisecond
-	defer func() { DialWait = was }()
-	host := func(error) string { return "No internet here." }
-	say := func(m *TextMind, out chan MindEvent) string {
-		if err := m.Connect(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := m.Turn(context.Background(), "hi"); err != nil {
-			t.Fatal(err)
-		}
-		for {
-			select {
-			case e := <-out:
-				if e.Kind == MindSaid {
-					return e.Text
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatal("nothing said")
-			}
-		}
-	}
-	out := make(chan MindEvent, 16)
-	if got := say(&TextMind{URL: "http://192.0.2.1:9/v1", Model: "local", Out: out, dial: blackHole, Unreached: host}, out); got != "No internet here." {
-		t.Fatalf("not dialled: %q", got)
-	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, `{"error":{"message":"bad key"}}`, http.StatusUnauthorized)
-	}))
-	defer srv.Close()
-	out2 := make(chan MindEvent, 16)
-	if got := say(&TextMind{URL: srv.URL, Model: "local", Out: out2, Unreached: host}, out2); got != "Sorry, I can't think right now." {
-		t.Fatalf("CONTROL, refused: %q", got)
 	}
 }
