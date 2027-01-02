@@ -52,6 +52,18 @@ func minds(t *testing.T, down *atomic.Bool) map[string]outageMind {
 	return map[string]outageMind{"text": text, "live": voice}
 }
 
+// idle waits for a text mind's turns to end: one still out would start the tries again after the test's Close, beside
+// the next test's settings.
+func idle(m outageMind) {
+	text, ok := m.(*TextMind)
+	for ok {
+		text.mu.Lock()
+		ok = len(text.activity) > 0
+		text.mu.Unlock()
+		time.Sleep(time.Millisecond)
+	}
+}
+
 // outage: the network goes, and a note's turn finds it gone.
 func outage(t *testing.T, m outageMind, down *atomic.Bool) {
 	t.Helper()
@@ -64,6 +76,7 @@ func outage(t *testing.T, m outageMind, down *atomic.Bool) {
 			}
 			time.Sleep(5 * time.Millisecond)
 		}
+		idle(m)
 	}
 }
 
@@ -78,6 +91,7 @@ func TestAPersonsTurnAfterTheOutageTriesAndGoesThrough(t *testing.T) {
 		if _, err := m.Turn(WithByPerson(context.Background()), "How warm is it?"); err != nil {
 			t.Errorf("%s: %v", kind, err)
 		}
+		idle(m)
 		m.Close()
 	}
 }
