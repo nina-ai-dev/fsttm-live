@@ -30,7 +30,7 @@ dialog:
   # reply_timeout: 10s                   # her turn is given up when nothing of her reply came this long (a local model: longer)
   # names: [Ada]                        # the names that wake the voice (each, and hey/hi/hello before it); the first is its name
   # words:                               # the lines the engine tells the model (internal/config/words.go); empty: its defaults
-  #   stop_tail: ", stop the music."
+  #   program_on: "(Music is playing.)"
   wake:                                  # who hears her name
     mode: shadow                         # cloud: the transcriber; shadow: and the local spotter, logged; local: asleep, only what the spotter woke goes to the cloud
     model: ~/models/sherpa-kws/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01

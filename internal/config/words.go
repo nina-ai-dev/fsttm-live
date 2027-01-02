@@ -23,8 +23,8 @@ type Words struct {
 	// ProgramOn, ProgramOff: something plays with its sound (the voice sleeps after each reply), or no longer does.
 	ProgramOn  string `yaml:"program_on"`
 	ProgramOff string `yaml:"program_off"`
-	// StopTail: what follows the name when the person's words stop what is playing (the turn sent is the name, then
-	// this).
+	// Deprecated: StopTail is read by nothing: a stop that the final transcript lost goes to the mind as the words that
+	// were heard. Kept so that a host or a config file that sets it still builds and loads.
 	StopTail string `yaml:"stop_tail"`
 	// ReadAloud, ReadCut, ReadShown: a text the second voice read (ReadAloud + text), cut ({why} is replaced by why it
 	// was cut; then the text), or could not read and is shown (ReadShown + text). ReadShownSay: what the voice is
@@ -60,7 +60,6 @@ var DefaultWords = Words{
 	ProgramOn: "(The radio or a video is playing with its sound: after each reply you sleep, and the person must say " +
 		"your name to speak to you again. While it plays, do not end a reply with a question: say what you did, briefly.)",
 	ProgramOff:   "(Nothing plays with its sound any more: the person can answer you without your name again.)",
-	StopTail:     ", stop the radio.",
 	ReadAloud:    "You explained to the person, aloud, just now: ",
 	ReadCut:      "Your explanation was cut ({why}) and is on the person's screen, not spoken: ",
 	ReadShown:    "Your explanation, shown on the person's screen, not spoken: ",
@@ -86,7 +85,7 @@ func (w Words) Or(d Words) Words {
 		Woken: pick(w.Woken, d.Woken), Named: pick(w.Named, d.Named), Unclear: pick(w.Unclear, d.Unclear),
 		Continued: pick(w.Continued, d.Continued), ToolSilent: pick(w.ToolSilent, d.ToolSilent), ToolQuiet: pick(w.ToolQuiet, d.ToolQuiet),
 		ProgramOn: pick(w.ProgramOn, d.ProgramOn), ProgramOff: pick(w.ProgramOff, d.ProgramOff),
-		StopTail: pick(w.StopTail, d.StopTail), ReadAloud: pick(w.ReadAloud, d.ReadAloud),
+		StopTail: w.StopTail, ReadAloud: pick(w.ReadAloud, d.ReadAloud),
 		ReadCut: pick(w.ReadCut, d.ReadCut), ReadShown: pick(w.ReadShown, d.ReadShown),
 		ReadShownSay: pick(w.ReadShownSay, d.ReadShownSay), CutWhy: w.CutWhy, Reported: pick(w.Reported, d.Reported),
 		StopCut: pick(w.StopCut, d.StopCut),

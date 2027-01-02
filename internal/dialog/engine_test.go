@@ -10,7 +10,6 @@ import (
 	"github.com/ibnHatab/fsttm/go/pkg/attention"
 	"github.com/ibnHatab/fsttm/go/pkg/fsm"
 	"github.com/nina-ai-dev/fsttm-live/internal/audio"
-	"github.com/nina-ai-dev/fsttm-live/internal/config"
 	"github.com/nina-ai-dev/fsttm-live/internal/live"
 )
 
@@ -1628,26 +1627,47 @@ func TestNoNarratorTheScreenAndAWord(t *testing.T) {
 	}
 }
 
-// The radio playing (the maintainer, 2026-12-05, build 60): "Nina, stop" heard in the interim words reaches her as a
-// stop for the radio even when the final transcript lost it. CONTROL: the radio off, the final is given as it is; the
-// radio on, a stop without her name while she sleeps reaches nothing.
+// The radio playing (the maintainer, 2026-12-05, build 60): "Nina, stop" heard in the interim words reaches her though
+// the final transcript lost it: as the interim words that were heard as the stop, with no player named by the host.
+// CONTROL: the radio off, the final is given as it is; the radio on, a stop without her name while she sleeps reaches
+// nothing.
 func TestAStopForTheRadioSurvivesAPartialTranscript(t *testing.T) {
-	say := func(r *rig, interim, final string) {
+	say := func(r *rig, final string, interims ...string) {
 		r.e.onVad(audio.Event{Kind: audio.Start})
 		s := r.e.seq
-		r.e.onHeard(live.Heard{Seq: s, Text: interim})
+		for _, interim := range interims {
+			r.e.onHeard(live.Heard{Seq: s, Text: interim})
+		}
 		r.e.onVad(audio.Event{Kind: audio.End, Voiced: 600 * time.Millisecond, Pitched: 500 * time.Millisecond})
 		r.e.onHeard(live.Heard{Seq: s, Text: final, Final: true})
 	}
-	r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
-	r.e.Program(true)
-	say(r, "Nina, stop the", "Nina.")
-	if len(r.mind.turns) != 1 || r.mind.turns[0] != bareName+config.DefaultWords.StopTail || !r.has("program_stop") {
-		t.Fatalf("the stop was lost: %q", r.mind.turns)
+	for _, c := range []struct {
+		interims []string
+		want     string
+	}{
+		{[]string{"Nina, stop the"}, "Nina, stop the"},
+		{[]string{"Nina, stop the video"}, "Nina, stop the video"},                                         // not the radio: the person's player
+		{[]string{"Nina, stop", "Nina, stop the podcast", "Nina, stop the bus"}, "Nina, stop the podcast"}, // the last taken as a stop
+	} {
+		r := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+		r.e.Program(true)
+		say(r, "Nina.", c.interims...)
+		if len(r.mind.turns) != 1 || r.mind.turns[0] != c.want || !r.has("program_stop") {
+			t.Fatalf("%q: the stop was lost or rewritten: %q", c.interims, r.mind.turns)
+		}
+	}
+	// her "Yes?" to her name: a stop without her name, sent with it as before
+	w := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
+	w.e.Program(true)
+	say(w, "Nina.", "Nina")
+	w.reply("Yes?")
+	say(w, "the", "stop the video")
+	if len(w.mind.turns) != 2 || w.mind.turns[1] != bareName+", stop the video" {
+		t.Fatalf("a stop without her name: %q", w.mind.turns)
 	}
 	c := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
-	say(c, "Nina, stop the", "Nina, what time")
-	if len(c.mind.turns) != 1 || c.mind.turns[0] == bareName+config.DefaultWords.StopTail {
+	say(c, "Nina, what time", "Nina, stop the")
+	if len(c.mind.turns) != 1 || c.mind.turns[0] != "Nina, what time" {
 		t.Fatalf("CONTROL: the radio off: %q", c.mind.turns)
 	}
 	c2 := newRig(t, Config{FollowUp: 10 * time.Second, StartAsleep: true})
