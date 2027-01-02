@@ -151,9 +151,11 @@ type Config struct {
 	// shown: the reply's words all the same (nina-controller, 2026-12-10: a line typed in setup mode got an empty reply).
 	Unreachable func(err error) string
 	// NoReply: the host's words when the reply timeout ends a turn somebody waits for (a typed or heard one, never
-	// a note or a reminder) and nothing of hers came: said once, in place of her silence (2 January 2027, SITL: a
-	// local model's long reasoning, 5 turns of 46 with no word). nil or "": nothing is said, as before.
-	NoReply func() string
+	// a note or a reminder) and nothing of hers came: said once, as her "can't reach my voice" words are (say), in
+	// place of her silence (2 January 2027: a local model's long reasoning, 5 turns of 46 with no word). called: a tool
+	// was called in this turn, and its deed may be done: words that ask for it again would do it twice. nil or "":
+	// nothing is said, as before.
+	NoReply func(called bool) string
 	Knob    Level         // the lowest NOTE level spoken while awake (urgent also asleep; Off: none)
 	NoteGap time.Duration // a NOTE waits until the floor has been free this long
 	// DictationSilence: dictation goes off by itself after this long with nothing final heard (0: 8 s; dictation.go)
@@ -1760,20 +1762,19 @@ func (e *Engine) onSpkDone(played bool) {
 }
 
 // noReply: a turn of a person's that the reply timeout ended with nothing of hers said gets the host's words
-// (Config.NoReply), once: a note's turn (a reminder, her own telling) keeps its silence, and is retried as before.
-func (e *Engine) noReply() {
+// (Config.NoReply), once, by say: spoken with her local voice, shown with none, and the reply ended by it (true). A
+// note's turn (a reminder, her own telling) keeps its silence, and is retried as before (false: nothing said).
+func (e *Engine) noReply(called bool) bool {
 	if e.cfg.NoReply == nil || len(e.notesInTurn) > 0 || strings.TrimSpace(e.said.String()) != "" {
-		return
+		return false
 	}
-	words := strings.TrimSpace(e.cfg.NoReply())
+	words := strings.TrimSpace(e.cfg.NoReply(called))
 	if words == "" {
-		return
+		return false
 	}
-	e.said.WriteString(words)
-	if e.shown() {
-		e.shownT = time.Now()
-	}
-	e.Log("said", map[string]any{"text": words, "host": "no_reply"})
+	e.Log("no_reply_words", map[string]any{"called": called})
+	e.say(words)
+	return true
 }
 
 // finishReply: the reply has been played; SYSTEM releases the floor.
@@ -2096,9 +2097,11 @@ func (e *Engine) onTick() {
 			if e.audioOut {
 				e.spk.Cut()
 			}
-			e.noReply()
+			called := e.toolCalls > 0
 			e.toolUsed = false // no answer at all, not a silent one: no follow-up to wait for as well
-			e.finishReply()
+			if !e.noReply(called) {
+				e.finishReply()
+			}
 		}
 	}
 	e.stalled()
