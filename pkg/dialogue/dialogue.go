@@ -187,15 +187,20 @@ type Dialogue struct {
 	fclosed   bool
 	rbuf      []byte
 	capt      *audio.Capture
-	wake      *oww.Stream // openWakeWord, fed every frame while wakeHear (wake.engine: oww); under wakeMu
-	wakeMu    sync.Mutex  // wake, and one switch of the wake word at a time (setWake)
-	stops     *oww.Stops  // the interrupter set heard over her voice (dialog.wake.stops; nil: none loaded)
-	stopWords []string    // its words' models, her name apart (the heads her wake word's detector carries too)
-	stopName  bool        // her name is one of its words (the last)
-	stopsRide atomic.Bool // her wake word's detector carries the stop words: it gives them its scores (rideStops)
-	wantWord  wakeWord    // the word a persona set (SetWakeWord), for a listener made after it (under wakeMu)
-	wakeHear  atomic.Bool // wake hears the frames: its mode is in use
-	awakeNow  func() bool // whether she is awake, in place of her engine's status (tests; nil: the engine's)
+	// the host's gate on the room's microphone (RoomGate, gate.go): room is its count of changes twice, and 1 while shut
+	room        atomic.Uint64
+	roomMu      sync.Mutex
+	roomChange  chan struct{} // closed at the next change (under roomMu)
+	roomCapture *audio.Capture
+	wake        *oww.Stream // openWakeWord, fed every frame while wakeHear (wake.engine: oww); under wakeMu
+	wakeMu      sync.Mutex  // wake, and one switch of the wake word at a time (setWake)
+	stops       *oww.Stops  // the interrupter set heard over her voice (dialog.wake.stops; nil: none loaded)
+	stopWords   []string    // its words' models, her name apart (the heads her wake word's detector carries too)
+	stopName    bool        // her name is one of its words (the last)
+	stopsRide   atomic.Bool // her wake word's detector carries the stop words: it gives them its scores (rideStops)
+	wantWord    wakeWord    // the word a persona set (SetWakeWord), for a listener made after it (under wakeMu)
+	wakeHear    atomic.Bool // wake hears the frames: its mode is in use
+	awakeNow    func() bool // whether she is awake, in place of her engine's status (tests; nil: the engine's)
 
 	kwsStops *kws.Stops   // the stop words heard by sherpa's spotter (dialog.wake.stops.keywords; nil: none)
 	sherpa   *kws.Spotter // the spotter her name is heard with (wake.kws), whose model kwsStops shares; nil: none loaded
@@ -395,6 +400,7 @@ func (n *Dialogue) Run(ctx context.Context) error {
 	if a.Confirm.Model == "" { // a neural detector's state spans every frame, silence too: with one, all are sent
 		n.capt.Deaf, n.capt.DeafAfter = n.deaf, audio.DeafFrames(a.Hang, pre)
 	}
+	n.gateCapture(n.capt)
 	if a.EchoCancel != "" {
 		ec, err := n.echoSwitch(a.EchoModule, a.EchoCancel)
 		if err != nil {
@@ -410,11 +416,30 @@ func (n *Dialogue) Run(ctx context.Context) error {
 		// the microphone again whenever it goes (the ReSpeaker unplugged, the device busy at a
 		// restart): a failure is logged once per kind, retried with a backoff to 30 s
 		wait, last := 2*time.Second, ""
+		first := wait
+		seen := uint64(0) // the host's gate as last acted on (gate.go)
 		for ctx.Err() == nil {
+			if s := n.room.Load(); s != seen {
+				if seen&1 == 0 { // it was open: it has shut since, whether or not it is open again
+					n.endRoom(pre + a.Hang)
+				}
+				seen, wait, last = s, first, ""
+				continue
+			}
+			if seen&1 != 0 {
+				select {
+				case <-ctx.Done():
+				case <-n.roomChanged(seen):
+				}
+				continue
+			}
 			t0 := time.Now()
 			err := n.capt.Run(local)
 			if ctx.Err() != nil {
 				break
+			}
+			if n.room.Load() != seen { // the gate ended it, not a failure
+				continue
 			}
 			msg := "the capture ended"
 			if err != nil {
@@ -430,6 +455,8 @@ func (n *Dialogue) Run(ctx context.Context) error {
 			select {
 			case <-ctx.Done():
 			case <-time.After(wait):
+			case <-n.roomChanged(seen):
+				continue
 			}
 			if wait *= 2; wait > 30*time.Second {
 				wait = 30 * time.Second
@@ -456,6 +483,7 @@ func (n *Dialogue) Run(ctx context.Context) error {
 		n.levels.NoMargin()
 	}
 	ep.Levels = n.levels
+	ep.Stale = n.staleFrame
 	n.mu.Unlock()
 	epIn := frames
 	// the wake word hears every frame, utterance or not (not while the mic is off); where the person may switch it on,
@@ -465,6 +493,9 @@ func (n *Dialogue) Run(ctx context.Context) error {
 		epIn = make(chan audio.Frame, 64)
 		go func(out chan<- audio.Frame) {
 			for f := range frames {
+				if n.staleFrame(f) {
+					continue
+				}
 				n.tapFrame(f.PCM)
 				out <- f
 			}
@@ -597,7 +628,7 @@ func (n *Dialogue) Status() plugin.Status {
 	s := n.Engine.Status()
 	ears := "cloud"
 	switch {
-	case n.deaf():
+	case n.deaf() || n.roomShut() && !n.remoteMic.Load():
 		ears = ""
 	case n.wakeOn.Load() || n.earsLocal.Load():
 		ears = "local"

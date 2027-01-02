@@ -5,6 +5,7 @@ package audio
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -27,6 +28,8 @@ const (
 type Frame struct {
 	PCM []byte // s16le mono, 16 kHz
 	Ref int    // RMS of the reference channel, 0 if none
+	// Room: the recording's stamp (Capture.Gate), by which a frame read under a gate since changed is known; 0: none
+	Room uint64
 }
 
 // Capture runs arecord and sends frames until the process ends.
@@ -43,9 +46,13 @@ type Capture struct {
 	Deaf      func() bool
 	DeafAfter int
 	deaf      int // such frames in a row so far
-	mu        sync.Mutex
-	cmd       *exec.Cmd
-	pw        io.Closer // a pipewire: device's stream (no process)
+	// Gate: whether the recording may start now, and the stamp its frames carry. Asked once at each Run, under mu, so
+	// that a Stop after the gate's shutting finds the recorder or the Run finds the gate shut. nil: no gate.
+	Gate  func() (stamp uint64, open bool)
+	stamp uint64
+	mu    sync.Mutex
+	cmd   *exec.Cmd
+	pw    io.Closer // a pipewire: device's stream (no process)
 }
 
 // Move takes the running recording to another PulseAudio source without stopping it (pactl move-source-output: no
@@ -75,19 +82,49 @@ func (c *Capture) Move(source string) error {
 	return err
 }
 
+var errShut = errors.New("capture: the gate is shut")
+
+// gated: the Gate asked for this Run, under mu.
+func (c *Capture) gated() error {
+	if c.Gate == nil {
+		return nil
+	}
+	stamp, open := c.Gate()
+	if !open {
+		return errShut
+	}
+	c.stamp = stamp
+	return nil
+}
+
 func (c *Capture) Run(out chan<- Frame) error {
 	if c.Device == "none" { // no microphone (a SITL, headless: words come typed): silence, paced like a device
+		c.mu.Lock()
+		err := c.gated()
+		c.mu.Unlock()
+		if err != nil {
+			return err
+		}
 		t := time.NewTicker(20 * time.Millisecond)
 		defer t.Stop()
 		for range t.C {
+			if c.Gate != nil {
+				if stamp, open := c.Gate(); !open || stamp != c.stamp {
+					return errShut // no recorder for Stop to end
+				}
+			}
 			if !c.unheard(0) {
-				out <- Frame{PCM: make([]byte, frameByte)}
+				out <- Frame{PCM: make([]byte, frameByte), Room: c.stamp}
 			}
 		}
 		return nil
 	}
 	if node, ok := strings.CutPrefix(c.Device, "pipewire:"); ok { // a PipeWire node: her own stream, no program
 		c.mu.Lock()
+		if err := c.gated(); err != nil {
+			c.mu.Unlock()
+			return err
+		}
 		r, err := pwRecord(node, Rate, c.Channels)
 		if err == nil {
 			c.pw = r
@@ -106,6 +143,10 @@ func (c *Capture) Run(out chan<- Frame) error {
 			"--format=s16le", "--latency-msec=20")
 	} else {
 		cmd = exec.Command("arecord", "-q", "-D", c.Device, "-c", strconv.Itoa(c.Channels), "-r", strconv.Itoa(Rate), "-f", "S16_LE", "-t", "raw")
+	}
+	if err := c.gated(); err != nil {
+		c.mu.Unlock()
+		return err
 	}
 	r, err := cmd.StdoutPipe()
 	if err == nil {
@@ -130,7 +171,7 @@ func (c *Capture) frames(r io.Reader, out chan<- Frame) error {
 		if _, err := io.ReadFull(r, buf); err != nil {
 			return err
 		}
-		f := Frame{PCM: make([]byte, frameByte)}
+		f := Frame{PCM: make([]byte, frameByte), Room: c.stamp}
 		var ref float64
 		for i := 0; i < FrameLen; i++ {
 			copy(f.PCM[2*i:], buf[i*stride+2*c.Speech:i*stride+2*c.Speech+2])
@@ -174,6 +215,23 @@ func (c *Capture) unheard(ref int) bool {
 func (c *Capture) Stop() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.stop()
+}
+
+// StopShut: Stop, unless what records now was started under the gate as it is (a gate shut and opened meanwhile has a
+// new stamp: the recorder of the new opening is not ended by a late call).
+func (c *Capture) StopShut() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.Gate != nil {
+		if stamp, open := c.Gate(); open && stamp == c.stamp {
+			return
+		}
+	}
+	c.stop()
+}
+
+func (c *Capture) stop() {
 	if c.cmd != nil && c.cmd.Process != nil {
 		c.cmd.Process.Kill()
 	}

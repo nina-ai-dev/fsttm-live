@@ -129,6 +129,8 @@ type Endpointer struct {
 	PreRoll time.Duration // audio kept from before the start
 	MaxUtt  time.Duration // longest utterance (media in the room must not hold the floor)
 	Muted   func() bool   // the mic switch: frames are silence while it is off
+	// Stale: a frame to let go unseen: read under a gate since changed (Capture.Gate). nil: none.
+	Stale func(Frame) bool
 	// BargeMargin: a voiced frame within this many dB of the echo reference's envelope is the
 	// person's (her echo, after the array's canceller, is ~22 dB under it; a person near the
 	// array ~3 dB: scripts/calib). 0: no Barge events (no reference: a plain microphone).
@@ -287,6 +289,9 @@ func (p *Endpointer) Run(in <-chan Frame, out chan<- Event) error {
 		bg.sent = false
 	}
 	for f := range in {
+		if p.Stale != nil && p.Stale(f) {
+			continue
+		}
 		pcm := f.PCM
 		if p.Muted != nil && p.Muted() {
 			pcm = silence
