@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -333,5 +334,41 @@ func expect(t *testing.T, code string, want ...string) {
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("sites:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// Another repository inside this one (CI checks its dependencies out into deps/, each with its .git) is not this one's
+// code: its sites are never read. The control: the same file in a folder of this repository's own is read.
+func TestAdhocAnotherRepositoryInsideIsNotRead(t *testing.T) {
+	root := t.TempDir()
+	src := "package p\n\nfunc f(a string) bool { return a == \"why\" }\n"
+	for _, f := range []string{"go.mod", "own/p.go", "deps/other/p.go", "deps/other/.git/HEAD"} {
+		p := filepath.Join(root, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		body := src
+		if f == "go.mod" {
+			body = "module example.org/p\n"
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sites, err := Scan(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var own, other int
+	for _, s := range sites {
+		switch {
+		case strings.HasPrefix(s.Path, "own/"):
+			own++
+		case strings.HasPrefix(s.Path, "deps/"):
+			other++
+		}
+	}
+	if own == 0 || other != 0 {
+		t.Errorf("sites of its own %d (want some), of the other repository %d (want none)", own, other)
 	}
 }

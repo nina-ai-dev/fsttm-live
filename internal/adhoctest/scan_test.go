@@ -399,6 +399,13 @@ type constant struct {
 	timed bool // carries a time unit
 }
 
+// ownRepository: the folder is a repository of its own (it holds .git), such as another repository that CI checks out
+// inside this one (deps/...): its code is that repository's, judged by its own list, never by this one's.
+func ownRepository(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
 // newIndex parses every non-test, hand-written Go file under root (not testdata, vendor, hidden or skipped folders).
 func newIndex(root, skip string) (*index, error) {
 	x := &index{fset: token.NewFileSet()}
@@ -412,7 +419,7 @@ func newIndex(root, skip string) (*index, error) {
 		rel = filepath.ToSlash(rel)
 		if e.IsDir() {
 			n := e.Name()
-			if rel != "." && (n == "testdata" || n == "vendor" || rel == skip || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_")) {
+			if rel != "." && (n == "testdata" || n == "vendor" || rel == skip || strings.HasPrefix(n, ".") || strings.HasPrefix(n, "_") || ownRepository(p)) {
 				return filepath.SkipDir
 			}
 			return nil
