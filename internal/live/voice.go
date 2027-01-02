@@ -136,7 +136,10 @@ type Voice struct {
 	// warming: a session being opened by Warm (closed when it is in place or failed); the lock is
 	// not held while it dials (the dialog must not wait on the network: pero, 2026-11-26, 5.4 s)
 	warming chan struct{}
-	warmErr error  // the last Warm's failure (nil once a session is in place)
+	warmErr error // the last Warm's failure (nil once a session is in place)
+	// offline: the last dial failed for the network and none has gone through since: a turn fails at once with it, and
+	// the session is tried in the background
+	offline error
 	setup   string // the setup logged last (voice_setup: what it costs, setup_sizes.go)
 	// ConnectWait: how long a turn waits for its session to open (0: 8 s). The dial has no deadline of its own (genai's
 	// Connect ignores its context): a turn that waits longer is an error, and the dial goes on in the background
@@ -199,8 +202,10 @@ func (v *Voice) connect(ctx context.Context) error {
 		s, err = c.Live.Connect(ctx, v.Model, cfg)
 	}
 	if err != nil {
+		v.dialled(err)
 		return err
 	}
+	v.dialled(nil)
 	v.gen++
 	v.sess, v.goAway, v.open, v.offered = s, false, nil, offeredKey(cfg.Tools)
 	v.Log("voice_connected", map[string]any{"ms": time.Since(t).Milliseconds(), "model": v.Model, "resumed": v.handle != ""})
@@ -241,6 +246,7 @@ func (v *Voice) Warm(ctx context.Context) {
 		v.mu.Lock()
 		defer v.mu.Unlock()
 		v.warming = nil
+		v.dialled(err)
 		if err != nil {
 			v.warmErr = err
 			v.Log("voice_warm_failed", map[string]any{"err": err.Error()})
@@ -271,13 +277,31 @@ func (v *Voice) Connect(ctx context.Context) error {
 	return v.connect(ctx)
 }
 
-// Turn sends one text turn and returns its id.
+// dialled: what a try at a session says of the network. Called with v.mu held.
+func (v *Voice) dialled(err error) {
+	switch {
+	case err == nil:
+		v.offline = nil
+	case dialFailed(err):
+		v.offline = err
+	}
+}
+
+// Turn sends one text turn and returns its id. While the last dial failed and none has gone through since, it fails at
+// once and the session is tried in the background.
 func (v *Voice) Turn(ctx context.Context, text string) (int, error) {
 	// the session: the one open, else one Warm opens (now, or already dialling), waited for at most ConnectWait
 	wait := v.ConnectWait
 	if wait <= 0 {
 		wait = 8 * time.Second
 	}
+	v.mu.Lock()
+	if off := v.offline; off != nil && v.sess == nil {
+		v.mu.Unlock()
+		v.Warm(ctx) // nothing while one is out
+		return 0, off
+	}
+	v.mu.Unlock()
 	deadline, dialled := time.NewTimer(wait), false
 	defer deadline.Stop()
 	for {
@@ -311,7 +335,11 @@ func (v *Voice) Turn(ctx context.Context, text string) (int, error) {
 		case <-w:
 		case <-deadline.C:
 			v.Log("voice_unreachable", map[string]any{"waited_s": wait.Seconds()})
-			return 0, fmt.Errorf("voice: not reached within %s", wait)
+			err := fmt.Errorf("voice: not reached within %s", wait)
+			v.mu.Lock()
+			v.offline = err // the dial is still out: its end says how the network is
+			v.mu.Unlock()
+			return 0, err
 		}
 	}
 	defer v.mu.Unlock()

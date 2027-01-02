@@ -338,7 +338,7 @@ type Engine struct {
 	// namedHeard: utterances whose interim words called her by name and said more, while program audio played: the last
 	// such words, by utterance. A final that is her name alone gives way to them.
 	namedHeard map[int]string
-	stopSaid  map[int]string // seq → the stop word heard on the device over her voice in that utterance (StopWord)
+	stopSaid   map[int]string // seq → the stop word heard on the device over her voice in that utterance (StopWord)
 	// stopHold: a stop word heard with no utterance open, its turn held for stopJoin (an utterance that opens then is
 	// the same sentence: it joins it); its echo (her words then), and the hold's generation (a timer's own)
 	stopHold, stopHoldEcho string
@@ -353,6 +353,9 @@ type Engine struct {
 	mindDone bool
 	audioOut bool
 	toolUsed bool // this reply called a tool
+	// byPerson: a person who just spoke or typed started this turn (set where the turn is made). Only such a turn is
+	// answered with words when it fails: her reachability is a state the host shows, never news she tells by herself.
+	byPerson bool
 	// toolCalls, toolQuiet: this reply's tool calls, and those whose result owed the person nothing (live.Quiet): a
 	// silent reply whose every call was quiet is silent by right, and has no follow-up
 	toolCalls, toolQuiet int
@@ -959,7 +962,7 @@ func (e *Engine) onHeard(h live.Heard) {
 			}
 			e.Log("unclear", map[string]any{"seq": h.Seq})
 			e.cutNote = e.cfg.Words.Unclear
-			e.send("")
+			e.send("", true)
 			e.awakeChanged()
 		} else if !h.Refused && strings.TrimSpace(h.Text) == "" && lone && e.Attn.Awake() && !e.replying {
 			// her name alone, which the wake word heard and the transcriber wrote nothing of: it had no answer (the
@@ -1584,7 +1587,7 @@ func (e *Engine) sendWords(text string, named bool) {
 		return
 	}
 	e.wakeAsk = e.nameOnly(text)
-	e.send(text)
+	e.send(text, true)
 }
 
 // send gives the floor to SYSTEM and the turn to the mind.
@@ -1601,7 +1604,7 @@ func (e *Engine) unreachableWords(err error) string {
 	return UnreachableWords
 }
 
-func (e *Engine) send(text string) {
+func (e *Engine) send(text string, byPerson bool) {
 	if e.replying {
 		e.Log("busy", map[string]any{"text": text})
 		return
@@ -1616,10 +1619,15 @@ func (e *Engine) send(text string) {
 	e.cutNote = ""
 	e.cutNarration("reply") // her main session has the floor first: her explanation's reading stops
 	e.beginReply()
+	e.byPerson = byPerson
 	id, err := e.mind.Turn(live.WithToolTurnWords(e.ctx, text), turn)
 	if err != nil {
-		e.Log("mind_error", map[string]any{"err": err.Error()})
-		e.say(e.unreachableWords(err))
+		e.Log("mind_error", map[string]any{"err": err.Error(), "by_person": byPerson})
+		if byPerson {
+			e.say(e.unreachableWords(err))
+		} else {
+			e.finishReply()
+		}
 		return
 	}
 	e.turnID = id
@@ -1751,7 +1759,7 @@ func (e *Engine) onMind(m live.MindEvent) {
 		if err := e.failed; err != nil {
 			e.failed, e.whole, e.toolUsed = nil, false, false // nothing of hers came: no delivery, and no follow-up to wait for
 			// as with a reply that never came (noReply): a note's turn keeps its silence and is retried
-			if len(e.notesInTurn) == 0 && strings.TrimSpace(e.said.String()) == "" {
+			if e.byPerson && strings.TrimSpace(e.said.String()) == "" {
 				e.say(e.unreachableWords(err))
 				return
 			}
@@ -1810,7 +1818,7 @@ func (e *Engine) onSpkDone(played bool) {
 // none, and the reply ended by it (true). A note's turn (a reminder, her own telling) keeps its silence, and is retried as
 // before (false: nothing said).
 func (e *Engine) noReply(called bool) bool {
-	if e.cfg.NoReply == nil || len(e.notesInTurn) > 0 || strings.TrimSpace(e.said.String()) != "" {
+	if e.cfg.NoReply == nil || !e.byPerson || strings.TrimSpace(e.said.String()) != "" {
 		return false
 	}
 	words := strings.TrimSpace(e.cfg.NoReply(called))
@@ -1867,7 +1875,7 @@ func (e *Engine) finishReply() {
 		e.Log("silent_reply", nil)
 		e.cutNote = fmt.Sprintf("(Your last reply had no sound, and the person did not hear it. Say it again aloud, in the same words: %q. Use no tool for it.)\n", said)
 		e.nudgeNext = true
-		e.send("")
+		e.send("", false)
 		return
 	}
 	// a tool called and nothing said (pero, 2026-11-26: the model closed its turn after the screen
@@ -1881,7 +1889,7 @@ func (e *Engine) finishReply() {
 		e.Log("silent_after_tool", nil)
 		e.cutNote = e.cfg.Words.ToolSilent
 		e.nudgeNext = true
-		e.send("")
+		e.send("", false)
 	}
 	if e.program && !e.replying && e.Attn.Awake() {
 		if e.wakeAsk {
@@ -2032,6 +2040,7 @@ func (e *Engine) tryNote() {
 	}
 	e.notesInTurn, e.pending = e.pending, nil
 	e.beginReply()
+	e.byPerson = false
 	turn := fmt.Sprintf("NOTE (%s): %s", n.Level, n.Text)
 	id, err := e.mind.Turn(e.ctx, turn)
 	if err != nil {
@@ -2562,7 +2571,7 @@ func (e *Engine) narrFallback(text string) {
 		return
 	}
 	e.cutNote = e.cfg.Words.ReadShownSay
-	e.send("")
+	e.send("", false)
 }
 
 // stopWords: words that stop the program audio; stopRest: what may follow them ("stop the radio", "quiet please").

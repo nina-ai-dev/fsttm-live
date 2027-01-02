@@ -46,6 +46,7 @@ type TextMind struct {
 	key       string
 	connected bool
 	unreached bool                                                              // its server was not dialled: not connected until a dial goes through again (Connect, a turn)
+	redialing bool                                                              // a turn's own try in the background is out
 	dial      func(ctx context.Context, network, addr string) (net.Conn, error) // a test's stand-in for the network
 	hc        *http.Client
 	nextID    int
@@ -157,6 +158,9 @@ func (m *TextMind) reach(ctx context.Context) error {
 	return c.Close()
 }
 
+// errOffline: the last dial failed and none has gone through since: a dial's failure, told at once.
+var errOffline = &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("the network was not there at the last try")}
+
 // dialFailed: the error is the network's before a connection stood (a name not found, an address not dialled).
 func dialFailed(err error) bool {
 	var dns *net.DNSError
@@ -234,9 +238,23 @@ func (m *TextMind) Expire(id int, sent time.Time, budget time.Duration) (time.Du
 	return waited, expired
 }
 
-// Turn sends a text turn; its events come on Out.
+// Turn sends a text turn; its events come on Out. While the last dial failed and none has gone through since, it
+// fails at once (errOffline) and the server is tried in the background, so that the next one finds it.
 func (m *TextMind) Turn(ctx context.Context, text string) (int, error) {
 	m.mu.Lock()
+	if m.unreached {
+		if !m.redialing {
+			m.redialing = true
+			go func(ctx context.Context) {
+				_ = m.Connect(ctx) // its failure is the state as it is
+				m.mu.Lock()
+				m.redialing = false
+				m.mu.Unlock()
+			}(context.WithoutCancel(ctx))
+		}
+		m.mu.Unlock()
+		return 0, fmt.Errorf("text mind: %w", errOffline)
+	}
 	if !m.connected {
 		m.mu.Unlock()
 		if err := m.Connect(ctx); err != nil {

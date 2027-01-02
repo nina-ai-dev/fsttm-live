@@ -180,7 +180,7 @@ func TestATypedLineAndANoteAreFromNowhere(t *testing.T) {
 	h.e.tryNote()
 	h.reply("The kettle boils.")
 	h.e.cutNote = "(Say it again.)"
-	h.e.send("")
+	h.e.send("", true)
 	if len(h.turns) != 4 || h.turns[0] != 320.0 || h.turns[1] != nil || h.turns[2] != nil || h.turns[3] != nil {
 		t.Errorf("turns from %v, want 320 and three from nowhere", h.turns)
 	}
