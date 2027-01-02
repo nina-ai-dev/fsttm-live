@@ -107,7 +107,7 @@ func ParseNote(s string) (Note, bool) {
 }
 
 type Note struct {
-	Level Level
+	Level Level // its urgency
 	Text  string
 	// Asleep: said while she sleeps (the host's mark for what her rules say is to be said now: an office greeting).
 	// It passes the filter asleep, is spoken with the microphone as it is (closed: nothing goes upstream unless her
@@ -2009,6 +2009,34 @@ func (e *Engine) Withdraw(key string) {
 	e.Log("note_withdrawn", map[string]any{"key": key, "notes": before - len(e.pending) - len(e.notesInTurn)})
 }
 
+// joined: what came together is said together, one turn for all that waits: the highest urgency, a question where one
+// of them asks, the texts in their order; keys: the host's handles on those that have one.
+func joined(notes []Note) (n Note, keys []string) {
+	n = notes[0]
+	texts := make([]string, 0, len(notes))
+	for _, p := range notes {
+		n.Level, n.Ask = max(n.Level, p.Level), n.Ask || p.Ask
+		texts = append(texts, p.Text)
+		if p.Key != "" {
+			keys = append(keys, p.Key)
+		}
+	}
+	n.Text = strings.Join(texts, "\n")
+	return n, keys
+}
+
+// kind: what a note is to the person: a question of the host's, or something told.
+func (n Note) kind() string {
+	if n.Ask {
+		return "ask"
+	}
+	return "tell"
+}
+
+// words: the note as her mind reads it, made here alone from its fields. Nobody reads a note's fields back from them:
+// the turn's event carries them (note, level, kind, keys).
+func (n Note) words() string { return fmt.Sprintf("NOTE (%s): %s", n.Level, n.Text) }
+
 // tryNote: a NOTE takes a free floor (transition 5, G from FREE), never the person's. An
 // urgent one goes as soon as the floor is free; the others wait NoteGap, the person's chance
 // to go on.
@@ -2019,20 +2047,9 @@ func (e *Engine) tryNote() {
 	if e.hearer == HearField { // the person dictates: a note waits, and is said when dictation is over
 		return
 	}
-	n := e.pending[0]
-	for _, p := range e.pending[1:] {
-		n.Level = max(n.Level, p.Level)
-	}
+	n, keys := joined(e.pending)
 	if n.Level < Urgent && time.Since(e.freeT) < e.cfg.NoteGap {
 		return
-	}
-	// what came together is said together: one turn for all that waits
-	if len(e.pending) > 1 {
-		var ts []string
-		for _, p := range e.pending {
-			ts = append(ts, p.Text)
-		}
-		n.Text = strings.Join(ts, "\n")
 	}
 	if err := e.Turn.SystemAction('G'); err != nil {
 		return
@@ -2040,7 +2057,7 @@ func (e *Engine) tryNote() {
 	e.notesInTurn, e.pending = e.pending, nil
 	e.beginReply()
 	e.byPerson = false
-	turn := fmt.Sprintf("NOTE (%s): %s", n.Level, n.Text)
+	turn := n.words()
 	id, err := e.mind.Turn(e.ctx, turn)
 	if err != nil {
 		e.Log("mind_error", map[string]any{"err": err.Error()})
@@ -2050,7 +2067,11 @@ func (e *Engine) tryNote() {
 	e.turnID = id
 	e.sentT = time.Now()
 	e.uttEnd = e.sentT
-	e.Log("turn", map[string]any{"turn": id, "text": turn, "note": true})
+	d := map[string]any{"turn": id, "text": turn, "note": true, "level": n.Level.String(), "kind": n.kind()}
+	if len(keys) > 0 {
+		d["keys"] = keys
+	}
+	e.Log("turn", d)
 }
 
 // Keep a note until the response is delivered. A short delay keeps failed connections from

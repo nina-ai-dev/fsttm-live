@@ -1345,6 +1345,9 @@ func (n *Dialogue) Note(level, text string) error {
 	return nil
 }
 
+// A note's turn says what it is in fields of its event, never for a host to read from its words: "note": true, "level"
+// (its urgency), "kind" ("ask" or "tell") and "keys" (NoteKey's, of the notes said in it).
+//
 // NoteKey is Note with the host's handle on it: Withdraw(key) takes it back while it waits, or would be retried, and
 // as the silent line it became when filtered (a question the person answered another way: never said or known after).
 func (n *Dialogue) NoteKey(key, level, text string) error {
