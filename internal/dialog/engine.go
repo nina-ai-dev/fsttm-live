@@ -354,15 +354,10 @@ type Engine struct {
 	turnID   int  // the mind's id of that turn
 	mindDone bool
 	audioOut bool
-	toolUsed bool // this reply called a tool
 	// byPerson: a person who just spoke or typed started this turn (set where the turn is made). Only such a turn is
 	// answered with words when it fails: her reachability is a state the host shows, never news she tells by herself.
 	byPerson bool
-	// toolCalls, toolQuiet: this reply's tool calls, and those whose result owed the person nothing (live.Quiet): a
-	// silent reply whose every call was quiet is silent by right, and has no follow-up
-	toolCalls, toolQuiet int
-	wordless             bool  // this reply's mind had nothing that can be said (live.MindWordless)
-	failed               error // why this reply's mind failed (live.MindFailed); nil: it did not
+	rec      replyRecord // what happened in this reply (followup.go)
 
 	// hush: every other sound stops while the person and she talk (the maintainer, 2026-12-05, build 61: ducking did not
 	// work; "when her name is detected, ALL sound output from any source STOPS"), and continues after the exchange
@@ -749,7 +744,7 @@ func (e *Engine) onVad(ev audio.Event) {
 		if e.bare[e.seq] {
 			// what it means, for her: after a "go to sleep" a bare "Nina" was taken for more of the
 			// goodbye ("Okay, call me when you need me" again; pero, 2026-11-26)
-			e.cutNote = e.cfg.Words.Woken
+			e.tell(e.cfg.Words.Woken)
 			e.dispatch(e.calledAs(e.seq), false) // the floor is free now: her turn
 		}
 	}
@@ -963,14 +958,14 @@ func (e *Engine) onHeard(h live.Heard) {
 				e.Attn.OnUtterance(strings.ToLower(e.nameWord()))
 			}
 			e.Log("unclear", map[string]any{"seq": h.Seq})
-			e.cutNote = e.cfg.Words.Unclear
+			e.tell(e.cfg.Words.Unclear)
 			e.send("", true)
 			e.awakeChanged()
 		} else if !h.Refused && strings.TrimSpace(h.Text) == "" && lone && e.Attn.Awake() && !e.replying {
 			// her name alone, which the wake word heard and the transcriber wrote nothing of: it had no answer (the
 			// user, 2026-12-01). By its sound as when she is asleep, and only with no words at all
 			e.Log("name_unwritten", map[string]any{"seq": h.Seq})
-			e.cutNote = e.cfg.Words.Named
+			e.tell(e.cfg.Words.Named)
 			e.dispatch(e.calledAs(h.Seq), false)
 		}
 		return
@@ -1436,7 +1431,7 @@ func (e *Engine) stopDone(seq int, text string, cut bool) bool {
 	}
 	if !e.bareStop(text) { // a turn: her mind is told her voice is already stopped (StopCut), for forms bareStop lacks
 		delete(e.cutBy, seq)
-		e.cutNote += e.cfg.Words.StopCut
+		e.tell(e.cfg.Words.StopCut)
 		return false
 	}
 	delete(e.cutBy, seq)
@@ -1494,7 +1489,7 @@ func (e *Engine) cut() {
 	}
 	said := strings.TrimSpace(e.said.String())
 	if part := HeardPart(said, frac); said != "" {
-		e.cutNote = fmt.Sprintf("(You were interrupted; the person heard only: \"%s\")\n", part)
+		e.tell(fmt.Sprintf("(You were interrupted; the person heard only: \"%s\")\n", part))
 	}
 	e.Log("cut", map[string]any{"heard_s": heard.Seconds(), "written_s": written.Seconds(), "said": said})
 	e.replying, e.mindDone = false, false
@@ -1609,7 +1604,7 @@ func (e *Engine) noAnswer(why live.NoAnswer, err error) bool {
 	if !e.byPerson || strings.TrimSpace(e.said.String()) != "" {
 		return false
 	}
-	called := e.toolCalls > 0
+	called := e.rec.calls > 0
 	words, asked := "", false
 	if f := e.cfg.NoAnswer; f != nil {
 		words, asked = f(why, called, err)
@@ -1695,8 +1690,8 @@ func (e *Engine) beginReply() {
 	e.shownT = time.Time{}
 	e.newsT, e.heardT = time.Now(), time.Time{}
 	e.notePlayed = false
-	e.toolUsed, e.nudged, e.nudgeNext = false, e.nudgeNext, false
-	e.toolCalls, e.toolQuiet, e.wordless, e.failed = 0, 0, false, nil
+	e.nudged, e.nudgeNext = e.nudgeNext, false
+	e.rec = replyRecord{}
 	e.sentT, e.firstT = time.Now(), time.Time{}
 	if s := strings.TrimSpace(e.said.String()); s != "" {
 		e.prevSaid = s
@@ -1773,24 +1768,23 @@ func (e *Engine) onMind(m live.MindEvent) {
 			e.speakLocal(false)
 		}
 	case live.MindTool:
-		e.toolUsed = true
-		e.toolCalls++
+		e.rec.calls++
 		e.Log("mind_tool", map[string]any{"name": m.Text})
 	case live.MindToolQuiet:
-		e.toolQuiet++
+		e.rec.quiet++
 		e.Log("mind_tool_quiet", map[string]any{"name": m.Text})
 	case live.MindInterrupted:
 		e.cutShort = true
 		e.Log("mind_interrupted", nil)
 	case live.MindWordless:
-		e.wordless = true
+		e.rec.wordless = true
 	case live.MindFailed:
-		e.failed = m.Err
+		e.rec.failed = m.Err
 	case live.MindDone, live.MindClosed:
 		if m.Kind == live.MindClosed {
 			e.Log("mind_closed", map[string]any{"err": m.Text})
 			if m.Err != nil && !e.audioOut && strings.TrimSpace(e.said.String()) == "" {
-				e.failed = m.Err // the session broke with nothing of hers: as a text mind's failure
+				e.rec.failed = m.Err // the session broke with nothing of hers: as a text mind's failure
 			}
 		}
 		if e.cfg.LocalVoice {
@@ -1798,14 +1792,14 @@ func (e *Engine) onMind(m live.MindEvent) {
 		}
 		e.mindDone = true
 		e.whole = m.Kind == live.MindDone && !e.cutShort
-		if err := e.failed; err != nil {
-			e.failed, e.whole, e.toolUsed = nil, false, false // nothing of hers came: no delivery, and no follow-up to wait for
+		if err := e.rec.failed; err != nil {
+			e.rec.failed, e.whole, e.rec.gaveUp = nil, false, true // nothing of hers came: no delivery, and no follow-up
 			if e.noAnswer(live.WhyNoAnswer(err), err) {
 				return
 			}
 		}
-		if e.wordless {
-			e.wordless = false
+		if e.rec.wordless {
+			e.rec.wordless = false
 			if e.noAnswer(live.NoAnswerWordless, nil) {
 				return
 			}
@@ -1891,28 +1885,10 @@ func (e *Engine) finishReply() {
 		}
 		return
 	}
-	// words and no sound (the user's test, 2026-12-01: "Yes?" was shown and not heard; the mind's usage had no reply
-	// tokens): once, the mind says it again, in its own voice and language. Its tools are done already
-	if said := strings.TrimSpace(e.said.String()); !wasNote && e.cfg.Spoken && e.whole && said != "" && !e.audioOut && !e.cfg.Silent && !e.cfg.LocalVoice &&
-		!e.nudged && !e.open && e.Attn.Awake() {
-		e.Log("silent_reply", nil)
-		e.cutNote = fmt.Sprintf("(Your last reply had no sound, and the person did not hear it. Say it again aloud, in the same words: %q. Use no tool for it.)\n", said)
-		e.nudgeNext = true
-		e.send("", false)
+	rec := e.rec
+	rec.note, rec.said, rec.heard, rec.whole = wasNote, strings.TrimSpace(e.said.String()), e.audioOut, e.whole
+	if e.follow(rec) {
 		return
-	}
-	// a tool called and nothing said (pero, 2026-11-26: the model closed its turn after the screen
-	// tool's result, silent): once, she says what she did; not over the person, not asleep
-	// silent by right: every call quiet and nothing said: the model is told so with the next turn (its empty reply is
-	// no example to follow), and nothing is asked of it now
-	if !wasNote && e.toolUsed && e.toolQuiet == e.toolCalls && strings.TrimSpace(e.said.String()) == "" && e.mind != nil {
-		e.mind.Context(e.cfg.Words.ToolQuiet)
-	}
-	if !wasNote && e.toolUsed && e.toolQuiet < e.toolCalls && !e.nudged && !e.audioOut && strings.TrimSpace(e.said.String()) == "" && !e.open && e.Attn.Awake() {
-		e.Log("silent_after_tool", nil)
-		e.cutNote = e.cfg.Words.ToolSilent
-		e.nudgeNext = true
-		e.send("", false)
 	}
 	if e.program && !e.replying && e.Attn.Awake() {
 		if e.wakeAsk {
@@ -2140,7 +2116,7 @@ func (e *Engine) lateHit() {
 	case hit != "":
 		e.nameShape = false
 		e.Log("name_late", map[string]any{"seq": e.seq, "keyword": hit, "peak": peak, "after_end_ms": since.Milliseconds(), "program": e.program})
-		e.cutNote = e.cfg.Words.Woken
+		e.tell(e.cfg.Words.Woken)
 		e.dispatch(e.calledBy(hit), false)
 	}
 }
@@ -2174,7 +2150,7 @@ func (e *Engine) onTick() {
 			if e.audioOut {
 				e.spk.Cut()
 			}
-			e.toolUsed = false // no answer at all, not a silent one: no follow-up to wait for as well
+			e.rec.gaveUp = true // no answer at all, not a silent one: no follow-up to wait for as well
 			if !e.noAnswer(live.NoAnswerTimeout, nil) {
 				e.finishReply()
 			}
@@ -2240,7 +2216,7 @@ func (e *Engine) stalled() {
 	e.cutShort = true
 	e.Log("reply_stalled", map[string]any{"silent_s": waited.Seconds(), "heard_s": heard.Seconds(), "written_s": written.Seconds(),
 		"said": strings.TrimSpace(e.said.String()), "why": "her mind sent nothing more after her reply's sound began"})
-	e.toolUsed = false // as after a timeout: no follow-up to wait for as well
+	e.rec.gaveUp = true // as after a timeout: no follow-up to wait for as well
 	e.finishReply()
 }
 
@@ -2592,7 +2568,7 @@ func (e *Engine) narrFallback(text string) {
 	if e.replying || e.open || !e.isFree() {
 		return
 	}
-	e.cutNote = e.cfg.Words.ReadShownSay
+	e.tell(e.cfg.Words.ReadShownSay)
 	e.send("", false)
 }
 
