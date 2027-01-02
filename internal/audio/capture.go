@@ -35,9 +35,17 @@ type Capture struct {
 	Channels int    // 6 for the ReSpeaker (firmware 6ch), 1 for a plain mic
 	Speech   int    // the channel to keep (0: the ReSpeaker's processed speech)
 	Ref      int    // the echo reference channel, -1 for none
-	mu       sync.Mutex
-	cmd      *exec.Cmd
-	pw       io.Closer // a pipewire: device's stream (no process)
+	// Deaf: whether nobody hears this microphone now (its switch is off: the endpointer then takes every frame for
+	// silence). After DeafAfter such frames in a row, with nothing at the echo reference, the next ones are let go here:
+	// each woke four goroutines to judge silence, 50 times a second, for a microphone that is off (a car's Pi, 2 January
+	// 2027: most of her wakes at rest). The recording goes on and Deaf is asked at each frame, so the first frame after
+	// the switch is heard as before. nil: every frame is sent.
+	Deaf      func() bool
+	DeafAfter int
+	deaf      int // such frames in a row so far
+	mu        sync.Mutex
+	cmd       *exec.Cmd
+	pw        io.Closer // a pipewire: device's stream (no process)
 }
 
 // Move takes the running recording to another PulseAudio source without stopping it (pactl move-source-output: no
@@ -72,7 +80,9 @@ func (c *Capture) Run(out chan<- Frame) error {
 		t := time.NewTicker(20 * time.Millisecond)
 		defer t.Stop()
 		for range t.C {
-			out <- Frame{PCM: make([]byte, frameByte)}
+			if !c.unheard(0) {
+				out <- Frame{PCM: make([]byte, frameByte)}
+			}
 		}
 		return nil
 	}
@@ -132,8 +142,33 @@ func (c *Capture) frames(r io.Reader, out chan<- Frame) error {
 		if c.Ref >= 0 {
 			f.Ref = int(math.Sqrt(ref / FrameLen))
 		}
-		out <- f
+		if !c.unheard(f.Ref) {
+			out <- f
+		}
 	}
+}
+
+// refStill: an echo reference under this (dBFS) is nothing playing: the endpointer takes no voice for one over hers
+// there (barge.frame), and its envelope has fallen under it, from full scale, in 1.75 s.
+const refStill = -70
+
+// DeafFrames: Capture.DeafAfter for an endpointer of this hang and pre-roll: what was open when the microphone went off
+// has ended, the pre-roll is silence, and the reference's envelope is under refStill. More silence changes nothing in it.
+func DeafFrames(hang, preRoll time.Duration) int {
+	return int((max(hang, preRoll) + 3*time.Second) / (20 * time.Millisecond))
+}
+
+// unheard: this frame, its reference's level ref, is one of those let go (Deaf).
+func (c *Capture) unheard(ref int) bool {
+	if c.Deaf == nil || dbfs(ref) > refStill || !c.Deaf() {
+		c.deaf = 0
+		return false
+	}
+	if c.deaf < c.DeafAfter {
+		c.deaf++
+		return false
+	}
+	return true
 }
 
 func (c *Capture) Stop() {

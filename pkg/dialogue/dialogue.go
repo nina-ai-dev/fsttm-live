@@ -371,7 +371,14 @@ func (n *Dialogue) Run(ctx context.Context) error {
 		close(frames)
 		n.fmu.Unlock()
 	}()
+	pre := a.PreRoll
+	if pre <= 0 {
+		pre = 500 * time.Millisecond
+	}
 	n.capt = &audio.Capture{Device: a.Device, Channels: a.Channels, Speech: a.Speech, Ref: a.Ref}
+	if a.Confirm.Model == "" { // a neural detector's state spans every frame, silence too: with one, all are sent
+		n.capt.Deaf, n.capt.DeafAfter = n.deaf, audio.DeafFrames(a.Hang, pre)
+	}
 	if a.EchoCancel != "" {
 		ec, err := n.echoSwitch(a.EchoModule, a.EchoCancel)
 		if err != nil {
@@ -422,10 +429,6 @@ func (n *Dialogue) Run(ctx context.Context) error {
 		margin, noRef = 0, true
 	case margin == 0:
 		margin = 12 // scripts/calib: her echo ~22 dB under the reference, a person ~3 dB
-	}
-	pre := a.PreRoll
-	if pre <= 0 {
-		pre = 500 * time.Millisecond
 	}
 	ep := &audio.Endpointer{Mode: a.VADMode, On: 6, Hang: a.Hang, PreRoll: pre, BargeMargin: margin, MinLevel: a.MinLevel, BargeLevel: a.BargeLevel,
 		MaxUtt: a.MaxUtt, Muted: func() bool { return n.deaf() }}

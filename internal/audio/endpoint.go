@@ -217,7 +217,7 @@ func (b *barge) frame(margin float64, voiced bool, speech []byte, ref int) bool 
 	if b.env < -120 {
 		b.env = -120
 	}
-	over := voiced && b.env > -70 && dbfs(RMS(speech)) >= b.env-margin
+	over := voiced && b.env > refStill && dbfs(RMS(speech)) >= b.env-margin
 	b.hist = append(b.hist, over)
 	if len(b.hist) > 15 {
 		b.hist = b.hist[1:]
