@@ -455,16 +455,16 @@ MECH	internal/live/redial.go | - | limit | 2 * time.Second
 MECH	internal/live/redial.go | - | limit | 30 * time.Second
 MECH	internal/live/redial.go | - | limit | 1500 * time.Millisecond
 WORDS-FORM	internal/dialog/engine.go | Engine.noAnswer | words | switch why
-MECH	internal/dialog/followup.go | Engine.follow | switch | switch r.next(floorNow{canResay: e.cfg.Spoken && !e.cfg.Silent && !e.cfg.LocalVoice, nudged: e.nudged, free: !e.open && e.Attn.Awake()})
+DECIDE	internal/dialog/followup.go | Engine.follow | switch | switch r.next(floorNow{canResay: e.cfg.Spoken && !e.cfg.Silent && !e.cfg.LocalVoice, nudged: e.nudged, free: !e.open && e.Attn.Awake()})
 MECH	internal/live/profile.go | profileThinking | test | strings.TrimSuffix(f.Name(), ".txt")
 MECH	internal/live/verdict.go | declaredTool.fits | switch | switch p.Type
 WORDS-FORM	internal/live/verdict.go | TextMind.judge | words | switch why
-MECH	internal/live/verdict.go | answerOf | edit | strings.Cut(text, "<|channel|>final<|message|>")
-MECH	internal/live/verdict.go | answerOf | test | strings.CutPrefix(text, "<think>")
+WORDS-FORM	internal/live/verdict.go | answerOf | edit | strings.Cut(text, "<|channel|>final<|message|>")
+WORDS-FORM	internal/live/verdict.go | answerOf | test | strings.CutPrefix(text, "<think>")
 MECH	internal/live/verdict.go | answerOf | test | strings.Cut(rest, "</think>")
 MECH	internal/live/verdict.go | machineShape | test | strings.HasPrefix(text, "<think")
 WORDS-FORM	internal/live/verdict.go | machineShape | words | strings.TrimPrefix(p, "json")
-MECH	internal/live/verdict.go | untagged | test | strings.CutPrefix(text[i+1:i+j], "function=")
+WORDS-FORM	internal/live/verdict.go | untagged | test | strings.CutPrefix(text[i+1:i+j], "function=")
 MECH	internal/live/verdict.go | TextMind.callsIn | test | strings.Contains(p, `"arguments"`)
 MECH	internal/live/verdict.go | severalIn | list | []string{"calls", "function_calls", "tool_calls"}
 MECH	internal/live/verdict.go | repeats | test | m["role"] == "tool"
