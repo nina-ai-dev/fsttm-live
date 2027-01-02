@@ -137,10 +137,11 @@ type Voice struct {
 	// not held while it dials (the dialog must not wait on the network: pero, 2026-11-26, 5.4 s)
 	warming chan struct{}
 	warmErr error // the last Warm's failure (nil once a session is in place)
-	// offline: the last dial failed for the network and none has gone through since: a turn fails at once with it, and
-	// the session is tried in the background
-	offline error
-	setup   string // the setup logged last (voice_setup: what it costs, setup_sizes.go)
+	// net: the last dial failed for the network and none has gone through since: the session is tried by itself
+	net redial
+	// Dial, for a test: a session in place of the client's
+	Dial  func(context.Context, *genai.LiveConnectConfig) (VoiceSession, error)
+	setup string // the setup logged last (voice_setup: what it costs, setup_sizes.go)
 	// ConnectWait: how long a turn waits for its session to open (0: 8 s). The dial has no deadline of its own (genai's
 	// Connect ignores its context): a turn that waits longer is an error, and the dial goes on in the background
 	// (the user, 2026-11-30: a DNS failure left her name 25 s unanswered).
@@ -188,18 +189,18 @@ func (v *Voice) config() *genai.LiveConnectConfig {
 // connect opens the session (or resumes it). Called with v.mu held.
 func (v *Voice) connect(ctx context.Context) error {
 	t := time.Now()
-	c, err := client(ctx, v.Client, v.Open)
+	open, err := v.opener(ctx)
 	if err != nil {
 		return err
 	}
 	cfg := v.config()
-	s, err := c.Live.Connect(ctx, v.Model, cfg)
+	s, err := open(cfg)
 	if err != nil && v.handle != "" {
 		// the handle expired (or the setup changed too much to resume): a fresh session
 		v.Log("voice_resume_failed", map[string]any{"err": err.Error()})
 		v.handle = ""
 		cfg = v.config()
-		s, err = c.Live.Connect(ctx, v.Model, cfg)
+		s, err = open(cfg)
 	}
 	if err != nil {
 		v.dialled(err)
@@ -230,18 +231,18 @@ func (v *Voice) Warm(ctx context.Context) {
 	go func() {
 		defer close(done)
 		t := time.Now()
-		var s *genai.Session
-		c, err := client(ctx, v.Client, v.Open)
+		var s voiceSession
+		open, err := v.opener(ctx)
 		if err == nil {
-			s, err = c.Live.Connect(ctx, v.Model, cfg)
+			s, err = open(cfg)
 		}
-		if err != nil && resumed && c != nil {
+		if err != nil && resumed && open != nil {
 			v.Log("voice_resume_failed", map[string]any{"err": err.Error(), "warm": true})
 			v.mu.Lock()
 			v.handle = ""
 			cfg, resumed = v.config(), false
 			v.mu.Unlock()
-			s, err = c.Live.Connect(ctx, v.Model, cfg)
+			s, err = open(cfg)
 		}
 		v.mu.Lock()
 		defer v.mu.Unlock()
@@ -277,18 +278,59 @@ func (v *Voice) Connect(ctx context.Context) error {
 	return v.connect(ctx)
 }
 
-// dialled: what a try at a session says of the network. Called with v.mu held.
-func (v *Voice) dialled(err error) {
-	switch {
-	case err == nil:
-		v.offline = nil
-	case dialFailed(err):
-		v.offline = err
+// VoiceSession: a Live session (Voice.Dial).
+type VoiceSession = voiceSession
+
+// opener: what opens a session with a config.
+func (v *Voice) opener(ctx context.Context) (func(*genai.LiveConnectConfig) (voiceSession, error), error) {
+	if v.Dial != nil {
+		return func(cfg *genai.LiveConnectConfig) (voiceSession, error) { return v.Dial(ctx, cfg) }, nil
 	}
+	c, err := client(ctx, v.Client, v.Open)
+	if err != nil {
+		return nil, err
+	}
+	return func(cfg *genai.LiveConnectConfig) (voiceSession, error) {
+		s, err := c.Live.Connect(ctx, v.Model, cfg)
+		if err != nil {
+			return nil, err
+		}
+		return s, nil
+	}, nil
 }
 
-// Turn sends one text turn and returns its id. While the last dial failed and none has gone through since, it fails at
-// once and the session is tried in the background.
+// dialled: what a try at a session says of the network. Called with v.mu held.
+func (v *Voice) dialled(err error) {
+	if err != nil && dialFailed(err) {
+		v.net.lost(err, v.try)
+		return
+	}
+	v.net.found() // opened, or the server answered and said no
+}
+
+// try: one dial of a session while the network is gone.
+func (v *Voice) try(ctx context.Context) error {
+	v.Warm(context.WithoutCancel(ctx)) // the session it opens outlives the tries
+	v.mu.Lock()
+	w := v.warming
+	v.mu.Unlock()
+	if w != nil {
+		select {
+		case <-w:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.sess == nil && v.warmErr != nil && dialFailed(v.warmErr) {
+		return v.warmErr
+	}
+	return nil
+}
+
+// Turn sends one text turn and returns its id. While the last dial failed and none has gone through since, the turn of
+// a person waits PersonWait for one try (WithByPerson) and any other fails at once.
 func (v *Voice) Turn(ctx context.Context, text string) (int, error) {
 	// the session: the one open, else one Warm opens (now, or already dialling), waited for at most ConnectWait
 	wait := v.ConnectWait
@@ -296,12 +338,18 @@ func (v *Voice) Turn(ctx context.Context, text string) (int, error) {
 		wait = 8 * time.Second
 	}
 	v.mu.Lock()
-	if off := v.offline; off != nil && v.sess == nil {
-		v.mu.Unlock()
-		v.Warm(ctx) // nothing while one is out
-		return 0, off
-	}
+	down := v.sess == nil
 	v.mu.Unlock()
+	if off := v.net.err(); off != nil && down {
+		if byPerson(ctx) {
+			off = v.net.await(ctx, v.try)
+		} else {
+			v.net.keep(v.try)
+		}
+		if off != nil {
+			return 0, off
+		}
+	}
 	deadline, dialled := time.NewTimer(wait), false
 	defer deadline.Stop()
 	for {
@@ -336,9 +384,7 @@ func (v *Voice) Turn(ctx context.Context, text string) (int, error) {
 		case <-deadline.C:
 			v.Log("voice_unreachable", map[string]any{"waited_s": wait.Seconds()})
 			err := fmt.Errorf("voice: not reached within %s", wait)
-			v.mu.Lock()
-			v.offline = err // the dial is still out: its end says how the network is
-			v.mu.Unlock()
+			v.net.lost(err, v.try) // the dial is still out: its end says how the network is
 			return 0, err
 		}
 	}
@@ -647,6 +693,7 @@ func (v *Voice) callTool(ctx context.Context, s voiceSession, gen int, turn *tur
 
 // Close ends the session now (asleep); the next turn resumes it with the handle.
 func (v *Voice) Close() {
+	v.net.stop()
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.closeLocked()

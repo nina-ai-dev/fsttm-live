@@ -1620,7 +1620,11 @@ func (e *Engine) send(text string, byPerson bool) {
 	e.cutNarration("reply") // her main session has the floor first: her explanation's reading stops
 	e.beginReply()
 	e.byPerson = byPerson
-	id, err := e.mind.Turn(live.WithToolTurnWords(e.ctx, text), turn)
+	ctx := live.WithToolTurnWords(e.ctx, text)
+	if byPerson {
+		ctx = live.WithByPerson(ctx)
+	}
+	id, err := e.mind.Turn(ctx, turn)
 	if err != nil {
 		e.Log("mind_error", map[string]any{"err": err.Error(), "by_person": byPerson})
 		if byPerson {

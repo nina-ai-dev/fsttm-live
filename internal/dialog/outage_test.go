@@ -6,10 +6,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/nina-ai-dev/fsttm-live/internal/live"
+	"google.golang.org/genai"
 )
 
 // Her reachability is a state the host shows. She says it only as the answer to a person who just spoke or typed.
@@ -126,6 +128,7 @@ func TestATextMindThatIsOffFailsAtOnceAndComesBack(t *testing.T) {
 	srv.Close() // the network gone: a dial is refused
 	r := newRig(t, Config{Silent: true, Unreachable: func(error) string { return sorryNet }})
 	m := &live.TextMind{URL: url, Model: "local", Out: r.e.MindEv}
+	defer m.Close()
 	r.e.mind = m
 	r.e.onTyped("one")
 	r.answered(t)
@@ -138,3 +141,46 @@ func TestATextMindThatIsOffFailsAtOnceAndComesBack(t *testing.T) {
 		t.Fatalf("shown %q", r.chunks)
 	}
 }
+
+// Gone, a note fails, nobody speaks, back: the mind's own try finds it, and the note is delivered once.
+func TestTheNoteGoesOutAfterTheMindFoundTheNetwork(t *testing.T) {
+	was := live.RedialFirst
+	live.RedialFirst = 20 * time.Millisecond
+	defer func() { live.RedialFirst = was }()
+	var down atomic.Bool
+	down.Store(true)
+	r := newRig(t, Config{Silent: true, Spoken: true, Unreachable: func(error) string { return sorryNet }})
+	m := &live.Voice{Log: func(string, map[string]any) {}, ConnectWait: time.Second, Out: r.e.MindEv,
+		Dial: func(context.Context, *genai.LiveConnectConfig) (live.VoiceSession, error) {
+			if down.Load() {
+				return nil, gone()
+			}
+			return &quietSession{}, nil
+		}}
+	defer m.Close()
+	r.e.mind = m
+	r.e.onNote(Note{Level: Urgent, Text: "The tea timer is up."})
+	r.tryNotes(2)
+	down.Store(false)
+	for end := time.Now().Add(2 * time.Second); !m.Connected(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("not connected again")
+		}
+	}
+	r.tryNotes(1)
+	id := r.e.turnID
+	r.e.onMind(live.MindEvent{Turn: id, Kind: live.MindSaid, Text: "The tea timer is up."})
+	r.e.onMind(live.MindEvent{Turn: id, Kind: live.MindDone})
+	r.tryNotes(2)
+	if len(r.e.pending) != 0 || len(r.e.notesInTurn) != 0 || len(r.chunks) != 1 || r.chunks[0] != "The tea timer is up." {
+		t.Fatalf("pending %v, shown %q", r.e.pending, r.chunks)
+	}
+}
+
+// quietSession: a Live session that takes what is sent and gives nothing.
+type quietSession struct{ closed chan struct{} }
+
+func (s *quietSession) SendClientContent(genai.LiveClientContentInput) error { return nil }
+func (s *quietSession) SendToolResponse(genai.LiveToolResponseInput) error   { return nil }
+func (s *quietSession) Close() error                                         { return nil }
+func (s *quietSession) Receive() (*genai.LiveServerMessage, error)           { select {} }

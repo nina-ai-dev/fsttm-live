@@ -45,8 +45,7 @@ type TextMind struct {
 	fmu       sync.RWMutex // Tools and Funcs, as AddTools replaces them while she runs (taken after mu, never before it)
 	key       string
 	connected bool
-	unreached bool                                                              // its server was not dialled: not connected until a dial goes through again (Connect, a turn)
-	redialing bool                                                              // a turn's own try in the background is out
+	net       redial                                                            // its server was not dialled: not connected until a dial goes through again (Connect, a try)
 	dial      func(ctx context.Context, network, addr string) (net.Conn, error) // a test's stand-in for the network
 	hc        *http.Client
 	nextID    int
@@ -73,16 +72,12 @@ var DialWait = 4 * time.Second
 // Connect reads the key (no session to open). After a dial that failed it dials her server once: until that goes
 // through she is not connected, so her status keeps saying why (no internet) and whoever tries her again keeps trying.
 func (m *TextMind) Connect(ctx context.Context) error {
-	m.mu.Lock()
-	unreached := m.unreached
-	m.mu.Unlock()
-	if unreached {
+	if m.net.err() != nil {
 		if err := m.reach(ctx); err != nil {
+			m.net.lost(err, m.try)
 			return fmt.Errorf("text mind: %w", err)
 		}
-		m.mu.Lock()
-		m.unreached = false
-		m.mu.Unlock()
+		m.net.found()
 	}
 	var b []byte
 	if m.KeyFile != "" { // "" a server that asks for none (a local model, a test's fake: models.mind_url)
@@ -118,6 +113,7 @@ func (m *TextMind) client() *http.Client {
 	defer m.mu.Unlock()
 	if m.hc == nil {
 		tr := http.DefaultTransport.(*http.Transport).Clone()
+		wait := DialWait // as it is now: her tries go on after whoever set it
 		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 			m.mu.Lock()
 			dial := m.dial
@@ -125,7 +121,7 @@ func (m *TextMind) client() *http.Client {
 			if dial == nil {
 				dial = (&net.Dialer{}).DialContext
 			}
-			ctx, cancel := context.WithTimeout(ctx, DialWait)
+			ctx, cancel := context.WithTimeout(ctx, wait)
 			defer cancel()
 			return dial(ctx, network, addr)
 		}
@@ -158,8 +154,17 @@ func (m *TextMind) reach(ctx context.Context) error {
 	return c.Close()
 }
 
-// errOffline: the last dial failed and none has gone through since: a dial's failure, told at once.
-var errOffline = &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("the network was not there at the last try")}
+// try: one dial of her server while it is gone; reached, she is connected again.
+func (m *TextMind) try(ctx context.Context) error {
+	if err := m.reach(ctx); err != nil {
+		return err
+	}
+	m.net.found()
+	if err := m.Connect(context.WithoutCancel(ctx)); err != nil && m.Log != nil { // reached: what else is wrong is the turn's
+		m.Log("mind_error", map[string]any{"err": err.Error(), "text_mind": true})
+	}
+	return nil
+}
 
 // dialFailed: the error is the network's before a connection stood (a name not found, an address not dialled).
 func dialFailed(err error) bool {
@@ -167,7 +172,12 @@ func dialFailed(err error) bool {
 	var op *net.OpError
 	return errors.As(err, &dns) || errors.As(err, &op) && op.Op == "dial"
 }
-func (m *TextMind) Close()              { m.mu.Lock(); m.connected = false; m.mu.Unlock() }
+func (m *TextMind) Close() {
+	m.mu.Lock()
+	m.connected = false
+	m.mu.Unlock()
+	m.net.stop()
+}
 func (m *TextMind) SetVoiceName(string) {}
 func (m *TextMind) Context(line string) { m.ContextKey("", line) }
 
@@ -238,23 +248,20 @@ func (m *TextMind) Expire(id int, sent time.Time, budget time.Duration) (time.Du
 	return waited, expired
 }
 
-// Turn sends a text turn; its events come on Out. While the last dial failed and none has gone through since, it
-// fails at once (errOffline) and the server is tried in the background, so that the next one finds it.
+// Turn sends a text turn; its events come on Out. While the last dial failed and none has gone through since, the turn
+// of a person waits PersonWait for one try (WithByPerson) and any other fails at once; the tries go on by themselves.
 func (m *TextMind) Turn(ctx context.Context, text string) (int, error) {
-	m.mu.Lock()
-	if m.unreached {
-		if !m.redialing {
-			m.redialing = true
-			go func(ctx context.Context) {
-				_ = m.Connect(ctx) // its failure is the state as it is
-				m.mu.Lock()
-				m.redialing = false
-				m.mu.Unlock()
-			}(context.WithoutCancel(ctx))
+	if off := m.net.err(); off != nil {
+		if byPerson(ctx) {
+			off = m.net.await(ctx, m.try)
+		} else {
+			m.net.keep(m.try)
 		}
-		m.mu.Unlock()
-		return 0, fmt.Errorf("text mind: %w", errOffline)
+		if off != nil {
+			return 0, fmt.Errorf("text mind: %w", off)
+		}
 	}
+	m.mu.Lock()
 	if !m.connected {
 		m.mu.Unlock()
 		if err := m.Connect(ctx); err != nil {
@@ -582,12 +589,14 @@ func (m *TextMind) chatWith(ctx context.Context, model string, msgs []map[string
 	if err != nil {
 		if dialFailed(err) { // not connected now: her status says why, and she is tried again (Connect)
 			m.mu.Lock()
-			m.connected, m.unreached = false, true
+			m.connected = false
 			m.mu.Unlock()
+			m.net.lost(err, m.try)
 		}
 		return nil, true, err // unreachable: the next model may be elsewhere
 	}
 	defer resp.Body.Close()
+	m.net.found()
 	var r struct {
 		Choices []struct {
 			Message map[string]any `json:"message"`
