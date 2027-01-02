@@ -372,3 +372,34 @@ func TestAdhocAnotherRepositoryInsideIsNotRead(t *testing.T) {
 		t.Errorf("sites of its own %d (want some), of the other repository %d (want none)", own, other)
 	}
 }
+
+// A switch over a reason of a declared type is a switch, even when the reason is called why and its constants read
+// like words: it tells our own codes apart. The control: the same cases as untyped constants over a line are words.
+func TestAdhocATypedReasonIsNoWords(t *testing.T) {
+	expect(t, `package p
+
+type reason string
+
+const (
+	reasonThinking reason = "thinking aloud"
+	reasonRecord   reason = "a record"
+)
+
+const (
+	stopWord = "stop now"
+	waitWord = "wait a bit"
+)
+
+func f(why reason, line string) {
+	switch why {
+	case reasonThinking, reasonRecord:
+	}
+	switch line {
+	case stopWord, waitWord:
+	}
+}
+`,
+		`switch switch why`,
+		`words switch line`,
+	)
+}

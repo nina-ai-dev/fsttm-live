@@ -678,7 +678,9 @@ func (x *index) caseConsts(sf *sourceFile, s *ast.SwitchStmt) (named bool, strs 
 		switch {
 		case c != nil && (c.kind == "string" || c.kind == "int"):
 			named = true
-			if c.kind == "string" {
+			// a constant of a type declared here (type reason string) is a code of ours, whatever its text reads like:
+			// the switch tells our own values apart, it holds no one's words against them
+			if c.kind == "string" && (c.typ == "" || c.typ == "string") {
 				strs = append(strs, c.text)
 			}
 		case foreign != "" && foreign != "EOF" && !strings.HasPrefix(foreign, "Err"):
