@@ -393,6 +393,11 @@ func (e *Ears) loop(ctx context.Context) {
 		e.Out <- h
 	}
 	for {
+		// the tick is for an utterance that has ended and waits for its final, and wakes her for nothing else
+		var due <-chan time.Time
+		if !finalSent && seq >= 0 && !ended.IsZero() && !open {
+			due = tick.C
+		}
 		select {
 		case <-ctx.Done():
 			if sess != nil {
@@ -493,10 +498,7 @@ func (e *Ears) loop(ctx context.Context) {
 				final = s
 				e.Out <- Heard{Seq: seq, Text: s, Final: true, Late: true, First: first}
 			}
-		case <-tick.C:
-			if finalSent || seq < 0 || ended.IsZero() || open {
-				continue
-			}
+		case <-due:
 			s := seg()
 			// a sentence that ended and held still; text from before our end may lack its tail
 			settled := s != "" && strings.ContainsAny(s[len(s)-1:], ".?!") && time.Since(changed) >= e.Settle &&
