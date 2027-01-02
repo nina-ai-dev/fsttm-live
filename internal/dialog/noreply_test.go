@@ -106,3 +106,49 @@ func TestAReplyBegunBeforeTheTimeoutIsNotAddedTo(t *testing.T) {
 		t.Fatalf("a begun reply: %q, asked %v", r.dones, asked)
 	}
 }
+
+// A mind that ended a turn with nothing that can be said (a call written as text, twice: live.MindWordless) leaves it to the
+// host's words too, at once, not at the timeout; after a tool's call it is told so. CONTROL: a turn that ended with no such
+// word stays as it was; so does a note's, and a reply that began.
+func TestATurnWithNothingToSayGetsTheHostsWords(t *testing.T) {
+	for _, c := range []struct {
+		before   live.MindKind
+		wordless bool
+		want     string
+		asked    int
+	}{{live.MindWordless, true, sorry, 1}, {live.MindTool, true, unsure, 1}, {live.MindDone, false, "", 0}} {
+		var asked []bool
+		tts := &fakeTTS{}
+		for _, voice := range []TTS{nil, tts} {
+			asked = nil
+			r := newRig(t, Config{NoReply: hostWords(&asked), Fallback: voice})
+			r.e.onTyped("Warmer, please.")
+			id := r.e.turnID
+			if c.before == live.MindTool {
+				r.e.onMind(live.MindEvent{Turn: id, Kind: live.MindTool, Text: "x"})
+			}
+			if c.wordless {
+				r.e.onMind(live.MindEvent{Turn: id, Kind: live.MindWordless})
+			}
+			r.e.onMind(live.MindEvent{Turn: id, Kind: live.MindDone})
+			if voice != nil && c.wordless {
+				r.e.onSpkDone(true)
+			}
+			if len(asked) != c.asked || len(r.dones) != 1 || r.dones[0] != c.want || r.e.replying {
+				t.Errorf("%+v, a voice %v: asked %v, replies %q", c, voice != nil, asked, r.dones)
+			}
+		}
+		if n := len(tts.said); n != c.asked {
+			t.Errorf("%+v: spoken %q", c, tts.said)
+		}
+	}
+	var asked []bool
+	r := newRig(t, Config{NoReply: hostWords(&asked)})
+	r.e.onNote(Note{Level: Urgent, Text: "The tea timer is up."})
+	r.e.tryNote()
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindWordless})
+	r.e.onMind(live.MindEvent{Turn: r.e.turnID, Kind: live.MindDone})
+	if len(asked) != 0 {
+		t.Errorf("a note's turn: asked %v, replies %q", asked, r.dones)
+	}
+}

@@ -153,7 +153,8 @@ type Config struct {
 	// NoReply: the host's words when the reply timeout ends a turn somebody waits for (a typed or heard one, never
 	// a note or a reminder) and nothing of hers came: said once, as her "can't reach my voice" words are (say), in
 	// place of her silence (2 January 2027: a local model's long reasoning, 5 turns of 46 with no word). called: a tool
-	// was called in this turn, and its deed may be done: words that ask for it again would do it twice. nil or "":
+	// was called in this turn, and its deed may be done: words that ask for it again would do it twice. Also where her
+	// mind ended such a turn and had nothing that can be said (live.MindWordless). nil or "":
 	// nothing is said, as before.
 	NoReply func(called bool) string
 	Knob    Level         // the lowest NOTE level spoken while awake (urgent also asleep; Off: none)
@@ -352,6 +353,7 @@ type Engine struct {
 	// toolCalls, toolQuiet: this reply's tool calls, and those whose result owed the person nothing (live.Quiet): a
 	// silent reply whose every call was quiet is silent by right, and has no follow-up
 	toolCalls, toolQuiet int
+	wordless             bool // this reply's mind had nothing that can be said (live.MindWordless)
 
 	// hush: every other sound stops while the person and she talk (the maintainer, 2026-12-05, build 61: ducking did not
 	// work; "when her name is detected, ALL sound output from any source STOPS"), and continues after the exchange
@@ -1623,7 +1625,7 @@ func (e *Engine) beginReply() {
 	e.newsT, e.heardT = time.Now(), time.Time{}
 	e.notePlayed = false
 	e.toolUsed, e.nudged, e.nudgeNext = false, e.nudgeNext, false
-	e.toolCalls, e.toolQuiet = 0, 0
+	e.toolCalls, e.toolQuiet, e.wordless = 0, 0, false
 	e.sentT, e.firstT = time.Now(), time.Time{}
 	if s := strings.TrimSpace(e.said.String()); s != "" {
 		e.prevSaid = s
@@ -1709,6 +1711,8 @@ func (e *Engine) onMind(m live.MindEvent) {
 	case live.MindInterrupted:
 		e.cutShort = true
 		e.Log("mind_interrupted", nil)
+	case live.MindWordless:
+		e.wordless = true
 	case live.MindDone, live.MindClosed:
 		if m.Kind == live.MindClosed {
 			e.Log("mind_closed", map[string]any{"err": m.Text})
@@ -1718,6 +1722,12 @@ func (e *Engine) onMind(m live.MindEvent) {
 		}
 		e.mindDone = true
 		e.whole = m.Kind == live.MindDone && !e.cutShort
+		if e.wordless {
+			e.wordless = false
+			if e.noReply(e.toolCalls > 0) {
+				return
+			}
+		}
 		if !e.spk.Finish() {
 			e.finishReply() // nothing was played
 		}
@@ -1761,9 +1771,10 @@ func (e *Engine) onSpkDone(played bool) {
 	e.finishReply()
 }
 
-// noReply: a turn of a person's that the reply timeout ended with nothing of hers said gets the host's words
-// (Config.NoReply), once, by say: spoken with her local voice, shown with none, and the reply ended by it (true). A
-// note's turn (a reminder, her own telling) keeps its silence, and is retried as before (false: nothing said).
+// noReply: a turn of a person's that the reply timeout ended with nothing of hers said, or her mind with nothing that can be
+// said (live.MindWordless), gets the host's words (Config.NoReply), once, by say: spoken with her local voice, shown with
+// none, and the reply ended by it (true). A note's turn (a reminder, her own telling) keeps its silence, and is retried as
+// before (false: nothing said).
 func (e *Engine) noReply(called bool) bool {
 	if e.cfg.NoReply == nil || len(e.notesInTurn) > 0 || strings.TrimSpace(e.said.String()) != "" {
 		return false

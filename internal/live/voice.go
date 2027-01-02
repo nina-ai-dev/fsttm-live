@@ -21,6 +21,7 @@ const (
 	MindTool                        // Text: a tool call, for the log
 	MindToolQuiet                   // Text: a tool whose result owes the person nothing (Quiet), sent before its result
 	MindClosed                      // the session ended (it resumes on the next turn)
+	MindWordless                    // what came of the turn is nothing to say (a call written as text, twice): the host's words for a silent mind; MindDone follows
 )
 
 type MindEvent struct {

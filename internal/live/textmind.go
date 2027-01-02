@@ -58,6 +58,7 @@ type TextMind struct {
 	cancelled map[int]bool
 	activity  map[int]*textTurn
 	setup     string // the setup logged last (voice_setup, setup_sizes.go)
+	writtenN  int    // the written calls that were taken, for their ids (written_call.go)
 }
 
 type textTurn struct {
@@ -307,6 +308,7 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 		delete(m.cancelled, id)
 		m.mu.Unlock()
 	}()
+	askedToCall := false // once in a turn (calledIn)
 	for round := 0; round < 6; round++ {
 		m.mu.Lock()
 		if m.cancelled[id] {
@@ -316,6 +318,13 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 		msgs := append([]map[string]any{{"role": "system", "content": m.System}}, m.history...)
 		m.mu.Unlock()
 		reply, err := m.chat(ctx, msgs)
+		if err == nil {
+			reply, err = m.calledIn(ctx, msgs, reply, &askedToCall)
+			if err == nil && reply == nil { // a call as text again: the host's words, and nothing of it is kept
+				m.deliver(MindEvent{Turn: id, Kind: MindWordless})
+				return
+			}
+		}
 		for asked := 1; err == nil && asked <= EnumAsks; asked++ {
 			// a call with a value outside its declared enum goes neither to the tool nor into the history (the model
 			// copies what it sees there): the same place is asked again with one line for this round only; still
@@ -333,6 +342,9 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 			}
 			again, aerr := m.chat(ctx, append(msgs[:len(msgs):len(msgs)], map[string]any{"role": "system", "content": strings.Join(lines, "\n")}))
 			if aerr == nil {
+				if w := m.written(again); w != nil && w.calls != nil { // put right, and written as text
+					again, _ = m.calledIn(ctx, nil, again, &askedToCall)
+				}
 				if calls, _ := again["tool_calls"].([]any); len(calls) == 0 {
 					// asked again, it dropped the call and only spoke ("I've set a reminder…" with nothing set, SITL
 					// 2026-12-29): the call goes on as it was, and the tool's own rules judge it
