@@ -284,18 +284,29 @@ type pwRecorder struct {
 func (r *pwRecorder) Read(b []byte) (int, error) { return r.r.Read(b) }
 func (r *pwRecorder) Close() error               { r.s.close(); return r.r.Close() }
 
-func pwRecord(target string, rate, channels int) (io.ReadCloser, error) {
+// micPipe: the pipe her microphone's sound passes. Its read end does not block, so os.NewFile gives it to Go's poller and
+// her reader sleeps there. A blocking one holds a thread and its processor in read() for the 21 ms between two cycles, and
+// the Go runtime's monitor looks at a processor held so every 20 us, then ever less often: 60 wakes for each cycle, 2850 a
+// second on a car's Pi at rest (2 January 2027).
+func micPipe() (r *os.File, w int, err error) {
 	var fds [2]int
-	if err := syscall.Pipe2(fds[:], syscall.O_CLOEXEC); err != nil {
-		return nil, err
+	if err := syscall.Pipe2(fds[:], syscall.O_CLOEXEC|syscall.O_NONBLOCK); err != nil {
+		return nil, -1, err
 	}
-	s, err := pwOpen(true, target, "Communication", rate, channels, rate/50, fds[1]) // 20 ms
+	return os.NewFile(uintptr(fds[0]), "pipewire-mic"), fds[1], nil
+}
+
+func pwRecord(target string, rate, channels int) (io.ReadCloser, error) {
+	r, w, err := micPipe()
 	if err != nil {
-		syscall.Close(fds[0])
-		syscall.Close(fds[1])
 		return nil, err
 	}
-	return &pwRecorder{r: os.NewFile(uintptr(fds[0]), "pipewire-mic"), s: s}, nil
+	s, err := pwOpen(true, target, "Communication", rate, channels, rate/50, w) // 20 ms
+	if err != nil {
+		r.Close() // w is closed: the stream owned it (flive_pw_open)
+		return nil, err
+	}
+	return &pwRecorder{r: r, s: s}, nil
 }
 
 // errNotPlayed: her voice's stream ended before PipeWire said that all of it had played (a cut, a failure, the wait)
