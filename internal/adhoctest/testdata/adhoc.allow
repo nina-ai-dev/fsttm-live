@@ -1,0 +1,466 @@
+# The ad hoc decisions standing in fsttm-live's Go (internal/adhoctest, TestAdhocRatchet): a ratchet that only shrinks.
+# "ROW<tab>path | func | shape | expression", one site each, no line numbers. A new site fails the test: move the
+# decision to the rules rather than list it. A site gone fails too: take its entry out. Rows: BASE (stood when
+# the list was recorded), WORDS-BASE (the same, and it reads what was said), DECIDE (a decision, to move first).
+# A "words" site stands only under a row starting WORDS, never under a mechanics row.
+BASE	cmd/calib-vad/main.go | main | limit | 700 * time.Millisecond
+BASE	cmd/calib-vad/main.go | main | limit | 300 * time.Millisecond
+BASE	cmd/calib-vad/main.go | main | limit | 25 * time.Second
+BASE	cmd/calib-vad/main.go | main | limit | i < audio.FrameLen
+BASE	cmd/calib-vad/main.go | main | limit | ch == 2
+BASE	cmd/calib-vad/main.go | main | limit | ch == 2
+BASE	cmd/calib-vad/main.go | main | limit | i < 50
+BASE	cmd/calib-vad/main.go | main | limit | time.Duration(0)
+BASE	cmd/calib-vad/main.go | main | switch | switch ev.Kind
+BASE	cmd/ctxprobe/main.go | main | switch | switch ev
+WORDS-BASE	cmd/ctxprobe/main.go | main | words | []string{ "For this conversation only, nothing to save anywhere: my code word is pelican forty-two. Just say okay.", "What is seven plus five?", "Name one colou…
+BASE	cmd/ctxprobe/main.go | main | limit | 40 * time.Second
+BASE	cmd/ctxprobe/main.go | main | switch | switch e.Kind
+BASE	cmd/ctxprobe/main.go | main | limit | 300 * time.Millisecond
+BASE	cmd/fsttm-live/demo.go | demo.funcs | switch | switch strings.ToUpper(strings.TrimSpace(in))
+BASE	cmd/fsttm-live/script.go | runScript | limit | 2 * time.Second
+WORDS-BASE	cmd/fsttm-live/script.go | runScript | words | switch fs[0]
+BASE	cmd/fsttm-live/script.go | runScript | limit | 1500 * time.Millisecond
+BASE	cmd/fsttm-live/script.go | runScript | limit | 40 * time.Second
+BASE	cmd/fsttm-live/script.go | runScript | limit | 20 * time.Second
+BASE	cmd/fsttm-live/script.go | runScript | limit | 20 * time.Millisecond
+WORDS-BASE	cmd/fsttm-live/script.go | runScript | words | strings.TrimPrefix(line, "type")
+BASE	cmd/fsttm-live/script.go | runScript | limit | 1500 * time.Millisecond
+BASE	cmd/fsttm-live/script.go | runScript | limit | 40 * time.Second
+BASE	cmd/fsttm-live/script.go | runScript | limit | 3 * time.Second
+BASE	cmd/fsttm-live/script.go | runScript | limit | 40 * time.Second
+BASE	cmd/fsttm-live/script.go | waitIdle | limit | 20 * time.Millisecond
+BASE	cmd/kws-check/main.go | main | limit | 700 * time.Millisecond
+BASE	cmd/kws-check/main.go | main | limit | 300 * time.Millisecond
+BASE	cmd/kws-check/main.go | main | limit | quiet > 6
+BASE	cmd/kws-check/main.go | runEP | limit | i < 100
+BASE	cmd/kws-check/main.go | runEP | switch | switch ev.Kind
+BASE	cmd/livespike/main.go | - | limit | 1500 * time.Millisecond
+BASE	cmd/livespike/main.go | - | limit | 10 * time.Second
+BASE	cmd/livespike/main.go | readWav | limit | len(b) < 44
+BASE	cmd/livespike/main.go | readWav | test | string(b[0:4]) != "RIFF"
+BASE	cmd/livespike/main.go | readWav | switch | switch id
+BASE	cmd/livespike/main.go | main | limit | 2 * time.Second
+BASE	cmd/livespike/main.go | main | test | strings.HasSuffix(f, ".txt")
+BASE	cmd/livespike/main.go | main | limit | 100 * time.Millisecond
+BASE	cmd/livespike/main.go | main | limit | 500 * time.Millisecond
+BASE	cmd/livespike/mic.go | - | limit | 4 * time.Second
+BASE	cmd/livespike/mic.go | runMic | limit | 1500 * time.Millisecond
+BASE	cmd/livespike/mic.go | runMic | limit | 6 * time.Second
+BASE	cmd/livespike/mic.go | runMic | limit | 5 * time.Second
+BASE	cmd/livespike/mic.go | runMic | limit | i < frame
+BASE	cmd/livespike/mic.go | runMic | limit | len(hist) > 10
+BASE	cmd/livespike/mic.go | runMic | limit | len(chunk) >= 3200
+BASE	cmd/oww-check/main.go | main | test | strings.HasSuffix(flag.Arg(0), ".wav")
+BASE	cmd/oww-check/main.go | main | limit | t-last > 1.5
+BASE	cmd/radar/main.go | main | limit | 60 * time.Second
+BASE	cmd/radar/main.go | main | limit | 30 * time.Second
+BASE	cmd/radar/main.go | main | test | hass[0] == "none"
+WORDS-BASE	cmd/radar/main.go | main | words | map[string]any{"friendly_name": "Nina's viewer", "icon": "mdi:account-eye", "distance": s.Distance, "trend": s.Trend, "near": s.Near, "in_reach": s.InReach, "mo…
+BASE	cmd/radar/main.go | main | limit | 3 * time.Second
+BASE	cmd/radar/main.go | main | limit | 3 * time.Second
+BASE	cmd/radar/main.go | main | limit | 5 * time.Second
+BASE	cmd/remote-probe/main.go | main | limit | 15 * time.Second
+BASE	cmd/remote-probe/main.go | main | limit | i < 50
+BASE	cmd/remote-probe/main.go | main | limit | 20 * time.Millisecond
+BASE	cmd/remote-probe/main.go | main | limit | 20 * time.Millisecond
+BASE	cmd/remote-probe/main.go | main | limit | 20 * time.Millisecond
+BASE	cmd/remote-probe/main.go | main | limit | 20 * time.Millisecond
+BASE	cmd/remote-probe/main.go | main | limit | 300 * time.Millisecond
+BASE	cmd/remote-probe/main.go | main | limit | 10 * time.Millisecond
+BASE	cmd/vad-bench/main.go | main | switch | switch v
+BASE	cmd/vad-bench/main.go | main | test | v == "ten"
+BASE	cmd/vad-bench/main.go | main | test | v != "webrtc"
+BASE	cmd/vad-bench/main.go | run | limit | 700 * time.Millisecond
+BASE	cmd/vad-bench/main.go | run | limit | 500 * time.Millisecond
+BASE	cmd/vad-bench/main.go | run | limit | 30 * time.Second
+BASE	cmd/vad-bench/main.go | run | switch | switch e.Kind
+BASE	cmd/vad-bench/main.go | run | limit | i < 50
+BASE	cmd/vad-bench/main.go | pitchConfirm | limit | len(hist) > 10
+BASE	cmd/vad-bench/main.go | pitchConfirm | limit | n >= 3
+BASE	cmd/vad-bench/main.go | readWav | limit | len(b) < 12
+BASE	cmd/vad-bench/main.go | readWav | test | string(b[:4]) != "RIFF"
+BASE	cmd/vad-bench/main.go | readWav | test | string(b[8:12]) != "WAVE"
+BASE	cmd/vad-bench/main.go | readWav | switch | switch id
+BASE	cmd/vad-bench/main.go | readWav | limit | rate != 16000
+BASE	cmd/vad-bench/main.go | readWav | limit | bits != 16
+BASE	cmd/wake-cycle/main.go | stream | test | strings.HasPrefix(l, "event:")
+BASE	cmd/wake-cycle/main.go | stream | test | strings.HasPrefix(l, "data:")
+WORDS-BASE	cmd/wake-cycle/main.go | stream | words | kind == "ev"
+BASE	cmd/wake-cycle/main.go | idle | limit | 800 * time.Millisecond
+BASE	cmd/wake-cycle/main.go | idle | limit | 200 * time.Millisecond
+BASE	cmd/wake-cycle/main.go | main | test | strings.TrimPrefix(*panel, "http")
+BASE	cmd/wake-cycle/main.go | main | limit | 20 * time.Millisecond
+BASE	cmd/wake-cycle/main.go | main | limit | 20 * time.Millisecond
+BASE	cmd/wake-cycle/main.go | main | limit | 300 * time.Millisecond
+BASE	cmd/wake-cycle/main.go | main | limit | 2 * time.Second
+BASE	cmd/wake-cycle/main.go | main | limit | 20 * time.Second
+BASE	cmd/wake-cycle/main.go | main | limit | 30 * time.Second
+BASE	cmd/wake-cycle/main.go | main | limit | 1500 * time.Millisecond
+BASE	cmd/wake-cycle/main.go | main | limit | 14 * time.Second
+BASE	cmd/wake-cycle/main.go | main | test | k == "reply_done"
+BASE	cmd/wake-cycle/main.go | main | test | k == "asleep_local"
+BASE	cmd/wake-cycle/main.go | main | test | k == "asleep_ignored"
+BASE	cmd/wake-cycle/main.go | main | limit | 100 * time.Millisecond
+BASE	cmd/wake-cycle/main.go | main | limit | 500 * time.Millisecond
+WORDS-BASE	cmd/wake-cycle/main.go | main | words | map[string]bool{"interim": true, "persona": true, "said": true, "note_filtered": true, "presence": true, "settings": true, "surprises": true}
+WORDS-BASE	cmd/wake-cycle/main.go | main | words | []string{"text", "said", "name", "keyword", "why", "since_audio_ms"}
+BASE	cmd/wake-cycle/main.go | main | limit | len(d) > 60
+BASE	cmd/wake-cycle/main.go | main | switch | switch e.m["ev"]
+BASE	cmd/wake-cycle/main.go | main | limit | 30 * time.Second
+BASE	cmd/wake-cycle/main.go | main | test | strings.CutSuffix(l, "| asleep")
+WORDS-BASE	cmd/wake-cycle/main.go | main | words | strings.HasPrefix(r.Said, "Nina")
+WORDS-BASE	cmd/wake-cycle/main.go | main | words | strings.HasPrefix(r.Said, "Hey")
+BASE	internal/audio/capture.go | Capture.Move | test | strings.HasPrefix(c.Device, "pulse:")
+BASE	internal/audio/capture.go | Capture.Run | test | c.Device == "none"
+BASE	internal/audio/capture.go | Capture.Run | limit | 20 * time.Millisecond
+BASE	internal/audio/capture.go | Capture.Run | test | strings.CutPrefix(c.Device, "pipewire:")
+BASE	internal/audio/capture.go | Capture.Run | test | strings.CutPrefix(c.Device, "pulse:")
+BASE	internal/audio/capture.go | Capture.frames | limit | i < FrameLen
+BASE	internal/audio/capture.go | DeafFrames | limit | 3 * time.Second
+BASE	internal/audio/capture.go | DeafFrames | limit | 20 * time.Millisecond
+BASE	internal/audio/capture.go | Capture.unheard | limit | dbfs(ref) > refStill
+WORDS-BASE	internal/audio/echocancel.go | - | words | regexp.MustCompile(`(?:^|\s)(source_master|sink_master|source_name|sink_name)=("[^"]*"|\S+)`)
+BASE	internal/audio/echocancel.go | NewEchoCancel | switch | switch m[1]
+BASE	internal/audio/echocancel.go | EchoCancel.Adopt | limit | len(f) < 3
+BASE	internal/audio/echocancel.go | EchoCancel.Adopt | test | m[1] == "source_name"
+BASE	internal/audio/echocancel.go | EchoCancel.moveStreams | limit | len(f) >= 2
+BASE	internal/audio/echocancel.go | EchoCancel.moveStreams | limit | len(f) >= 2
+BASE	internal/audio/echocancel.go | sourceOutputOf | test | strings.CutPrefix(l, "Source Output #")
+BASE	internal/audio/endpoint.go | Levels.HeardEcho | limit | e.Voice <= -120
+BASE	internal/audio/endpoint.go | barge.level | limit | len(b.db) > 15
+BASE	internal/audio/endpoint.go | barge.frame | limit | b.env < -120
+BASE	internal/audio/endpoint.go | barge.frame | limit | b.env > refStill
+BASE	internal/audio/endpoint.go | barge.frame | limit | len(b.hist) > 15
+BASE	internal/audio/endpoint.go | barge.frame | limit | n >= 8
+BASE	internal/audio/endpoint.go | Endpointer.Run | limit | 20 * time.Millisecond
+BASE	internal/audio/endpoint.go | Endpointer.Run | limit | 20 * time.Millisecond
+BASE	internal/audio/endpoint.go | Endpointer.Run | limit | 20 * time.Millisecond
+BASE	internal/audio/endpoint.go | Endpointer.Run | limit | len(hist) > 10
+BASE	internal/audio/pipewire.go | pwPlayer.Close | limit | i < 200
+BASE	internal/audio/pipewire.go | pwPlayer.Close | limit | state == 2
+BASE	internal/audio/pitch.go | Pitch.Frame | limit | len(p.win) < pitchWin
+BASE	internal/audio/pitch.go | Pitch.Frame | limit | math.Sqrt(eAll/float64(len(p.full))) < pitchMinRMS
+BASE	internal/audio/pitch.go | Pitch.Frame | limit | periodic(p.win) >= pitchCorr
+BASE	internal/audio/pitch.go | periodic | limit | lag <= maxLag
+BASE	internal/audio/speaker.go | Speaker.level | limit | d > -50
+BASE	internal/audio/speaker.go | remoteOut.write | limit | 250 * time.Millisecond
+BASE	internal/audio/speaker.go | remoteOut.end | limit | 150 * time.Millisecond
+BASE	internal/audio/speaker.go | localOut.start | test | strings.CutPrefix(device, "pipewire:")
+BASE	internal/audio/speaker.go | localOut.start | test | strings.CutPrefix(device, "pulse:")
+BASE	internal/audio/speaker.go | localOut.start | list | []string{"-q", "-f", "S16_LE", "-r", strconv.Itoa(o.s.Rate), "-c", "1", "-t", "raw"}
+BASE	internal/audio/speaker.go | Speaker.play | limit | 2 * time.Second
+BASE	internal/audio/speaker.go | Speaker.Write | limit | len(s.cur0) < SampleMax
+BASE	internal/audio/speaker.go | - | limit | 500 * time.Millisecond
+BASE	internal/audio/speaker.go | Speaker.Finish | limit | len(s.cur0) > 24000
+BASE	internal/config/config.go | Config.SavePrefs | test | root.Content[i].Value == "prefs"
+BASE	internal/config/words.go | - | list | Words{ Woken: "(You were asleep; the person has just called your name to wake you. Say in a word or two that you are listening.)\n", Named: "(The person has jus…
+BASE	internal/config/words.go | Words.Cut | test | strings.ReplaceAll(w.ReadCut, "{why}", words)
+WORDS-BASE	internal/dialog/dictation.go | Hearer.String | words | [...]string{"her", "field", "nobody"}
+BASE	internal/dialog/dictation.go | - | limit | 8 * time.Second
+BASE	internal/dialog/dictation.go | - | limit | 15 * time.Second
+BASE	internal/dialog/dictation.go | Engine.heardDictated | switch | switch s
+BASE	internal/dialog/dictation.go | Engine.dictationTick | switch | switch e.hearer
+BASE	internal/dialog/direction.go | together | limit | math.Abs(math.Remainder(a.deg-b.deg, 360)) > sameDirection
+BASE	internal/dialog/echo.go | - | list | regexp.MustCompile(`[^\p{L}\p{N}' ]+`)
+BASE	internal/dialog/echo.go | numbers | limit | u < 10
+WORDS-BASE	internal/dialog/echo.go | - | words | map[string]bool{"minus": true, "degrees": true, "degree": true, "percent": true}
+WORDS-BASE	internal/dialog/echo.go | - | words | map[string]int{"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": …
+WORDS-BASE	internal/dialog/echo.go | - | words | map[string]int{"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+BASE	internal/dialog/echo.go | itoa | limit | n < 10
+WORDS-BASE	internal/dialog/echo.go | - | words | map[string]bool{"stop": true, "wait": true, "quiet": true, "enough": true, "cancel": true}
+BASE	internal/dialog/echo.go | Novel | limit | len([]rune(w)) >= 3
+BASE	internal/dialog/echo.go | slip | limit | len([]rune(w)) < 4
+BASE	internal/dialog/echo.go | slip | limit | len([]rune(s)) < 4
+BASE	internal/dialog/echo.go | slip | limit | len([]rune(w)) >= 5
+BASE	internal/dialog/echo.go | editAtMost2 | limit | d > 2
+BASE	internal/dialog/echo.go | editAtMost2 | limit | d < -2
+BASE	internal/dialog/echo.go | editAtMost2 | limit | prev[len(rb)] <= 2
+BASE	internal/dialog/echo.go | rewrites | limit | lead < 2
+BASE	internal/dialog/echo.go | rewrites | limit | len(rest) < 4
+BASE	internal/dialog/echo.go | rewrites | limit | len([]rune(a)) >= 4
+WORDS-BASE	internal/dialog/echo.go | - | words | map[string]bool{"nina": true, "a": true, "an": true, "the": true, "for": true, "to": true, "and": true, "of": true, "is": true, "it": true, "in": true, "on": tr…
+BASE	internal/dialog/echo.go | BargeIn | limit | n >= 2
+BASE	internal/dialog/echo.go | StripEcho | limit | k >= 2
+BASE	internal/dialog/echo.go | StripEcho | limit | k >= 4
+WORDS-BASE	internal/dialog/engine.go | Level.String | words | [...]string{"info", "important", "urgent", "off"}
+WORDS-BASE	internal/dialog/engine.go | ParseLevel | words | switch strings.ToLower(s)
+BASE	internal/dialog/engine.go | ParseNote | switch | switch m
+BASE	internal/dialog/engine.go | Engine.Run | limit | 100 * time.Millisecond
+BASE	internal/dialog/engine.go | Engine.onVad | switch | switch ev.Kind
+BASE	internal/dialog/engine.go | Engine.onVad | test | e.cfg.Wake == "local"
+BASE	internal/dialog/engine.go | Engine.onVad | test | e.cfg.Wake == "local"
+BASE	internal/dialog/engine.go | Engine.onHeard | limit | time.Duration(0)
+BASE	internal/dialog/engine.go | Engine.onHeard | limit | len(words(h.Text)) >= 2
+BASE	internal/dialog/engine.go | Engine.onHeard | limit | len(words(text)) >= 3
+BASE	internal/dialog/engine.go | - | limit | 3 * time.Second
+BASE	internal/dialog/engine.go | - | limit | 10 * time.Second
+BASE	internal/dialog/engine.go | - | limit | 250 * time.Millisecond
+BASE	internal/dialog/engine.go | - | limit | 2 * time.Second
+BASE	internal/dialog/engine.go | - | limit | 3 * time.Second
+BASE	internal/dialog/engine.go | - | limit | 2500 * time.Millisecond
+BASE	internal/dialog/engine.go | - | limit | 8 * time.Second
+BASE	internal/dialog/engine.go | - | limit | 700 * time.Millisecond
+BASE	internal/dialog/engine.go | - | limit | 800 * time.Millisecond
+BASE	internal/dialog/engine.go | - | limit | 600 * time.Millisecond
+BASE	internal/dialog/engine.go | - | limit | 1500 * time.Millisecond
+BASE	internal/dialog/engine.go | - | limit | 15 * time.Second
+BASE	internal/dialog/engine.go | - | limit | 2 * time.Second
+BASE	internal/dialog/engine.go | Engine.addressesHer | limit | lead < 2
+WORDS-BASE	internal/dialog/engine.go | - | words | map[string]bool{"so": true, "and": true, "please": true, "well": true, "now": true, "yes": true, "no": true, "dear": true}
+BASE	internal/dialog/engine.go | - | limit | 150 * time.Millisecond
+WORDS-BASE	internal/dialog/engine.go | - | words | map[string]bool{"hey": true, "hi": true, "hello": true, "ok": true, "okay": true, "oh": true}
+BASE	internal/dialog/engine.go | - | limit | 30 * time.Second
+WORDS-BASE	internal/dialog/engine.go | Engine.bareStop | words | w == "hold"
+WORDS-BASE	internal/dialog/engine.go | Engine.bareStop | words | next == "on"
+WORDS-BASE	internal/dialog/engine.go | Engine.bareStop | words | w == "shut"
+WORDS-BASE	internal/dialog/engine.go | Engine.bareStop | words | next == "up"
+WORDS-BASE	internal/dialog/engine.go | Engine.bareStop | words | w == "wait"
+WORDS-BASE	internal/dialog/engine.go | Engine.bareStop | words | w == "all"
+WORDS-BASE	internal/dialog/engine.go | Engine.bareStop | words | next == "right"
+WORDS-BASE	internal/dialog/engine.go | Engine.bareStop | words | w == "thank"
+WORDS-BASE	internal/dialog/engine.go | Engine.bareStop | words | next == "you"
+WORDS-BASE	internal/dialog/engine.go | - | words | map[string]bool{"okay": true, "ok": true, "alright": true, "right": true, "so": true, "well": true, "now": true, "no": true, "yes": true, "oh": true, "ah": true…
+WORDS-BASE	internal/dialog/engine.go | - | words | map[string]bool{"talking": true, "reading": true, "speaking": true}
+BASE	internal/dialog/engine.go | Engine.onMind | switch | switch m.Kind
+BASE	internal/dialog/engine.go | Engine.listenCheck | limit | 500 * time.Millisecond
+BASE	internal/dialog/engine.go | Engine.retryNotes | limit | 30 * time.Second
+BASE	internal/dialog/engine.go | Engine.onTyped | test | strings.HasPrefix(t, "/note ")
+BASE	internal/dialog/engine.go | Engine.onTyped | limit | len(f) < 3
+BASE	internal/dialog/engine.go | Engine.onTyped | test | strings.HasPrefix(t, "/say ")
+BASE	internal/dialog/engine.go | Engine.onTyped | test | strings.TrimPrefix(t, "/say ")
+BASE	internal/dialog/engine.go | - | limit | 8 * time.Second
+BASE	internal/dialog/engine.go | - | limit | 50 * time.Millisecond
+BASE	internal/dialog/engine.go | Engine.Wake | limit | 8 * time.Second
+BASE	internal/dialog/engine.go | Engine.cutNarration | test | why != "barge_in"
+WORDS-BASE	internal/dialog/engine.go | Engine.cutNarration | words | why != "reply"
+WORDS-BASE	internal/dialog/engine.go | - | words | map[string]bool{"stop": true, "quiet": true, "pause": true, "silence": true, "enough": true, "mute": true, "shush": true}
+WORDS-BASE	internal/dialog/engine.go | - | words | map[string]bool{"the": true, "radio": true, "music": true, "it": true, "this": true, "that": true, "please": true, "now": true, "playing": true, "off": true, "s…
+BASE	internal/dialog/engine.go | Engine.stopCall | limit | len(rest) > 5
+BASE	internal/dialog/engine.go | Engine.maybeContinue | limit | 30 * time.Second
+BASE	internal/dialog/engine.go | Engine.maybeContinue | limit | 10 * time.Second
+WORDS-BASE	internal/dialog/engine.go | - | words | map[string]bool{"playing": true, "the": true, "music": true, "radio": true, "it": true, "please": true, "video": true, "again": true, "on": true}
+BASE	internal/dialog/engine.go | Engine.continueCall | limit | len(rest) > 4
+BASE	internal/dialog/engine.go | Engine.continueCall | test | rest[0] == "continue"
+BASE	internal/dialog/engine.go | Engine.continueCall | test | rest[0] == "resume"
+BASE	internal/dialog/engine.go | Engine.continueCall | test | rest[0] == "unpause"
+BASE	internal/dialog/engine.go | Engine.continueCall | test | rest[0] == "play"
+BASE	internal/dialog/engine.go | Engine.continueCall | test | rest[len(rest)-1] == "again"
+BASE	internal/dialog/engine.go | Engine.continueCall | test | rest[0] == "go"
+BASE	internal/dialog/engine.go | Engine.continueCall | test | rest[1] == "on"
+BASE	internal/dialog/engine.go | Engine.calledBy | limit | len(ws) < 2
+BASE	internal/dialog/engine.go | Engine.lostName | limit | len(was) < 2
+BASE	internal/dialog/engine.go | Engine.noteInterim | limit | len(e.interims) > 40
+BASE	internal/dialog/engine.go | readBack | limit | len(r) >= 3
+BASE	internal/kws/stops.go | - | limit | 2 * time.Second
+BASE	internal/ld2410/ld2410.go | Frame.Detected | limit | f.Target <= 3
+BASE	internal/ld2410/ld2410.go | Frame.Moving | limit | f.Target == 3
+BASE	internal/ld2410/ld2410.go | Frame.Stationary | limit | f.Target == 2
+BASE	internal/ld2410/ld2410.go | Frame.Stationary | limit | f.Target == 3
+BASE	internal/ld2410/ld2410.go | Parse | limit | len(data) < 13
+BASE	internal/ld2410/ld2410.go | Parse | limit | data[0] != 0x01
+BASE	internal/ld2410/ld2410.go | Parse | limit | data[0] != 0x02
+BASE	internal/ld2410/ld2410.go | Parse | limit | data[1] != 0xAA
+BASE	internal/ld2410/ld2410.go | Parse | limit | data[len(data)-2] != 0x55
+BASE	internal/ld2410/ld2410.go | Parse | limit | data[0] == 0x01
+BASE	internal/ld2410/ld2410.go | Scan | limit | len(win) > 4
+BASE	internal/ld2410/ld2410.go | Scan | limit | n > 1024
+BASE	internal/live/ears.go | VocabEcho | limit | n >= 3
+WORDS-BASE	internal/live/ears.go | VocabEcho | words | strings.ReplaceAll(rest, " and ", " ")
+BASE	internal/live/ears.go | quotedVocab | limit | len(r) < 3
+BASE	internal/live/ears.go | Refusal | limit | len(l) > 160
+WORDS-BASE	internal/live/ears.go | Refusal | words | []string{"i'm just a language model", "i am just a language model", "i'm only a language model", "as a language model", "as an ai language model", "i'm an ai la…
+BASE	internal/live/ears.go | Cut | limit | len(base)-n > 2
+BASE	internal/live/ears.go | Ears.loop | limit | 50 * time.Millisecond
+BASE	internal/live/narrator.go | Narrator.session | limit | 8 * time.Second
+BASE	internal/live/textmind.go | - | limit | 4 * time.Second
+BASE	internal/live/textmind.go | TextMind.Connect | test | strings.Contains(l, "KEY")
+BASE	internal/live/textmind.go | dialFailed | test | op.Op == "dial"
+BASE	internal/live/textmind.go | TextMind.run | limit | round < 6
+BASE	internal/live/textmind.go | TextMind.run | limit | len(m.history) > 40
+BASE	internal/live/textmind.go | TextMind.run | test | s != "<nil>"
+BASE	internal/live/textmind.go | TextMind.chat | limit | 90 * time.Second
+WORDS-BASE	internal/live/textmind.go | brokenCall | words | strings.Contains(msg, "error parsing tool call")
+BASE	internal/live/textmind.go | - | limit | 6 * time.Second
+BASE	internal/live/textmind.go | busyStatus | limit | code >= 500
+WORDS-BASE	internal/live/thinking.go | - | words | regexp.MustCompile(`(?i)\b(the|this) user(['’]s (request|message|question|turn)| (request|message|said|says|asks?|asked|wants?|wanted|wrote|didn['’]t|did not|is…
+WORDS-BASE	internal/live/thinking.go | - | words | regexp.MustCompile(`(?i)^(user|they) (says?|said|asks?|asked|wants?)\b.*\b(we|tool|function|respond|answer)\b`)
+WORDS-BASE	internal/live/thinking.go | - | words | regexp.MustCompile(`(?i)^(so )?(we|i) (need to|should|have to|must|can) (now )?(parse|respond|produce|output|(answer|reply) (with|in|briefly|that|as)|call the (…
+BASE	internal/live/thinking.go | - | list | regexp.MustCompile(`<\|[a-z_]+\|>`)
+BASE	internal/live/thinking.go | thinking | limit | len(text) > 400
+BASE	internal/live/thinking.go | - | list | regexp.MustCompile(`\{\s*"[A-Za-z_][A-Za-z0-9_]*"\s*:`)
+BASE	internal/live/thinking.go | repeats | test | m["role"] == "tool"
+BASE	internal/live/tool_turn.go | - | limit | 45 * time.Second
+BASE	internal/live/voice.go | Voice.Turn | limit | 8 * time.Second
+BASE	internal/live/voice.go | Voice.ContextKey | limit | len(v.ctxq) > 80
+WORDS-BASE	internal/live/written_call.go | - | words | regexp.MustCompile("(?s)```(?:json)?\\s*(.*?)(?:```|\\z)")
+WORDS-BASE	internal/live/written_call.go | - | words | regexp.MustCompile(`"(?:name|tool)"\s*:\s*"([^"]+)"`)
+BASE	internal/live/written_call.go | declaredTool.fits | switch | switch p.Type
+BASE	internal/live/written_call.go | TextMind.written | test | strings.Contains(p, `"arguments"`)
+BASE	internal/live/written_call.go | severalIn | list | []string{"calls", "function_calls", "tool_calls"}
+BASE	internal/live/written_call.go | argumentsAlone | limit | len(one) < 2
+BASE	internal/live/written_call.go | TextMind.calledIn | edit | "mind_" + why
+BASE	internal/oww/oww.go | runtime | test | strings.Contains(l, "libonnxruntime.so")
+BASE	internal/oww/oww.go | Detector.redo | limit | end < melWin
+BASE	internal/oww/oww.go | Detector.Feed | limit | len(d.pending) >= chunk
+BASE	internal/oww/oww.go | Detector.Feed | limit | len(d.melBuf) > keepMel
+BASE	internal/oww/oww.go | Detector.Feed | limit | len(d.feat) > keepFeat
+BASE	internal/oww/stops.go | - | limit | 2 * time.Second
+BASE	internal/oww/stops.go | Stops.score | limit | 1500 * time.Millisecond
+BASE	internal/oww/stream.go | - | limit | 3 * time.Second
+BASE	internal/oww/stream.go | Stream.Hear | limit | len(s.ring) > ringBytes
+BASE	internal/oww/stream.go | Stream.run | limit | 1500 * time.Millisecond
+BASE	internal/oww/stream.go | Stream.take | limit | 5 * time.Second
+BASE	internal/oww/stream.go | Stream.Named | limit | 1500 * time.Millisecond
+BASE	internal/oww/stream.go | writeDump | limit | len(fs) > dumpKeep
+BASE	internal/paradee/paradee.go | - | list | []string{"af_heart", "am_puck", "bf_isabella", "bm_fable"}
+BASE	internal/paradee/paradee.go | Voice.Say | limit | 2 * time.Second
+BASE	internal/paradee/paradee.go | Voice.Say | limit | 30 * time.Second
+BASE	internal/paradee/paradee.go | Voice.Say | test | string(b[i:i+4]) == "data"
+BASE	internal/plugins/gpio/gpio.go | init | limit | 30 * time.Millisecond
+BASE	internal/plugins/gpio/gpio.go | init | limit | 1200 * time.Millisecond
+WORDS-BASE	internal/plugins/gpio/gpio.go | - | words | map[string]bool{"talk": true, "wake": true, "sleep": true, "stop": true, "mic": true, "voice": true, "say": true, "type": true}
+BASE	internal/plugins/gpio/gpio.go | GPIO.Run | limit | 100 * time.Millisecond
+BASE	internal/plugins/web/grpc.go | answer | limit | code >= 500
+BASE	internal/plugins/web/grpc.go | grpcPanel.Stream | test | strings.CutPrefix(line, "event: ")
+BASE	internal/plugins/web/grpc.go | grpcPanel.Stream | test | strings.CutPrefix(line, "id: ")
+BASE	internal/plugins/web/grpc.go | grpcPanel.Stream | test | strings.CutPrefix(line, "data: ")
+WORDS-BASE	internal/plugins/web/grpc.go | grpcPanel.Stream | words | switch kind
+BASE	internal/plugins/web/grpc.go | grpcPanel.Stream | limit | c >= 300
+BASE	internal/plugins/web/grpc.go | streamWriter.Write | limit | s.status() >= 300
+BASE	internal/plugins/web/guest.go | - | limit | 10 * time.Minute
+BASE	internal/plugins/web/guest.go | from | switch | switch x
+BASE	internal/plugins/web/guest.go | guest.reaches | test | p == "/api/audio"
+BASE	internal/plugins/web/guest.go | guest.reaches | test | p == "/api/do"
+BASE	internal/plugins/web/guest.go | Web.guard | test | r.Header.Get("X-Forwarded-Proto") == "https"
+BASE	internal/plugins/web/guest.go | Web.guard | test | r.URL.Path == "/api/do"
+BASE	internal/plugins/web/guest.go | carries | test | strings.HasPrefix(a, "Bearer ")
+BASE	internal/plugins/web/guest.go | carries | test | strings.TrimPrefix(a, "Bearer ")
+BASE	internal/plugins/web/guest.go | refuse | test | strings.HasPrefix(r.URL.Path, "/api/")
+BASE	internal/plugins/web/guest.go | refuse | test | strings.Contains(r.Header.Get("Accept"), "text/html")
+BASE	internal/plugins/web/guest.go | Web.serveGuest | switch | switch r.Method
+WORDS-BASE	internal/plugins/web/guest.go | Web.guestRoutes | words | []string{"GET", "POST", "DELETE"}
+BASE	internal/plugins/web/guest.go | guests.base | test | r.Header.Get("X-Forwarded-Proto") == "https"
+BASE	internal/plugins/web/guest.go | loopbackName | test | h == "localhost"
+BASE	internal/plugins/web/guest.go | loopbackName | test | strings.HasSuffix(h, ".localhost")
+BASE	internal/plugins/web/listen.go | Listen | limit | 300 * time.Millisecond
+BASE	internal/plugins/web/listen.go | unixPath | test | strings.CutPrefix(addr, "unix:")
+BASE	internal/plugins/web/sessions.go | - | limit | 3 * time.Second
+BASE	internal/plugins/web/sessions.go | - | limit | 8 * time.Second
+BASE	internal/plugins/web/token.go | readToken | limit | len(t) < 16
+BASE	internal/plugins/web/token.go | tokenOnly | test | strings.HasPrefix(a, "Bearer ")
+BASE	internal/plugins/web/token.go | tokenOnly | test | strings.TrimPrefix(a, "Bearer ")
+WORDS-BASE	internal/plugins/web/token.go | tokenOnly | words | k != "token"
+BASE	internal/plugins/web/typed.go | valueField | limit | md.Fields().Len() != 2
+BASE	internal/plugins/web/typed.go | valueField | test | f.Name() != "key"
+WORDS-BASE	internal/plugins/web/typed.go | projMood | words | []string{"artwork", "mood", "since", "moon", "override"}
+WORDS-BASE	internal/plugins/web/typed.go | projPersonas | words | []string{"name", "said", "voice", "credit", "face"}
+BASE	internal/plugins/web/typed.go | typedEvent | switch | switch e["ev"]
+BASE	internal/plugins/web/typed.go | typedEvent | test | e["event"] != "ui_card"
+BASE	internal/plugins/web/typed.go | typedEvent | test | k != "qr"
+BASE	internal/plugins/web/typed.go | typedEvent | test | k != "text"
+WORDS-BASE	internal/plugins/web/web.go | - | words | map[string]bool{"tool": true, "persona": true, "presence": true, "surprises": true, "ui": true}
+BASE	internal/plugins/web/web.go | - | list | map[string]bool{"turn": true, "stop_done": true, "reply_done": true, "explanation": true}
+BASE	internal/plugins/web/web.go | Web.keep | limit | len(w.convo) > 120
+BASE	internal/plugins/web/web.go | Web.writeScreen | test | k != "from"
+BASE	internal/plugins/web/web.go | Web.writeScreen | test | k == "put"
+BASE	internal/plugins/web/web.go | Web.writeScreen | test | k == "drop"
+BASE	internal/plugins/web/web.go | Web.writeScreen | test | k == "openWas"
+BASE	internal/plugins/web/web.go | Web.writeScreen | test | k == "openGuest"
+WORDS-BASE	internal/plugins/web/web.go | - | words | map[string]bool{"persona": true, "surprises": true, "settings": true, "whatsapp": true, "view": true, "personas": true, "narration": true}
+WORDS-BASE	internal/plugins/web/web.go | - | words | map[string]bool{"heard": true, "interim": true, "turn": true, "stop_done": true, "reply_done": true, "barge_in": true, "cut": true, "echo": true, "aside": true,…
+BASE	internal/plugins/web/web.go | Web.root | test | r.URL.Path == "/panel"
+BASE	internal/plugins/web/web.go | Web.root | test | r.URL.Path == "/panel/"
+BASE	internal/plugins/web/web.go | Web.root | test | r.URL.Path == "/index.html"
+BASE	internal/plugins/web/web.go | Web.Run | test | k == "screen_set"
+BASE	internal/plugins/web/web.go | Web.Run | limit | len(w.recent) > 80
+BASE	internal/plugins/web/web.go | Web.Run | limit | 400 * time.Millisecond
+BASE	internal/plugins/web/web.go | Web.Run | limit | 500 * time.Millisecond
+BASE	internal/plugins/web/web.go | Web.Run | limit | 5 * time.Second
+BASE	internal/plugins/web/web.go | Web.Run | switch | switch mt
+BASE	internal/plugins/web/web.go | Web.Run | limit | 250 * time.Millisecond
+BASE	internal/plugins/web/web.go | Web.writersOnly | switch | switch x
+BASE	internal/plugins/web/web.go | Web.writersOnly | test | r.URL.Path == "/api/audio"
+BASE	internal/plugins/web/web.go | Web.page | test | strings.ReplaceAll(string(b), "{{title}}", html.EscapeString(w.title()))
+BASE	internal/plugins/web/web.go | - | list | regexp.MustCompile(`^mic-[0-9]{8}-[0-9]{6}\.[0-9]{3}-[0-9]{3}(-hit)?\.wav$`)
+BASE	internal/presence/presence.go | - | limit | 500 * time.Millisecond
+BASE	internal/presence/presence.go | - | limit | 10 * time.Second
+BASE	internal/presence/presence.go | - | limit | 2 * time.Second
+BASE	internal/presence/presence.go | Tracker.Update | limit | math.Abs(st.Distance-prev.Distance) >= 0.1
+BASE	internal/rhvoice/rhvoice.go | Voice.Say | list | []string{"-p", v.Profile, "-R", "24000", "-o", name}
+BASE	internal/rhvoice/rhvoice.go | wavData | test | id == "data"
+BASE	internal/vad/detector.go | Config.defaults | test | strings.Contains(strings.ToLower(c.Model), "ten")
+BASE	internal/vad/silero.go | NewSilero | list | []string{"x", "h", "c"}
+BASE	internal/vad/silero.go | NewSilero | list | []string{"prob", "new_h", "new_c"}
+BASE	internal/vad/silero.go | Silero.Frame | limit | len(n.buf) >= sileroWin
+BASE	internal/vad/vad.go | New | switch | switch kind
+BASE	internal/vad/vad_none.go | New | test | kind != "silero"
+WORDS-BASE	pkg/dialogue/dialogue.go | - | words | []string{"Puck", "Charon", "Kore", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr", "Achernar", "Achird", "Algenib", "Algieba", "Alnilam", "Autonoe", "Callirrhoe", …
+BASE	pkg/dialogue/dialogue.go | New | limit | 200 * time.Millisecond
+BASE	pkg/dialogue/dialogue.go | New | limit | 1500 * time.Millisecond
+BASE	pkg/dialogue/dialogue.go | New | limit | 8 * time.Minute
+BASE	pkg/dialogue/dialogue.go | New | test | cfg.Dialog.Wake.Mode == "local"
+BASE	pkg/dialogue/dialogue.go | New | limit | 600 * time.Millisecond
+BASE	pkg/dialogue/dialogue.go | localVoice | switch | switch p.Local
+BASE	pkg/dialogue/dialogue.go | Dialogue.Run | limit | 500 * time.Millisecond
+BASE	pkg/dialogue/dialogue.go | Dialogue.Run | limit | 2 * time.Second
+BASE	pkg/dialogue/dialogue.go | Dialogue.Run | limit | 2 * time.Second
+BASE	pkg/dialogue/dialogue.go | Dialogue.Run | limit | 30 * time.Second
+BASE	pkg/dialogue/dialogue.go | Dialogue.Run | limit | 30 * time.Second
+BASE	pkg/dialogue/dialogue.go | Dialogue.setPrefs | test | p.Local != "rhvoice"
+BASE	pkg/dialogue/dialogue.go | Dialogue.setPrefs | test | p.Local != "paradee"
+BASE	pkg/dialogue/dialogue.go | Dialogue.setPrefs | test | p.Local == "paradee"
+BASE	pkg/dialogue/dialogue.go | Dialogue.setPrefs | test | p.MicFront != "plain"
+BASE	pkg/dialogue/dialogue.go | Dialogue.setPrefs | test | p.MicFront != "call"
+BASE	pkg/dialogue/dialogue.go | Dialogue.setPrefs | limit | p.Bubble < 0.5
+WORDS-BASE	pkg/dialogue/dialogue.go | Dialogue.cannotReach | words | why != "key"
+BASE	pkg/dialogue/dialogue.go | ReachWhy | test | op.Op == "dial"
+BASE	pkg/dialogue/dialogue.go | ReachWhy | test | strings.Contains(s, "x509:")
+WORDS-BASE	pkg/dialogue/dialogue.go | ReachWhy | words | strings.Contains(s, "certificate")
+WORDS-BASE	pkg/dialogue/dialogue.go | ReachWhy | words | []string{"dial tcp", "dial udp", "no such host", "name resolution", "server misbehaving", "network is unreachable", "no route to host"}
+BASE	pkg/dialogue/dialogue.go | Dialogue.watchReach | test | k == "voice_unreachable"
+BASE	pkg/dialogue/dialogue.go | Dialogue.watchReach | test | k == "mind_error"
+BASE	pkg/dialogue/dialogue.go | Dialogue.Do | switch | switch action
+BASE	pkg/dialogue/dialogue.go | Dialogue.Do | switch | switch arg
+BASE	pkg/dialogue/dialogue.go | Dialogue.Do | test | strings.CutPrefix(arg, "for:")
+BASE	pkg/dialogue/dialogue.go | Dialogue.Do | limit | 10 * time.Minute
+BASE	pkg/dialogue/dialogue.go | Dialogue.Do | test | action == "mic"
+BASE	pkg/dialogue/dialogue.go | Dialogue.Do | test | action == "voice"
+BASE	pkg/dialogue/dialogue.go | Dialogue.Do | test | action == "mic"
+BASE	pkg/dialogue/dialogue.go | Dialogue.Do | test | action == "quieter"
+BASE	pkg/dialogue/dialogue.go | Dialogue.Do | test | arg != "ask"
+BASE	pkg/dialogue/dialogue.go | onOff | switch | switch arg
+WORDS-BASE	pkg/dialogue/dialogue.go | Dialogue.Choices | words | {"off", "urgent", "important", "info"}
+BASE	pkg/dialogue/dialogue.go | Dialogue.Here | limit | d < 0.5
+BASE	pkg/dialogue/dialogue.go | Dialogue.Here | limit | d > 12
+BASE	pkg/dialogue/dialogue.go | FitBubble | limit | n >= 2
+BASE	pkg/dialogue/dialogue.go | FitBubble | limit | sxx/n >= 0.25
+BASE	pkg/dialogue/dialogue.go | - | limit | 1500 * time.Millisecond
+BASE	pkg/dialogue/dialogue.go | Dialogue.endRemote | limit | 20 * time.Millisecond
+BASE	pkg/dialogue/dialogue.go | Dialogue.endRemote | limit | len(pcm) >= fb
+BASE	pkg/dialogue/dialogue.go | Dialogue.endRemote | limit | 100 * time.Millisecond
+BASE	pkg/dialogue/dialogue.go | Dialogue.hear | limit | len(n.rbuf) >= fb
+BASE	pkg/dialogue/dialogue.go | Dialogue.sample | test | arg != "ask"
+BASE	pkg/dialogue/dialogue.go | linger | limit | 10 * time.Minute
+BASE	pkg/dialogue/dialogue.go | Dialogue.loadStops | test | w.Engine != "oww"
+BASE	pkg/dialogue/dialogue.go | Dialogue.loadStops | test | strings.TrimSuffix(filepath.Base(m), ".onnx")
+BASE	pkg/dialogue/dialogue.go | Dialogue.setWake | test | w.Mode == "local"
+BASE	pkg/dialogue/dialogue.go | Dialogue.setWake | test | w.Mode == "local"
+BASE	pkg/dialogue/dialogue.go | Dialogue.wakeAvailable | test | w.Engine != "oww"
+BASE	pkg/dialogue/dialogue.go | Dialogue.spotter | test | w.Mode == "cloud"
+BASE	pkg/dialogue/dialogue.go | Dialogue.spotter | test | w.Engine == "oww"
+BASE	pkg/dialogue/dialogue.go | textMind | switch | switch p
+BASE	pkg/dialogue/dialogue.go | replyTimeout | limit | 10 * time.Second
+BASE	pkg/dialogue/dialogue.go | - | limit | 1200 * time.Millisecond
+BASE	pkg/dialogue/language.go | deviceLanguage | test | runtime.GOOS == "android"
+BASE	pkg/dialogue/language.go | deviceLanguage | list | []string{"LC_ALL", "LC_MESSAGES", "LANG"}
+WORDS-BASE	pkg/dialogue/language.go | bcp47 | words | s == "C"
+WORDS-BASE	pkg/dialogue/language.go | bcp47 | words | s == "POSIX"
+BASE	pkg/dialogue/language.go | bcp47 | limit | len(parts[0]) < 2
+BASE	pkg/dialogue/language.go | bcp47 | limit | len(parts[0]) > 3
+BASE	pkg/mobile/hush.go | - | limit | 5 * time.Second
+BASE	pkg/mobile/mobile.go | Act | switch | switch kind
+BASE	pkg/mobile/mobile.go | Act | test | out["status"] != "error"
+WORDS-BASE	pkg/mobile/mobile.go | Act | words | s == "error"
+BASE	pkg/mobile/mobile.go | Stopped | test | kind == "radio"
+BASE	pkg/mobile/mobile.go | Mic | limit | len(pcm) < 2
