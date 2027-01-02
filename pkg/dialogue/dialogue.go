@@ -126,6 +126,9 @@ type Dialogue struct {
 	// UnreachableWhy: why, as the application knows it ("key": none placed yet); nil, "" or another word: the
 	// dialogue's own reading of the failure ("network" or "": ReachWhy)
 	UnreachableWhy func(err error) string
+	// NoReply: the application's words, in the person's language, when her reply timeout ends a person's turn and
+	// nothing of hers came (dialog.Config.NoReply); nil or "": nothing is said, as before (Nina Live).
+	NoReply func() string
 	// Asking: a question of hers is open, from the application's card and hold book (nil: none): awake, she keeps
 	// attending until it is answered or lapses (dialog.Config.Asking).
 	Asking func() bool
@@ -269,7 +272,13 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 			}
 		},
 		OnlyEcho: func() bool { l := n.levelsNow(); return l != nil && l.OnlyEcho(stopHeardIn) },
-		Outlast:  cfg.Audio.Hang + 600*time.Millisecond, Unreachable: func(err error) string {
+		NoReply: func() string {
+			if f := n.NoReply; f != nil {
+				return f()
+			}
+			return ""
+		},
+		Outlast: cfg.Audio.Hang + 600*time.Millisecond, Unreachable: func(err error) string {
 			if f := n.Unreachable; f != nil {
 				return f(err)
 			}
