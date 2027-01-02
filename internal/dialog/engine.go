@@ -309,6 +309,10 @@ type Engine struct {
 	linger      int            // the asleep close armed last (a wake disarms it)
 	told        bool           // asleep because she was told (a sleep phrase, Sleep): the attention event says so
 	after       string         // words that came with a bare name while she answered it: her next turn
+	direction   DirectionFunc  // where a voice came from, where the host knows it (direction.go); nil: nothing of it
+	dirs        map[int]*asked // seq → the host's answer for it
+	from        heading        // where the words being handled came from (onHeard, and the queued ones' turn)
+	afterFrom   []heading      // the same of each piece of after
 	bare        map[int]bool   // seq → her name alone, woken to at its end (its transcript adds only the rest)
 	lone        map[int]bool   // seq → her name alone, by its sound, while she was awake (for a transcript with no words)
 	called      map[int]string // seq → what she was called, by the spotter's keyword (calledBy), when it was her name alone
@@ -678,6 +682,7 @@ func (e *Engine) onVad(ev audio.Event) {
 			e.bare[e.seq] = true
 			e.Log("bare_name", map[string]any{"seq": e.seq, "voiced_s": ev.Voiced.Seconds(), "keyword": e.kwsHit})
 		}
+		unsent := e.holding && e.kwsHit == "" // asleep and no name in it: no words of it will come
 		switch {
 		case e.dict[e.seq] == dictNobody: // nothing of it was sent
 		case e.holding && e.kwsHit != "":
@@ -692,6 +697,9 @@ func (e *Engine) onVad(ev audio.Event) {
 			e.ears.End()
 		}
 		e.open, e.uttEnd = false, time.Now()
+		if !unsent {
+			e.askDirection(e.seq, e.uttT.Add(-ev.ConfirmAt))
+		}
 		if e.hearer == HearField && e.dict[e.seq] == dictField { // the person spoke for the field until now: not silence
 			e.dictAt = e.uttEnd // (K5) it counts from here, and the words that come after are the field's; a sound that brings none: heardDictated
 		}
@@ -768,6 +776,10 @@ func (e *Engine) onHeard(h live.Heard) {
 	since := time.Duration(0)
 	if !e.uttEnd.IsZero() {
 		since = time.Since(e.uttEnd)
+	}
+	if e.direction != nil { // the turn these words become, now, says where they came from (send)
+		e.from = e.cameFrom(h)
+		defer func() { e.from = heading{} }()
 	}
 	e.Log("heard", map[string]any{"seq": h.Seq, "text": h.Text, "late": h.Late, "after_end_ms": since.Milliseconds(),
 		"tentative": e.tent[h.Seq], "interim": h.Interim})
@@ -875,6 +887,7 @@ func (e *Engine) onHeard(h live.Heard) {
 		if e.replying { // her "Yes?" is under way: the words are her next turn, not dropped as busy
 			e.keepAsk = !written && e.wakeAsk // they may still be her name: she goes on listening after their reply
 			e.after = strings.TrimSpace(e.after + " " + text)
+			e.afterFrom = append(e.afterFrom, e.from)
 			e.Log("bare_rest_queued", map[string]any{"seq": h.Seq, "text": text})
 			return
 		}
@@ -1538,6 +1551,7 @@ func (e *Engine) sendWords(text string, named bool) {
 			return
 		}
 		e.after = strings.TrimSpace(e.after + " " + text)
+		e.afterFrom = append(e.afterFrom, e.from)
 		e.Log("busy_queued", map[string]any{"text": text, "queued": e.after})
 		return
 	}
@@ -1584,6 +1598,9 @@ func (e *Engine) send(text string) {
 	}
 	if note != "" {
 		d["context"] = strings.TrimSpace(note)
+	}
+	if e.from.ok && strings.TrimSpace(text) != "" {
+		d[FromField] = e.from.deg
 	}
 	e.Log("turn", d)
 }
@@ -1768,7 +1785,9 @@ func (e *Engine) finishReply() {
 	if t := e.after; t != "" {
 		keep := e.keepAsk
 		e.after, e.keepAsk = "", false
+		e.from, e.afterFrom = together(e.afterFrom...), nil
 		e.dispatch(t, false)
+		e.from = heading{}
 		if keep && e.replying {
 			e.wakeAsk = true
 		}

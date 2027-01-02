@@ -129,6 +129,11 @@ type Dialogue struct {
 	// Asking: a question of hers is open, from the application's card and hold book (nil: none): awake, she keeps
 	// attending until it is answered or lapses (dialog.Config.Asking).
 	Asking func() bool
+	// Direction: where a voice came from between two moments, as the application's microphone array knows it (one number
+	// of degrees for an utterance, in the array's own count; false: not known). Asked beside the dialogue when an
+	// utterance has ended, and never waited for. What it says is on a turn's event as FromField, which is in no line of
+	// her events and goes to SubscribePrivate alone. Set before Run; nil (every host that says nothing): nothing of it
+	Direction func(ctx context.Context, begins, ends time.Time) (deg float64, ok bool)
 
 	Cfg    *config.Config
 	Ev     *evlog.Log
@@ -285,6 +290,7 @@ func New(ctx context.Context, cfg *config.Config, log *evlog.Log, tools Tools) (
 		text.Out = n.Engine.MindEv
 	}
 	n.Ears.Out = n.Engine.Heard
+	log.Private[FromField] = true
 	log.Quiet["interim"], log.Quiet["said"] = true, true // the panel's; the file has heard and reply_done
 	go func() {
 		for ok := range spk.Done {
@@ -321,8 +327,14 @@ func localVoice(p config.Prefs) dialog.TTS {
 	return nil
 }
 
+// FromField: the field of a turn's event that has where its words came from, in degrees (Direction).
+const FromField = dialog.FromField
+
 // Run starts the sound and the sessions and runs the dialog until ctx ends.
 func (n *Dialogue) Run(ctx context.Context) error {
+	if n.Direction != nil {
+		n.Engine.SetDirection(n.Direction)
+	}
 	n.Ears.Start(ctx)
 	n.watchReach(ctx)
 	if err := n.Mind.Connect(ctx); err != nil {
@@ -667,6 +679,9 @@ func (n *Dialogue) watchReach(ctx context.Context) {
 }
 
 func (n *Dialogue) Subscribe() (<-chan map[string]any, func()) { return n.Ev.Subscribe() }
+
+// SubscribePrivate is Subscribe with what is in no log: a turn's FromField.
+func (n *Dialogue) SubscribePrivate() (<-chan map[string]any, func()) { return n.Ev.SubscribePrivate() }
 
 // SetPanel: the web plugin's routes, given as it starts (plugin.Paneled).
 func (n *Dialogue) SetPanel(h http.Handler) { n.panel.Store(&h) }

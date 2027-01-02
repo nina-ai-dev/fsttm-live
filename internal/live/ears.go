@@ -47,6 +47,8 @@ type Heard struct {
 	Late  bool
 	// Interim, on the final: the last interim text, when the final differs (the log's)
 	Interim string
+	// First, on a final that carries the words of earlier utterances too (ears_continued): the first of them. 0: its own alone
+	First int
 	// Refused, on an empty final: the transcriber answered instead of transcribing (Refusal): someone
 	// spoke, the words are not known
 	Refused bool
@@ -309,6 +311,7 @@ func (e *Ears) loop(ctx context.Context) {
 		raw        []rawText
 		began      time.Time
 		carried    string // what the person said before a pause this utterance continues (begun again before its final)
+		first      int    // the first of the utterances it continues (Heard.First); 0: none
 		wrote      bool   // the transcriber wrote since this utterance began (its own words: not the last one's late text)
 		whole      bool   // this utterance had its transcript (InputTranscription, not only interim ones)
 		owed       bool   // the utterance before had none: its late one may still come, after this one's Begin
@@ -373,7 +376,7 @@ func (e *Ears) loop(ctx context.Context) {
 	}
 	emitFinal := func() {
 		final, finalSent = seg(), true
-		h := Heard{Seq: seq, Text: final, Final: true, Refused: final == "" && refused}
+		h := Heard{Seq: seq, Text: final, Final: true, Refused: final == "" && refused, First: first}
 		if final != lastSeg {
 			h.Interim = lastSeg
 		}
@@ -408,6 +411,9 @@ func (e *Ears) loop(ctx context.Context) {
 				// five sentences only the last reached her (2026-12-05, ears_raw). Not across a new session.
 				if !open && !finalSent && seq >= 0 && sess != nil && time.Since(born) < e.MaxAge {
 					carried = seg()
+					if first == 0 {
+						first = seq
+					}
 					e.Log("ears_continued", map[string]any{"from": seq, "seq": c.seq, "carried": carried})
 					seq, open, lastSeg, base, refused, freshMode, wrote = c.seq, true, "", full, false, false, false
 					owed, whole = !whole, false
@@ -429,7 +435,7 @@ func (e *Ears) loop(ctx context.Context) {
 				logRaw("ears_raw_late") // the last utterance's transcripts after its final
 				seq, open, finalSent, lastSeg, base, refused, freshMode, wrote = c.seq, true, false, "", full, false, false, false
 				owed, whole = !whole, false
-				began, carried = time.Now(), ""
+				began, carried, first = time.Now(), "", 0
 				ended, changed = time.Time{}, time.Now()
 				sess.SendRealtimeInput(genai.LiveRealtimeInput{ActivityStart: &genai.ActivityStart{}})
 			case 1:
@@ -485,7 +491,7 @@ func (e *Ears) loop(ctx context.Context) {
 				e.Out <- Heard{Seq: seq, Text: s}
 			case s != final:
 				final = s
-				e.Out <- Heard{Seq: seq, Text: s, Final: true, Late: true}
+				e.Out <- Heard{Seq: seq, Text: s, Final: true, Late: true, First: first}
 			}
 		case <-tick.C:
 			if finalSent || seq < 0 || ended.IsZero() || open {

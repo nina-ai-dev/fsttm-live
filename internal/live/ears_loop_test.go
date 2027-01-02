@@ -94,8 +94,8 @@ func TestSentencesAfterShortPausesReachHerWhole(t *testing.T) {
 		part("What do you think she had for lunch?")
 		e.End()
 		h := final(t, out)
-		if want := "Listen to this little story. My friend went to the market. What do you think she had for lunch?"; h.Seq != 3 || h.Text != want {
-			t.Errorf("anew %v: heard %d %q", anew, h.Seq, h.Text)
+		if want := "Listen to this little story. My friend went to the market. What do you think she had for lunch?"; h.Seq != 3 || h.Text != want || h.First != 1 {
+			t.Errorf("anew %v: heard %d %q, its words from %d on", anew, h.Seq, h.Text, h.First)
 		}
 		n := 0
 		for _, k := range *logged {
@@ -109,7 +109,7 @@ func TestSentencesAfterShortPausesReachHerWhole(t *testing.T) {
 		e.Begin(4) // after the final: a new utterance
 		part("Thank you.")
 		e.End()
-		if h := final(t, out); h.Seq != 4 || h.Text != "Thank you." {
+		if h := final(t, out); h.Seq != 4 || h.Text != "Thank you." || h.First != 0 {
 			t.Errorf("CONTROL anew %v: the next one: %d %q", anew, h.Seq, h.Text)
 		}
 	}
