@@ -338,45 +338,7 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 		}
 		msgs := append([]map[string]any{{"role": "system", "content": m.System}}, m.history...)
 		m.mu.Unlock()
-		reply, err := m.chat(ctx, msgs)
-		if err == nil {
-			reply, err = m.calledIn(ctx, msgs, reply, &askedToCall)
-			if err == nil && reply == nil { // a call as text again: the host's words, and nothing of it is kept
-				m.deliver(MindEvent{Turn: id, Kind: MindWordless})
-				return
-			}
-		}
-		for asked := 1; err == nil && asked <= EnumAsks; asked++ {
-			// a call with a value outside its declared enum goes neither to the tool nor into the history (the model
-			// copies what it sees there): the same place is asked again with one line for this round only; still
-			// wrong after EnumAsks, it goes on as before, and the tool's own rules judge it
-			slips := m.enumSlips(reply)
-			if len(slips) == 0 {
-				break
-			}
-			var lines []string
-			for _, sl := range slips {
-				lines = append(lines, sl.line())
-				if m.Log != nil {
-					m.Log("mind_enum_slip", map[string]any{"tool": sl.tool, "field": sl.field, "asked_again": asked})
-				}
-			}
-			again, aerr := m.chat(ctx, append(msgs[:len(msgs):len(msgs)], map[string]any{"role": "system", "content": strings.Join(lines, "\n")}))
-			if aerr == nil {
-				if w := m.written(again); w != nil && w.calls != nil { // put right, and written as text
-					again, _ = m.calledIn(ctx, nil, again, &askedToCall)
-				}
-				if calls, _ := again["tool_calls"].([]any); len(calls) == 0 {
-					// asked again, it dropped the call and only spoke ("I've set a reminder…" with nothing set, SITL
-					// 2026-12-29): the call goes on as it was, and the tool's own rules judge it
-					if m.Log != nil {
-						m.Log("mind_enum_dropped", map[string]any{"asked_again": asked})
-					}
-					break
-				}
-			}
-			reply, err = again, aerr
-		}
+		v, err := m.answer(ctx, msgs, &askedToCall)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -387,6 +349,13 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 			m.deliver(MindEvent{Turn: id, Kind: MindFailed, Err: err})
 			return
 		}
+		if v.kind == verdictNothing && v.why != reasonQuiet {
+			// the one ending of nothing: nothing is kept, and the engine has the host's words. A quiet reply is no
+			// failure: it is kept and not said
+			m.deliver(MindEvent{Turn: id, Kind: MindWordless})
+			return
+		}
+		reply := v.reply
 		m.mu.Lock()
 		if m.cancelled[id] {
 			m.mu.Unlock()
@@ -399,8 +368,8 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 		m.mu.Unlock()
 		calls, _ := reply["tool_calls"].([]any)
 		if len(calls) == 0 {
-			if s := strings.TrimSpace(fmt.Sprint(reply["content"])); s != "" && s != "<nil>" && !stageDirection(s) {
-				m.deliver(MindEvent{Turn: id, Kind: MindSaid, Text: s})
+			if v.kind == verdictSay {
+				m.deliver(MindEvent{Turn: id, Kind: MindSaid, Text: fmt.Sprint(reply["content"])})
 			}
 			return
 		}
@@ -455,7 +424,8 @@ func (m *TextMind) run(ctx context.Context, id int, activity *textTurn) {
 }
 
 // chat asks the model, then each fallback while the one before is busy (429, 5xx) or unreachable.
-func (m *TextMind) chat(ctx context.Context, msgs []map[string]any) (map[string]any, error) {
+// It gives the name of the model whose reply it is.
+func (m *TextMind) chat(ctx context.Context, msgs []map[string]any) (map[string]any, string, error) {
 	var err error
 	for i, model := range append([]string{m.Model}, m.Fallbacks...) {
 		var out map[string]any
@@ -465,24 +435,15 @@ func (m *TextMind) chat(ctx context.Context, msgs []map[string]any) (map[string]
 			wait = TryWait // a next one is there: a model that hangs (Gemini at high demand) must not eat her turn
 		}
 		out, busy, err = m.chatWith(ctx, model, msgs, wait)
-		if errors.Is(err, errBrokenCall) && ctx.Err() == nil { // once more: the model wrote a call its server could not read
-			if m.Log != nil {
-				m.Log("mind_retry", map[string]any{"model": model, "err": err.Error()})
-			}
-			out, busy, err = m.chatWith(ctx, model, msgs, wait)
-		}
 		if err == nil || !busy || ctx.Err() != nil {
-			return out, err
+			return out, model, err
 		}
 		if m.Log != nil && i < len(m.Fallbacks) {
 			m.Log("mind_fallback", map[string]any{"model": model, "next": m.Fallbacks[i], "err": err.Error()})
 		}
 	}
-	return nil, err
+	return nil, "", err
 }
-
-// EnumAsks: how often a round is asked again for a call whose value is outside its declared enum.
-var EnumAsks = 2
 
 // enumSlip: one argument of one call outside the values its declaration allows.
 type enumSlip struct {
@@ -552,8 +513,8 @@ func (m *TextMind) enumSlips(reply map[string]any) []enumSlip {
 }
 
 // errBrokenCall: the server could not read the tool call its model wrote (ollama: 500 "error parsing tool call", a
-// local gpt-oss writing `"also":[]"`). Not her fault and not the server's being busy: the same model is asked once
-// more, and a second broken one ends the turn as before.
+// local gpt-oss writing `"also":[]"`). Not her fault and not the server's being busy: it is a reply to be asked again
+// (judge).
 var errBrokenCall = errors.New("the model's tool call came broken")
 
 // brokenCall: the answer says so.
@@ -617,18 +578,18 @@ func (m *TextMind) chatWith(ctx context.Context, model string, msgs []map[string
 			} `json:"error"`
 		}
 		if json.Unmarshal(raw, &list) == nil && len(list) > 0 && list[0].Error.Message != "" {
-			return nil, busyStatus(resp.StatusCode), fmt.Errorf("text mind: %s: %s: %s", model, resp.Status, list[0].Error.Message)
+			return nil, busyStatus(resp.StatusCode), status(resp, fmt.Errorf("text mind: %s: %s: %s", model, resp.Status, list[0].Error.Message))
 		}
-		return nil, busyStatus(resp.StatusCode), fmt.Errorf("text mind: %s: %s: %w", model, resp.Status, err)
+		return nil, busyStatus(resp.StatusCode), status(resp, fmt.Errorf("text mind: %s: %s: %w", model, resp.Status, err))
 	}
 	if r.Error != nil {
 		if brokenCall(resp.StatusCode, r.Error.Message) {
 			return nil, busyStatus(resp.StatusCode), fmt.Errorf("%w: text mind: %s: %s", errBrokenCall, model, r.Error.Message)
 		}
-		return nil, busyStatus(resp.StatusCode), fmt.Errorf("text mind: %s: %s", model, r.Error.Message)
+		return nil, busyStatus(resp.StatusCode), status(resp, fmt.Errorf("text mind: %s: %s", model, r.Error.Message))
 	}
 	if len(r.Choices) == 0 {
-		return nil, busyStatus(resp.StatusCode), fmt.Errorf("text mind: %s: %s: no choice", model, resp.Status)
+		return nil, busyStatus(resp.StatusCode), status(resp, fmt.Errorf("text mind: %s: %s: no choice", model, resp.Status))
 	}
 	if r.Usage != nil && m.Log != nil { // the cost of a round (the SITL's metrics: tokens per turn)
 		ts, _ := body["tools"].([]map[string]any)
@@ -642,8 +603,10 @@ func (m *TextMind) chatWith(ctx context.Context, model string, msgs []map[string
 	return out, false, nil
 }
 
-// stageDirection: a reply that is only a parenthesised aside ("(The narration speaks for itself.)", "(quiet)"): a
-// text model's way of saying nothing, which Gemini Live does not voice; said, it would be read out (2026-11-28)
-func stageDirection(s string) bool {
-	return strings.HasPrefix(s, "(") && strings.HasSuffix(s, ")") && !strings.Contains(s[1:len(s)-1], "(")
+// status: err as the server's, with its status where that says no.
+func status(resp *http.Response, err error) error {
+	if resp.StatusCode < http.StatusBadRequest {
+		return err
+	}
+	return &ServerError{Status: resp.StatusCode, Err: err}
 }

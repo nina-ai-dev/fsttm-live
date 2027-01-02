@@ -15,20 +15,36 @@ var thoughts = []string{
 	"Okay. The user wants the fan lower, so hvac_fan.",
 }
 
-func TestThinkingIsKnownFromAnAnswer(t *testing.T) {
+func TestThinkingIsKnownByTheModelsProfile(t *testing.T) {
 	for _, s := range thoughts {
-		if !thinking(s) {
+		if strings.HasPrefix(s, "<|") { // a channel mark, every model's (machineShape)
+			continue
+		}
+		if !profileThinking("openai/gpt-oss:20b", s) {
 			t.Errorf("taken as an answer: %q", s)
+		}
+		if profileThinking("another-model", s) {
+			t.Errorf("one model's fault laid on another: %q", s)
 		}
 	}
 	for _, s := range []string{
 		"The fan is at 40 percent.", "We need to charge before Lindenau: 12 percent is left.", "I need to know which Anna: at home or at work?",
-		"The user manual says to check the coolant when the engine is cold.", "They said the garage closes at six.", "I can call Anna now, if you like.",
-		"We should answer Anna's message when we stop.", "You asked for jazz; it starts now.", "",
+		"The user manual says to check the coolant when the engine is cold.", "On page four the user said it was too loud.",
+		"Anna wrote that the user wants a refund.", "They said the garage closes at six.", "We should answer Anna's message when we stop.", "",
 	} {
-		if thinking(s) {
+		if profileThinking("gpt-oss:20b", s) {
 			t.Errorf("taken as thinking: %q", s)
 		}
+	}
+}
+
+// An ordinary answer with "the user said" in it is said.
+func TestAnAnswerThatSpeaksOfTheUserIsSaid(t *testing.T) {
+	const s = "Your message from Anna reads: the user said the gate is open."
+	m, out, requests, _, _ := writingMind(t, s)
+	m.Model = "gpt-oss:20b"
+	if said, _ := turnOf(t, m, out); said != s+"|" || len(*requests) != 1 {
+		t.Errorf("said %q after %d requests", said, len(*requests))
 	}
 }
 
@@ -48,6 +64,7 @@ func TestThinkingIsNeverSaid(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, out, requests, called, _ := writingMind(t, c.answers...)
+			m.Model = "gpt-oss:20b"
 			said, wordless := turnOf(t, m, out)
 			if said != c.said || wordless != c.wordless || len(*called) != c.called {
 				t.Errorf("said %q wordless %v called %v", said, wordless, *called)
@@ -58,7 +75,7 @@ func TestThinkingIsNeverSaid(t *testing.T) {
 				}
 			}
 			for _, h := range m.history {
-				if s, _ := h["content"].(string); thinking(s) {
+				if s, _ := h["content"].(string); profileThinking(m.Model, s) {
 					t.Errorf("kept: %q", s)
 				}
 			}

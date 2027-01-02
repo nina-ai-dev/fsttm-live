@@ -1,0 +1,19 @@
+# gpt-oss leaves out the mark of what it only thinks now and then, and its server hands the thinking over as the reply
+# (2 runs of 3 of one sentence, 2 January 2027; none of 918 others). Openings, lower case.
+we need to parse
+we need to respond
+we need to answer
+we need to produce
+we need to output
+we need to call the tool
+we need to call the function
+so we need to
+user asks
+user says
+user wants
+the user says
+the user asks
+the user wants
+so the user
+okay. the user
+okay, the user

@@ -55,7 +55,7 @@ func TestTheTextMindFallsBackWhenItsModelIsBusy(t *testing.T) {
 	m := &TextMind{URL: srv.URL, Model: "busy", Fallbacks: []string{"ok"}, KeyFile: key,
 		Log: func(k string, _ map[string]any) { logged = append(logged, k) }}
 	_ = m.Connect(context.Background())
-	out, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}})
+	out, _, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}})
 	if err != nil || out["content"] != "hello from ok" {
 		t.Fatalf("busy → next: %v %v", out, err)
 	}
@@ -65,12 +65,12 @@ func TestTheTextMindFallsBackWhenItsModelIsBusy(t *testing.T) {
 	asked = nil // a model that hangs is left for the next one, while there is a next one
 	TryWait = 100 * time.Millisecond
 	m.Model = "hangs"
-	if out, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err != nil || out["content"] != "hello from ok" {
+	if out, _, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err != nil || out["content"] != "hello from ok" {
 		t.Fatalf("hangs → next: %v %v (asked %v)", out, err, asked)
 	}
 	asked = nil
 	m.Model = "wrong"
-	if _, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err == nil || len(asked) != 1 {
+	if _, _, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err == nil || len(asked) != 1 {
 		t.Fatalf("a wrong request is not passed over: %v, asked %v", err, asked)
 	}
 }
@@ -78,7 +78,7 @@ func TestTheTextMindFallsBackWhenItsModelIsBusy(t *testing.T) {
 func TestAStageDirectionIsNotSaid(t *testing.T) {
 	for s, want := range map[string]bool{"(The narration speaks for itself.)": true, "(quiet)": true,
 		"Done (the lamp).": false, "It is off (you asked) and stays off (for now).": false} {
-		if stageDirection(s) != want {
+		if oneParenthesis(s) != want {
 			t.Errorf("%q: %v", s, !want)
 		}
 	}
@@ -181,7 +181,7 @@ func TestATextMindWithoutAKeySendsNone(t *testing.T) {
 	if err := m.Connect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err != nil || out["content"] != "hello" {
+	if out, _, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err != nil || out["content"] != "hello" {
 		t.Fatalf("got %v %v", out, err)
 	}
 	if a := auth.Load(); a != "" {
@@ -206,7 +206,7 @@ func TestTheTextMindSendsItsEffortOnlyWhenSet(t *testing.T) {
 	for _, effort := range []string{"", "low"} {
 		m := &TextMind{URL: srv.URL, Model: "m", Effort: effort}
 		_ = m.Connect(context.Background())
-		if _, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err != nil {
+		if _, _, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -307,17 +307,17 @@ func TestTheTextMindAsksAgainForAValueOutsideItsEnum(t *testing.T) {
 	}
 }
 
-// Still outside it after EnumAsks: the call goes on as before, and the tool (its rules) judges it.
-func TestTheTextMindLetsAStillWrongValueThroughAfterTwoAsks(t *testing.T) {
-	m, requests, called, logged, out := enumMind(t, callOf("lift"), callOf("lift"), callOf("lift"), saidOK)
+// Still outside it when asked once more: the call goes on as before, and the tool (its rules) judges it.
+func TestTheTextMindLetsAStillWrongValueThroughAfterOneAsk(t *testing.T) {
+	m, requests, called, logged, out := enumMind(t, callOf("lift"), callOf("lift"), saidOK)
 	if _, err := m.Turn(context.Background(), "raise it"); err != nil {
 		t.Fatal(err)
 	}
 	waitDone(t, out)
-	if len(*called) != 1 || (*called)[0]["kind"] != "lift" || len(*requests) != 4 {
+	if len(*called) != 1 || (*called)[0]["kind"] != "lift" || len(*requests) != 3 {
 		t.Fatalf("the tool got %v after %d requests", *called, len(*requests))
 	}
-	if j := strings.Join(*logged, ";"); !strings.Contains(j, "mind_enum_slip kind 2") || strings.Contains(j, "mind_enum_slip kind 3") {
+	if j := strings.Join(*logged, ";"); !strings.Contains(j, "mind_enum_slip kind 1") || strings.Contains(j, "mind_enum_slip kind 2") {
 		t.Fatalf("logged %v", *logged)
 	}
 }
@@ -348,7 +348,7 @@ func TestTheTextMindKeepsTheCallWhenAskedAgainItOnlySpeaks(t *testing.T) {
 }
 
 // The server could not read the call its model wrote (ollama's 500): the same model is asked once more; broken again,
-// the turn ends as before.
+// the turn has nothing to say.
 func TestTheTextMindAsksOnceMoreAfterABrokenToolCall(t *testing.T) {
 	broken := `500 {"error":{"message":"error parsing tool call: raw='{\"kind\":\"up\",\"how\":[]\"}', err=invalid character","type":"api_error"}}`
 	m, requests, _, _, out := enumMind(t, broken, saidOK)
@@ -431,7 +431,7 @@ func TestATextMindWithTheNetworkGoneSaysSoInTimeAndComesBack(t *testing.T) {
 	if err := m.Connect(context.Background()); err != nil || !m.Connected() {
 		t.Fatalf("Connect with the network back: %v, connected %v", err, m.Connected())
 	}
-	if o, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err != nil || o["content"] != "hello" {
+	if o, _, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err != nil || o["content"] != "hello" {
 		t.Fatalf("after: %v %v", o, err)
 	}
 }
@@ -446,7 +446,7 @@ func TestATextMindWhoseServerRefusesStaysConnected(t *testing.T) {
 	if err := m.Connect(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err == nil {
+	if _, _, err := m.chat(context.Background(), []map[string]any{{"role": "user", "content": "hi"}}); err == nil {
 		t.Fatal("a refusal came back as an answer")
 	}
 	if !m.Connected() {

@@ -134,7 +134,7 @@ func TestACallWrittenAsTextIsTheCall(t *testing.T) {
 func TestAWrittenCallThatCannotBeTakenIsAskedForOnce(t *testing.T) {
 	const good = `air_switch {"act":"request","evidence":"on","on":true,"said_to":"you","what":"heat"}`
 	for name, c := range map[string]struct{ text, tool, line string }{
-		"the arguments alone":       {`{"act":"request","evidence":"front","on":true,"said_to":"you","what":"front"}`, "air_switch", "the call of air_switch"},
+		"the arguments alone":       {`{"act":"request","evidence":"front","on":true,"said_to":"you","what":"front"}`, "", "You wrote a call as text"}, // no tool is guessed
 		"alone, and two tools' own": {`{"act":"request","said_to":"you","evidence":"x"}`, "", "You wrote a call as text"},
 		"one is missing":            {`[{"tool":"air_adjust","arguments":{"act":"request","celsius":22,"said_to":"you","evidence":"x","zone":"driver"}}]`, "air_adjust", "the call of air_adjust"},
 		"one it does not have":      {`[{"tool":"go_to","arguments":{"act":"request","said_to":"you","evidence":"x","colour":"red"}}]`, "go_to", "the call of go_to"},
@@ -183,6 +183,36 @@ func TestAWrittenCallsValueIsHeldToItsChoices(t *testing.T) {
 	}
 }
 
+// A reply that is JSON alone, a fence alone, a tagged call or one parenthesis is never said, whatever it holds.
+func TestWhatIsWrittenForAMachineIsNeverSaid(t *testing.T) {
+	const call = `{"name":"go_to","arguments":{"act":"request","said_to":"you","evidence":"x","place":"home"}}`
+	for _, s := range []string{
+		`{"title": "Shopping", "items": ["milk"]}`, `{"what": "milk"}`, "[]", "```\nmake air_switch\n```",
+		"<tool_call>roof_open</tool_call>", "<|channel|>analysis<|message|>So the radio is on.",
+	} {
+		m, out, requests, called, _ := writingMind(t, s, "Which one?")
+		if said, _ := turnOf(t, m, out); said != "Which one?|" || len(*called) != 0 || len(*requests) != 2 {
+			t.Errorf("%q: said %q, called %v, %d requests", s, said, *called, len(*requests))
+		}
+	}
+	for _, s := range []string{"(quiet)", "(The narration (briefly) speaks for itself.)."} {
+		m, out, requests, _, _ := writingMind(t, s)
+		if said, wordless := turnOf(t, m, out); said != "" || wordless || len(*requests) != 1 {
+			t.Errorf("%q: said %q (%v), %d requests", s, said, wordless, len(*requests))
+		}
+	}
+	for _, s := range []string{"<tool_call>" + call + "</tool_call>", `<function=go_to>{"act":"request","said_to":"you","evidence":"x"}</function>`} {
+		m, out, _, called, _ := writingMind(t, s, "Done.")
+		if said, _ := turnOf(t, m, out); said != "Done.|" || len(*called) != 1 {
+			t.Errorf("%q: said %q, called %v", s, said, *called)
+		}
+	}
+	m, out, _, _, _ := writingMind(t, "<think>hm</think>Twenty two degrees.")
+	if said, _ := turnOf(t, m, out); said != "Twenty two degrees.|" {
+		t.Errorf("after a think block: %q", said)
+	}
+}
+
 // CONTROL: what is only an answer is said as it is, and nothing is called, asked or logged.
 func TestAnAnswerIsNoWrittenCall(t *testing.T) {
 	for _, s := range []string{
@@ -191,11 +221,8 @@ func TestAnAnswerIsNoWrittenCall(t *testing.T) {
 		`The note says {"name": "go_to"}, whatever that means.`,
 		"{laughs} That was a good one.",
 		"[sighs] All right, 22 degrees.",
-		`{"title": "Shopping", "items": ["milk"]}`,
-		`{"what": "milk"}`,
 		"Here it is:\n```\nmake air_switch\n```",
 		"Here it is:\n```json\n{\"name\": \"go_to\", \"price\": 3}\n```",
-		"[]",
 	} {
 		m, out, requests, called, logged := writingMind(t, s)
 		if said, wordless := turnOf(t, m, out); said != s+"|" || wordless || len(*called) != 0 || len(*requests) != 1 || len(*logged) != 0 {
