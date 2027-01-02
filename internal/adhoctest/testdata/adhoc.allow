@@ -3,6 +3,7 @@
 # decision to the rules rather than list it. A site gone fails too: take its entry out. Rows: BASE (stood when
 # the list was recorded), WORDS-BASE (the same, and it reads what was said), DECIDE (a decision, to move first),
 # MECH (a time or size of the network or the sound that no rule could know better: say in the commit why).
+# WORDS-FORM: the scan calls it words, and it reads the model's own format (a fence, a typed reason), no human language.
 # A "words" site stands only under a row starting WORDS, never under a mechanics row.
 BASE	cmd/calib-vad/main.go | main | limit | 700 * time.Millisecond
 BASE	cmd/calib-vad/main.go | main | limit | 300 * time.Millisecond
@@ -279,28 +280,13 @@ BASE	internal/live/textmind.go | TextMind.Connect | test | strings.Contains(l, "
 BASE	internal/live/textmind.go | dialFailed | test | op.Op == "dial"
 BASE	internal/live/textmind.go | TextMind.run | limit | round < 6
 BASE	internal/live/textmind.go | TextMind.run | limit | len(m.history) > 40
-BASE	internal/live/textmind.go | TextMind.run | test | s != "<nil>"
 BASE	internal/live/textmind.go | TextMind.chat | limit | 90 * time.Second
 WORDS-BASE	internal/live/textmind.go | brokenCall | words | strings.Contains(msg, "error parsing tool call")
 BASE	internal/live/textmind.go | - | limit | 6 * time.Second
 BASE	internal/live/textmind.go | busyStatus | limit | code >= 500
-WORDS-BASE	internal/live/thinking.go | - | words | regexp.MustCompile(`(?i)\b(the|this) user(['’]s (request|message|question|turn)| (request|message|said|says|asks?|asked|wants?|wanted|wrote|didn['’]t|did not|is…
-WORDS-BASE	internal/live/thinking.go | - | words | regexp.MustCompile(`(?i)^(user|they) (says?|said|asks?|asked|wants?)\b.*\b(we|tool|function|respond|answer)\b`)
-WORDS-BASE	internal/live/thinking.go | - | words | regexp.MustCompile(`(?i)^(so )?(we|i) (need to|should|have to|must|can) (now )?(parse|respond|produce|output|(answer|reply) (with|in|briefly|that|as)|call the (…
-BASE	internal/live/thinking.go | - | list | regexp.MustCompile(`<\|[a-z_]+\|>`)
-BASE	internal/live/thinking.go | thinking | limit | len(text) > 400
-BASE	internal/live/thinking.go | - | list | regexp.MustCompile(`\{\s*"[A-Za-z_][A-Za-z0-9_]*"\s*:`)
-BASE	internal/live/thinking.go | repeats | test | m["role"] == "tool"
 BASE	internal/live/tool_turn.go | - | limit | 45 * time.Second
 BASE	internal/live/voice.go | Voice.Turn | limit | 8 * time.Second
 BASE	internal/live/voice.go | Voice.ContextKey | limit | len(v.ctxq) > 80
-WORDS-BASE	internal/live/written_call.go | - | words | regexp.MustCompile("(?s)```(?:json)?\\s*(.*?)(?:```|\\z)")
-WORDS-BASE	internal/live/written_call.go | - | words | regexp.MustCompile(`"(?:name|tool)"\s*:\s*"([^"]+)"`)
-BASE	internal/live/written_call.go | declaredTool.fits | switch | switch p.Type
-BASE	internal/live/written_call.go | TextMind.written | test | strings.Contains(p, `"arguments"`)
-BASE	internal/live/written_call.go | severalIn | list | []string{"calls", "function_calls", "tool_calls"}
-BASE	internal/live/written_call.go | argumentsAlone | limit | len(one) < 2
-BASE	internal/live/written_call.go | TextMind.calledIn | edit | "mind_" + why
 BASE	internal/oww/oww.go | runtime | test | strings.Contains(l, "libonnxruntime.so")
 BASE	internal/oww/oww.go | Detector.redo | limit | end < melWin
 BASE	internal/oww/oww.go | Detector.Feed | limit | len(d.pending) >= chunk
@@ -468,3 +454,17 @@ BASE	pkg/mobile/mobile.go | Mic | limit | len(pcm) < 2
 MECH	internal/live/redial.go | - | limit | 2 * time.Second
 MECH	internal/live/redial.go | - | limit | 30 * time.Second
 MECH	internal/live/redial.go | - | limit | 1500 * time.Millisecond
+WORDS-FORM	internal/dialog/engine.go | Engine.noAnswer | words | switch why
+MECH	internal/dialog/followup.go | Engine.follow | switch | switch r.next(floorNow{canResay: e.cfg.Spoken && !e.cfg.Silent && !e.cfg.LocalVoice, nudged: e.nudged, free: !e.open && e.Attn.Awake()})
+MECH	internal/live/profile.go | profileThinking | test | strings.TrimSuffix(f.Name(), ".txt")
+MECH	internal/live/verdict.go | declaredTool.fits | switch | switch p.Type
+WORDS-FORM	internal/live/verdict.go | TextMind.judge | words | switch why
+MECH	internal/live/verdict.go | answerOf | edit | strings.Cut(text, "<|channel|>final<|message|>")
+MECH	internal/live/verdict.go | answerOf | test | strings.CutPrefix(text, "<think>")
+MECH	internal/live/verdict.go | answerOf | test | strings.Cut(rest, "</think>")
+MECH	internal/live/verdict.go | machineShape | test | strings.HasPrefix(text, "<think")
+WORDS-FORM	internal/live/verdict.go | machineShape | words | strings.TrimPrefix(p, "json")
+MECH	internal/live/verdict.go | untagged | test | strings.CutPrefix(text[i+1:i+j], "function=")
+MECH	internal/live/verdict.go | TextMind.callsIn | test | strings.Contains(p, `"arguments"`)
+MECH	internal/live/verdict.go | severalIn | list | []string{"calls", "function_calls", "tool_calls"}
+MECH	internal/live/verdict.go | repeats | test | m["role"] == "tool"
