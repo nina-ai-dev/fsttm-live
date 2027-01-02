@@ -210,7 +210,27 @@ func (m *TextMind) calledIn(ctx context.Context, msgs []map[string]any, reply ma
 	for {
 		w := m.written(reply)
 		if w == nil {
-			return reply, nil
+			calls, _ := reply["tool_calls"].([]any)
+			text, _ := reply["content"].(string)
+			if !thinking(text) {
+				return reply, nil
+			}
+			if m.Log != nil { // no words of it
+				m.Log("mind_thinking_said", map[string]any{"with_call": len(calls) > 0})
+			}
+			if len(calls) > 0 { // the calls are as good as any; what stands beside them is kept from the history
+				return map[string]any{"role": "assistant", "content": "", "tool_calls": calls}, nil
+			}
+			if *asked {
+				return nil, nil
+			}
+			*asked = true
+			var err error
+			if reply, err = m.chat(ctx, append(msgs[:len(msgs):len(msgs)], map[string]any{"role": "system",
+				"content": "That was your thinking, and nobody heard it. Call the tool that the person's words ask for, or say only the words the person is to hear."})); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		if m.Log != nil {
 			m.Log("mind_written_call", map[string]any{"tool": w.tool, "taken": w.calls != nil})
