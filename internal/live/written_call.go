@@ -212,11 +212,12 @@ func (m *TextMind) calledIn(ctx context.Context, msgs []map[string]any, reply ma
 		if w == nil {
 			calls, _ := reply["tool_calls"].([]any)
 			text, _ := reply["content"].(string)
-			if !thinking(text) {
+			why, told := notForAPerson(msgs, text)
+			if why == "" {
 				return reply, nil
 			}
 			if m.Log != nil { // no words of it
-				m.Log("mind_thinking_said", map[string]any{"with_call": len(calls) > 0})
+				m.Log("mind_"+why+"_said", map[string]any{"with_call": len(calls) > 0})
 			}
 			if len(calls) > 0 { // the calls are as good as any; what stands beside them is kept from the history
 				return map[string]any{"role": "assistant", "content": "", "tool_calls": calls}, nil
@@ -227,7 +228,7 @@ func (m *TextMind) calledIn(ctx context.Context, msgs []map[string]any, reply ma
 			*asked = true
 			var err error
 			if reply, err = m.chat(ctx, append(msgs[:len(msgs):len(msgs)], map[string]any{"role": "system",
-				"content": "That was your thinking, and nobody heard it. Call the tool that the person's words ask for, or say only the words the person is to hear."})); err != nil {
+				"content": told})); err != nil {
 				return nil, err
 			}
 			continue

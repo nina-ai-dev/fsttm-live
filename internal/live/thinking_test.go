@@ -1,6 +1,7 @@
 package live
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -60,6 +61,42 @@ func TestThinkingIsNeverSaid(t *testing.T) {
 				if s, _ := h["content"].(string); thinking(s) {
 					t.Errorf("kept: %q", s)
 				}
+			}
+		})
+	}
+}
+
+// The result of a tool, repeated as the answer, is never said, shown or kept: the model is asked once more, and told what it
+// was. CONTROL: an answer with a brace or a quote in it is an answer.
+func TestAToolsResultIsNeverSaid(t *testing.T) {
+	const call = `call go_to {"act":"request","evidence":"please","place":"Lindenau","said_to":"you"}`
+	const result = `Done: end function (way): {"reason":"OK","state":{"phase":"BROWSING","say":"Guidance has stopped."}}`
+	for name, c := range map[string]struct {
+		answers  []string
+		said     string
+		wordless bool
+	}{
+		"asked again, it says it":      {[]string{call, result, "Guidance has stopped."}, "Guidance has stopped.|", false},
+		"twice":                        {[]string{call, result, result}, "", true},
+		"CONTROL: a record of its own": {[]string{call, `The sign says {"open": "nine"}.`}, `The sign says {"open": "nine"}.|`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, out, requests, called, _ := writingMind(t, c.answers...)
+			m.Funcs["go_to"] = func(context.Context, map[string]any) map[string]any {
+				*called = append(*called, "go_to")
+				return map[string]any{"status": "done", "text": result}
+			}
+			said, wordless := turnOf(t, m, out)
+			if said != c.said || wordless != c.wordless || len(*called) != 1 {
+				t.Errorf("said %q wordless %v called %v", said, wordless, *called)
+			}
+			for _, h := range m.history {
+				if s, _ := h["content"].(string); h["role"] == "assistant" && strings.Contains(s, "BROWSING") {
+					t.Errorf("kept: %q", s)
+				}
+			}
+			if name == "twice" && !strings.Contains((*requests)[2], "a tool's result") {
+				t.Error("the model is not told what it did")
 			}
 		})
 	}
